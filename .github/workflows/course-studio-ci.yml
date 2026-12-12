@@ -70,6 +70,7 @@ jobs:
         shell: pwsh
         run: |
           $env:COURSE_STUDIO_TEST_LOG = Join-Path $env:RUNNER_TEMP "studio-wpf-verify.txt"
+          $env:COURSE_STUDIO_TEST_SCREENSHOTS = Join-Path $env:RUNNER_TEMP "studio-wpf-screenshots"
           $exe = Resolve-Path "src/CourseDownloader.Desktop/bin/Release/net10.0-windows/CourseDownloaderStudio.exe"
           $p = Start-Process -FilePath $exe.Path -ArgumentList '--verify-import' -PassThru
           if (!$p.WaitForExit(60000)) { $p.Kill($true); throw 'WPF regression timed out.' }
@@ -78,6 +79,14 @@ jobs:
             throw "WPF regression failed: $($p.ExitCode)"
           }
           Write-Host 'PASS: WPF UI and protected OAuth configuration'
+      - name: Upload synthetic Windows UI snapshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: studio-windows-ui-snapshots
+          path: ${{ runner.temp }}/studio-wpf-screenshots/*.png
+          if-no-files-found: warn
+          retention-days: 14
       - name: Publish and verify single executable
         shell: pwsh
         env:

@@ -30,7 +30,7 @@ internal static class ThemePreferences
 
     public static void Apply(bool dark)
     {
-        // WPF Fluent handles native controls, focus, hover, menus and disabled states.
+        // Keep native Fluent for system controls; Studio templates own their rendered palette.
         // Application theme API is marked experimental by WPF in .NET 10.
 #pragma warning disable WPF0001
         Application.Current.ThemeMode = dark ? ThemeMode.Dark : ThemeMode.Light;
@@ -45,7 +45,9 @@ internal static class ThemePreferences
         Brush("StudioSurface", dark ? "#1E293B" : "#F2F4F7");
         Brush("StudioText", dark ? "#F1F5F9" : "#182536");
         Brush("StudioMuted", dark ? "#CBD5E1" : "#475569");
-        Brush("StudioBorder", dark ? "#475569" : "#AAB6C5");
+        Brush("StudioBorder", dark ? "#64748B" : "#AAB6C5");
+        Brush("StudioFocus", dark ? "#93C5FD" : "#1D4ED8");
+        Brush("StudioDisabledSurface", dark ? "#273345" : "#E3E8EE");
         Brush("StudioAlternate", dark ? "#263449" : "#E3E8EE");
         Brush("StudioHeader", dark ? "#0B1220" : "#192337");
         Brush("StudioPrimary", dark ? "#284B8C" : "#D8E4FF");

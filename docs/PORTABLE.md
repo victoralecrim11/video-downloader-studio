@@ -40,3 +40,7 @@ O script compila e valida os dois pacotes em uma pasta temporária antes de subs
 Os scripts de publicação local exigem Python 3 (somente no ambiente de build) para coletar as licenças NuGet. O EXE incorpora o arquivo THIRD-PARTY-NOTICES.zip; em Configurações, use **Salvar avisos de licenças**. O pacote multifile também contém o ZIP ao lado do aplicativo. O usuário final não precisa instalar Python.
 
 A pasta de destino da biblioteca é persistida por usuário em library-destination.json no diretório de dados CourseDownloaderStudio, fora do executável e das pastas de publicação. Trocar de artefato ou atualizar o pacote não redefine o destino.
+
+### Interface Windows
+
+Os controles WPF do Studio usam templates próprios com paleta clara/escura, incluindo dropdowns editáveis, popups, checkboxes, abas e botões. As barras de ações quebram linha e as opções da fila possuem rolagem independente. O CI valida os templates renderizados em 1000×600 e 1280×800 DIP e publica capturas sintéticas no artefato studio-windows-ui-snapshots, sem dados pessoais. O frontend Avalonia Linux permanece independente, e alterações no projeto WPF também disparam sua pipeline de regressão.

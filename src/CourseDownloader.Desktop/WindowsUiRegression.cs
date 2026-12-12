@@ -1,0 +1,131 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+
+namespace CourseDownloader.Desktop;
+
+internal static class WindowsUiRegression
+{
+    private static void Layout(Window window)
+    {
+        window.UpdateLayout();
+        window.Dispatcher.Invoke(DispatcherPriority.ApplicationIdle,new Action(()=>{}));
+        window.UpdateLayout();
+    }
+    private static void Require(bool ok,string message)
+    {
+        if(!ok)throw new InvalidOperationException(message);
+    }
+    private static string Color(Brush? brush)=>brush?.ToString().ToLowerInvariant()??"missing";
+    private static T Part<T>(Control control,string name) where T:FrameworkElement
+    {
+        control.ApplyTemplate();
+        return control.Template.FindName(name,control) as T??throw new InvalidOperationException($"Missing rendered {control.Name} / {name}");
+    }
+    private static void Combo(ComboBox combo,bool dark)
+    {
+        var chrome=Part<Border>(combo,"ComboChrome");
+        var selection=Part<ContentPresenter>(combo,"SelectionText");
+        var editor=Part<TextBox>(combo,"PART_EditableTextBox");
+        var arrow=Part<ToggleButton>(combo,"DropDownToggle");
+        var popup=Part<Popup>(combo,"PART_Popup");
+        var expected=combo.IsEnabled?(dark?"#ff1e293b":"#fff2f4f7"):(dark?"#ff273345":"#ffe3e8ee");
+        Require(Color(chrome.Background)==expected,$"Wrong rendered dropdown {combo.Name}: {Color(chrome.Background)} (expected {expected})");
+        Require(combo.ActualHeight>=32&&chrome.ActualHeight>=30&&arrow.ActualWidth>=24,$"Collapsed dropdown {combo.Name}: {combo.ActualWidth}x{combo.ActualHeight}");
+        Require(combo.IsEditable?editor.Visibility==Visibility.Visible:selection.Visibility==Visibility.Visible,$"Missing selection display: {combo.Name}");
+        if(combo.IsEditable)Require(editor.ActualHeight>=20,"Editable dropdown text area collapsed.");
+        if(combo.SelectedItem!=null&&!combo.IsEditable)Require(selection.Content!=null,"Selected value not displayed.");
+    }
+    private static void Save(Window window,string name)
+    {
+        var folder=Environment.GetEnvironmentVariable("COURSE_STUDIO_TEST_SCREENSHOTS");
+        if(string.IsNullOrWhiteSpace(folder))return;
+        Directory.CreateDirectory(folder);
+        var visual=window.Content as FrameworkElement??throw new InvalidOperationException("Missing window content");
+        var width=(int)Math.Ceiling(visual.ActualWidth);
+        var height=(int)Math.Ceiling(visual.ActualHeight);
+        Require(width>0&&height>0,"Invalid screenshot bounds");
+        var bitmap=new RenderTargetBitmap(width,height,96,96,PixelFormats.Pbgra32);
+        var drawing=new DrawingVisual();
+        using(var dc=drawing.RenderOpen())
+        {
+            var bounds=new Rect(0,0,width,height);
+            dc.DrawRectangle(window.Background,null,bounds);
+            dc.DrawRectangle(new VisualBrush(visual){Stretch=Stretch.Fill},null,bounds);
+        }
+        bitmap.Render(drawing);
+        var encoder=new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(bitmap));
+        using var output=File.Create(Path.Combine(folder,name+".png"));
+        encoder.Save(output);
+    }
+    internal static void Verify(Window window,TabControl tabs,Action<bool> theme,FrameworkElement extension,FrameworkElement youtube,bool originalTheme)
+    {
+        var oldWidth=window.Width;var oldHeight=window.Height;var oldState=window.WindowState;var oldTab=tabs.SelectedIndex;
+        try
+        {
+            window.WindowState=WindowState.Normal;
+            foreach(var (width,height) in new[]{(1000d,600d),(1280d,800d)})
+            foreach(bool dark in new[]{false,true})
+            {
+                window.Width=width;window.Height=height;
+                theme(dark);
+                tabs.SelectedIndex=0;Layout(window);
+                var mode=(ComboBox)window.FindName("OutputMode");
+                var concurrency=(ComboBox)window.FindName("Concurrency");
+                var quality=(ComboBox)window.FindName("CompilationQuality");
+                Combo(mode,dark);Combo(concurrency,dark);Combo(quality,dark);
+                var check=(CheckBox)window.FindName("DirectDestination");
+                Require(Part<Border>(check,"CheckChrome").ActualHeight>=16,"Checkbox collapsed.");
+                var start=(Button)window.FindName("StartButton");
+                Require(Color(Part<Border>(start,"ButtonChrome").Background)=="#ff1d4ed8","Primary action palette mismatch.");
+                var tab=(TabItem)tabs.Items[0];
+                Require(Color(Part<Border>(tab,"TabChrome").Background)=="#ff1d4ed8","Selected tab is not blue.");
+                var table=(DataGrid)window.FindName("LessonGrid");
+                var action=(Button)window.FindName("StartButton");
+                var actionBottom=action.TranslatePoint(new Point(0,action.ActualHeight),window).Y;
+                Require(actionBottom<=window.ActualHeight-8,$"Download action outside window: {actionBottom} / {window.ActualHeight}");
+                Require(table.ActualHeight>=64&&((RowDefinition)window.FindName("LibraryTableRow")).ActualHeight>=64,$"Library table collapsed or clipped: {width}x{height}, row={((RowDefinition)window.FindName("LibraryTableRow")).ActualHeight}, window={window.ActualHeight}.");
+                Save(window,$"{width:0}x{height:0}-{(dark?"dark":"light")}-library");
+                // Exercise actual editable and selected-value templates, not just Control.Background.
+                var text=concurrency.Text;
+                concurrency.Text="7";Layout(window);
+                Require(Part<TextBox>(concurrency,"PART_EditableTextBox").Text=="7","Editable concurrency binding failed.");
+                concurrency.Text=text;
+                var original=mode.SelectedIndex;
+                mode.SelectedIndex=1;Layout(window);
+                Require(Part<ContentPresenter>(mode,"SelectionText").Content?.ToString()?.Contains("módulo")==true,"Selected output mode not rendered.");
+                mode.SelectedIndex=original;
+                mode.IsDropDownOpen=true;Layout(window);
+                try
+                {
+                    Require(Part<Popup>(mode,"PART_Popup").IsOpen,"Dropdown popup failed to open.");
+                    Require(Color(Part<Border>(mode,"PopupChrome").Background)==(dark?"#ff1e293b":"#fff2f4f7"),"Popup palette mismatch.");
+                }
+                finally{mode.IsDropDownOpen=false;}
+                tabs.SelectedIndex=1;Layout(window);
+                Combo((ComboBox)extension.FindName("Messages"),dark);
+                Save(window,$"{width:0}x{height:0}-{(dark?"dark":"light")}-extension");
+                tabs.SelectedIndex=2;Layout(window);
+                foreach(var name in new[]{"LoginBrowser","SavedAccounts","Privacy","PlaylistMode","Audience"})Combo((ComboBox)youtube.FindName(name),dark);
+                var queue=(DataGrid)youtube.FindName("Queue");
+                Require(queue.ActualHeight>=64&&((RowDefinition)youtube.FindName("QueueTableRow")).ActualHeight>=64,$"YouTube queue collapsed or clipped: {width}x{height}, row={((RowDefinition)youtube.FindName("QueueTableRow")).ActualHeight}.");
+                var id=(TextBox)youtube.FindName("ExistingVideoId");
+                Require(Part<Border>(id,"InputChrome").ActualHeight>=32,"Video ID field collapsed.");
+                var options=(ScrollViewer)youtube.FindName("OptionsScroll");
+                options.ScrollToTop();Layout(window);
+                Save(window,$"{width:0}x{height:0}-{(dark?"dark":"light")}-youtube");
+                tabs.SelectedIndex=3;Layout(window);
+                Save(window,$"{width:0}x{height:0}-{(dark?"dark":"light")}-settings");
+            }
+        }
+        finally
+        {
+            theme(originalTheme);window.Width=oldWidth;window.Height=oldHeight;window.WindowState=oldState;tabs.SelectedIndex=oldTab;Layout(window);
+        }
+    }
+}

@@ -156,6 +156,8 @@ public partial class MainWindow : Window
         LibraryLayout.SizeChanged+=(_,_)=>ResizeLibrarySettings();
         LibraryTools.SizeChanged+=(_,_)=>ResizeLibrarySettings();
         LibraryFooter.SizeChanged+=(_,_)=>ResizeLibrarySettings();
+        LibraryViewControls.SizeChanged+=(_,_)=>ResizeLibrarySettings();
+        LibraryFooterActions.SizeChanged+=(_,_)=>ResizeLibrarySettings();
         var saved=verifyImport?null:LibraryPreferences.Load();
         Destination.Text=saved?.Path??Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos),"Cursos");
         DirectDestination.IsChecked=saved?.Direct??false;
@@ -490,6 +492,7 @@ public partial class MainWindow : Window
 
     internal void VerifyImportRendering(string path)
     {
+        WindowsUiRegression.Verify(this,StudioTabs,ApplyTheme,CapturePanel,PublicationPanel,ThemeToggle.IsChecked==true);
         VerifyDialogThemes();
         if (SelectedCompilation != CompilationMode.Separate) throw new InvalidOperationException("Default download mode changed.");
         OutputMode.SelectedIndex = 1;
@@ -745,12 +748,24 @@ public partial class MainWindow : Window
     }
     private void ResizeLibrarySettings()
     {
-        if(LibrarySettingsScroll==null||LibraryLayout==null||LibraryTools==null||LibraryFooter==null||LessonGrid==null)return;
+        if(LibrarySettingsScroll==null||LibraryToolsScroll==null||LibraryFooterScroll==null||LibraryLayout==null||LibraryViewRow==null||LessonGrid==null||LibraryFooterActions==null)return;
         var height=LibraryLayout.ActualHeight;
         if(height<=0)return;
+        // Reserve the fixed download actions, view controls, and a usable table.
+        var viewHeight=LibraryViewRow.ActualHeight;
+        var actionsHeight=LibraryFooterActions.ActualHeight+12;
+        var reserve=LessonGrid.Visibility==Visibility.Collapsed?0:80;
+        var budget=Math.Max(0,height-viewHeight-actionsHeight-reserve);
+        // Allocate full command rows when possible; status can scroll but actions stay pinned.
+        var status=Math.Clamp(budget*0.19,34,78);
+        var tools=Math.Clamp(budget*0.38,45,160);
+        LibraryToolsScroll.MaxHeight=tools;
+        LibraryFooterScroll.MaxHeight=status;
+        var remaining=Math.Max(42,budget-tools-status);
+        // Wide/tall windows should show the entire form rather than a fixed percentage.
         var limit=LessonGrid.Visibility==Visibility.Collapsed
-            ?Math.Max(48,height-LibraryLayout.RowDefinitions[2].ActualHeight-LibraryLayout.RowDefinitions[4].ActualHeight)
-            :Math.Max(76,height*0.34);
+            ?Math.Max(48,height-viewHeight-actionsHeight-LibraryToolsScroll.ActualHeight-LibraryFooterScroll.ActualHeight)
+            :remaining;
         if(Math.Abs(LibrarySettingsScroll.MaxHeight-limit)>0.5||double.IsPositiveInfinity(LibrarySettingsScroll.MaxHeight))LibrarySettingsScroll.MaxHeight=limit;
     }
     private void HideTableClick(object sender,RoutedEventArgs e)

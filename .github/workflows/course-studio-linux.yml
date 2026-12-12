@@ -14,7 +14,7 @@ on:
       - 'scripts/collect-license-evidence.py'
       - 'docs/THIRD-PARTY.md'
       - 'tests/release/**'
-      - 'src/CourseDownloader.Desktop/CourseDownloader.Desktop.csproj'
+      - 'src/CourseDownloader.Desktop/**'
       - '.github/workflows/prepare-release.yml'
       - 'tests/CourseDownloader.SmokeTests/**'
       - 'scripts/publish-linux.sh'

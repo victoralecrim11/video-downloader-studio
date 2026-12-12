@@ -110,7 +110,7 @@ public partial class YouTubePanel : UserControl
     internal bool IsBusy => operation != null;
     public YouTubePanel()
     {
-        InitializeComponent(); LoginBrowser.ItemsSource=GoogleLogin.Browsers;LoginBrowser.SelectedIndex=0; Queue.ItemsSource=rows; RefreshCounters();
+        InitializeComponent(); QueueActions.SizeChanged+=(_,_)=>ResizeOptions(); LoginBrowser.ItemsSource=GoogleLogin.Browsers;LoginBrowser.SelectedIndex=0; Queue.ItemsSource=rows; RefreshCounters();
         refreshTimer.Tick+=async (_,_)=>{if(IsVisible&&!IsBusy&&service!=null&&rows.Any(r=>r.VideoId!=null&&r.State==UploadState.Received))await QueryStatus(false);};
         Queue.CellEditEnding+=(_,_)=>Dispatcher.BeginInvoke(new Action(SaveQuietly),DispatcherPriority.Background);
         Privacy.SelectionChanged+=(_,_)=>SaveQuietly();PlaylistMode.SelectionChanged+=(_,_)=>{UpdatePlaylistPicker();SaveQuietly();};
@@ -122,9 +122,23 @@ public partial class YouTubePanel : UserControl
     {
         // Auto-sized panels must not consume the entire star-sized queue.
         if(OptionsScroll==null||StatusScroll==null)return;
-        var height=e.NewSize.Height;
-        OptionsScroll.MaxHeight=Queue?.Visibility==Visibility.Collapsed?double.PositiveInfinity:Math.Clamp(height*0.25,72,240);
+        ResizeOptions();
+    }
+    private void ResizeOptions()
+    {
+        if(OptionsScroll==null||StatusScroll==null||LayoutRoot==null)return;
+        var height=LayoutRoot.ActualHeight;
+        if(height<=0)return;
+        var limit=Queue?.Visibility==Visibility.Collapsed?double.PositiveInfinity:OptionsHeight(height);
+        if(OptionsScroll.MaxHeight!=limit)OptionsScroll.MaxHeight=limit;
         StatusScroll.MaxHeight=Math.Clamp(height*0.19,60,155);
+    }
+    private double OptionsHeight(double height)
+    {
+        var desired=Math.Clamp(height*0.31,76,280);
+        // Keep room for the header, actions, status and at least two queue rows.
+        var available=height-QueueHeaderRow.ActualHeight-QueueFooterRow.ActualHeight-Math.Clamp(height*0.19,60,155)-92;
+        return Math.Max(60,Math.Min(desired,available));
     }
     private void FocusQueueChanged(object sender,RoutedEventArgs e)
     {
@@ -140,7 +154,7 @@ public partial class YouTubePanel : UserControl
         Queue.Visibility=hidden?Visibility.Collapsed:Visibility.Visible;
         QueueTableRow.Height=hidden?new GridLength(0):new GridLength(1,GridUnitType.Star);
         QueueSettingsRow.Height=hidden?new GridLength(1,GridUnitType.Star):GridLength.Auto;
-        OptionsScroll.MaxHeight=hidden?double.PositiveInfinity:Math.Clamp(LayoutRoot.ActualHeight*0.25,72,240);
+        OptionsScroll.MaxHeight=hidden?double.PositiveInfinity:OptionsHeight(LayoutRoot.ActualHeight);
         HideQueue.Content=hidden?"Mostrar tabela":"Ocultar tabela";
     }
     private void HideQueueClick(object sender,RoutedEventArgs e)

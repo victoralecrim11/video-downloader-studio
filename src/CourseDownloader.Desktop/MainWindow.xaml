@@ -1,7 +1,6 @@
 <Window x:Class="CourseDownloader.Desktop.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:CourseDownloader.Desktop" Title="Video Downloader Studio" Width="1280" Height="800" MinWidth="850" MinHeight="560" WindowState="Maximized" Background="{DynamicResource StudioBackground}" Foreground="{DynamicResource StudioText}" WindowStartupLocation="CenterScreen" Closing="WindowClosing">
   <Window.Resources>
-    <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}"><Setter Property="Padding" Value="10,5"/><Setter Property="Margin" Value="0,0,8,6"/><Setter Property="Cursor" Value="Hand"/></Style>
-    <Style TargetType="TabItem" BasedOn="{StaticResource {x:Type TabItem}}"><Setter Property="Padding" Value="14,8"/><Setter Property="Margin" Value="0,0,6,0"/><Setter Property="Foreground" Value="{DynamicResource StudioText}"/><Style.Triggers><Trigger Property="IsSelected" Value="True"><Setter Property="Background" Value="{DynamicResource StudioActionBlue}"/><Setter Property="Foreground" Value="White"/><Setter Property="FontWeight" Value="SemiBold"/></Trigger></Style.Triggers></Style>
+    <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}"><Setter Property="Padding" Value="9,4"/><Setter Property="MinHeight" Value="30"/><Setter Property="Margin" Value="0,0,6,4"/><Setter Property="Cursor" Value="Hand"/></Style>
     <Style TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}"><Setter Property="Padding" Value="6,4"/><Setter Property="Margin" Value="0,3,0,5"/></Style>
     <Style x:Key="ThemeSwitchStyle" TargetType="ToggleButton">
       <Setter Property="Foreground" Value="#F8FAFC"/>
@@ -58,7 +57,7 @@
       </Setter>
     </Style>
   </Window.Resources>
-  <Grid Margin="12">
+  <Grid Margin="12" Background="{DynamicResource StudioBackground}">
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
     <Border Background="{DynamicResource StudioHeader}" CornerRadius="10" Padding="12,6" Margin="0,0,0,8">
       <DockPanel LastChildFill="True"><ToggleButton x:Name="ThemeToggle" Style="{StaticResource ThemeSwitchStyle}" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="12,0,0,0" Content="Tema escuro" ToolTip="Alternar entre tema claro e escuro" AutomationProperties.Name="Tema escuro" Checked="ThemeChanged" Unchecked="ThemeChanged"/><Button x:Name="UpdatesHeader" Content="Atualizações" DockPanel.Dock="Right" VerticalAlignment="Center" Click="UpdatesOpenClick" Margin="8,0"/><StackPanel><TextBlock Text="VIDEO DOWNLOADER STUDIO" Foreground="White" FontSize="20" FontWeight="Bold"/><TextBlock Text="Biblioteca de aulas • .NET 10" Foreground="#B8C5DB" Margin="0,5,0,0"/></StackPanel></DockPanel>
@@ -66,7 +65,7 @@
     <TabControl x:Name="StudioTabs" Grid.Row="1" Background="{DynamicResource StudioBackground}" Foreground="{DynamicResource StudioText}">
       <TabItem Header="Biblioteca e Downloads" ToolTip="Importe, organize e baixe aulas autorizadas; acompanhe a fila.">
         <Grid x:Name="LibraryLayout" Margin="0,6,0,0">
-          <Grid.RowDefinitions><RowDefinition Height="0"/><RowDefinition x:Name="LibrarySettingsRow" Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition x:Name="LibraryTableRow" Height="*"/><RowDefinition Height="Auto"/><RowDefinition x:Name="LibrarySpareRow" Height="0"/></Grid.RowDefinitions>
+          <Grid.RowDefinitions><RowDefinition Height="0"/><RowDefinition x:Name="LibrarySettingsRow" Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition x:Name="LibraryViewRow" Height="Auto"/><RowDefinition x:Name="LibraryTableRow" Height="*"/><RowDefinition Height="Auto"/><RowDefinition x:Name="LibrarySpareRow" Height="0"/></Grid.RowDefinitions>
     <ScrollViewer Grid.Row="1" x:Name="LibrarySettingsScroll" VerticalAlignment="Top" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><Border x:Name="SettingsPanel" VerticalAlignment="Top" Background="{DynamicResource StudioSurface}" CornerRadius="8" Padding="10,6" Margin="0,0,0,6">
       <Expander x:Name="SettingsExpander" VerticalAlignment="Top" VerticalContentAlignment="Top" Header="Configurações do curso e download" IsExpanded="True">
         <Expander.Template>
@@ -94,10 +93,10 @@
         </Expander.Template>
         <Grid x:Name="Options" Margin="0,6,0,0">
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-          <Grid.ColumnDefinitions><ColumnDefinition Width="3*" MinWidth="190"/><ColumnDefinition Width="3*" MinWidth="190"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+          <Grid.ColumnDefinitions><ColumnDefinition Width="3*" MinWidth="190"/><ColumnDefinition Width="3*" MinWidth="190"/><ColumnDefinition Width="1.5*" MinWidth="160"/></Grid.ColumnDefinitions>
           <StackPanel Margin="0,0,10,0"><TextBlock Text="Nome do curso" FontWeight="SemiBold"/><TextBox x:Name="CourseName" LostKeyboardFocus="DestinationChanged"/></StackPanel>
           <StackPanel Grid.Column="1" Margin="0,0,10,0"><TextBlock Text="Módulo padrão (opcional)" FontWeight="SemiBold"/><TextBox x:Name="ModuleName" LostKeyboardFocus="DestinationChanged"/></StackPanel>
-          <StackPanel Grid.Column="2"><TextBlock Text="Downloads simultâneos"/><ComboBox x:Name="Concurrency" IsEditable="True" Text="2" Margin="0,3,0,5" ToolTip="Digite um limite positivo ou selecione Ilimitado"><ComboBoxItem Content="1"/><ComboBoxItem Content="2"/><ComboBoxItem Content="3"/><ComboBoxItem Content="4"/><ComboBoxItem Content="6"/><ComboBoxItem Content="8"/><ComboBoxItem Content="16"/><ComboBoxItem Content="Ilimitado"/></ComboBox></StackPanel>
+          <StackPanel Grid.Column="2"><TextBlock Text="Downloads simultâneos"/><ComboBox x:Name="Concurrency" MinWidth="150" IsEditable="True" Text="2" Margin="0,3,0,5" ToolTip="Digite um limite positivo ou selecione Ilimitado"><ComboBoxItem Content="1"/><ComboBoxItem Content="2"/><ComboBoxItem Content="3"/><ComboBoxItem Content="4"/><ComboBoxItem Content="6"/><ComboBoxItem Content="8"/><ComboBoxItem Content="16"/><ComboBoxItem Content="Ilimitado"/></ComboBox></StackPanel>
           <StackPanel Grid.Row="1" Grid.ColumnSpan="2" Margin="0,0,10,0"><TextBlock Text="Pasta de destino" FontWeight="SemiBold"/><DockPanel LastChildFill="True" Margin="0,3,0,5"><Button x:Name="BrowseDestination" DockPanel.Dock="Right" Content="Procurar..." Click="BrowseClick" Margin="6,0,0,0" AutomationProperties.Name="Procurar pasta de destino" ToolTip="Abre o seletor de pasta de destino."/><TextBox x:Name="Destination" Margin="0" LostKeyboardFocus="DestinationChanged" KeyDown="DestinationKeyDown"/></DockPanel><CheckBox x:Name="DirectDestination" Content="Pasta escolhida já é a pasta do curso" Checked="DestinationModeChanged" Unchecked="DestinationModeChanged"/></StackPanel>
           <Expander Grid.Row="1" Grid.Column="2" Header="Opções avançadas" IsExpanded="False" VerticalAlignment="Top">
             <StackPanel><TextBlock Text="Limite por download (Mbps)" TextWrapping="Wrap"/><TextBox x:Name="SpeedLimit" ToolTip="Vazio = sem limite"/><TextBlock Text="Novas tentativas (0 a 3)"/><ComboBox x:Name="RetryCount" SelectedIndex="1"><ComboBoxItem Content="0"/><ComboBoxItem Content="1"/><ComboBoxItem Content="2"/><ComboBoxItem Content="3"/></ComboBox></StackPanel>
@@ -106,10 +105,10 @@
         </Grid>
       </Expander>
     </Border></ScrollViewer>
-    <StackPanel Grid.Row="2" x:Name="LibraryTools" Margin="0,0,0,5">
-            <WrapPanel Margin="0,0,0,5" x:Name="CompilationOptions">
+    <ScrollViewer Grid.Row="2" x:Name="LibraryToolsScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel x:Name="LibraryTools" Margin="0,0,0,5">
+            <WrapPanel Margin="0,0,0,3" x:Name="CompilationOptions">
         <TextBlock Text="Formato de saída" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource StudioText}"/>
-        <ComboBox x:Name="OutputMode" SelectedIndex="0" Width="230" Margin="0,0,8,4">
+        <ComboBox x:Name="OutputMode" SelectedIndex="0" Width="245" Margin="0,0,8,4">
           <ComboBoxItem Content="MP4 por aula (original)"/><ComboBoxItem Content="MP4 único por módulo"/><ComboBoxItem Content="MP4 único do curso"/>
         </ComboBox>
         <ComboBox x:Name="CompilationQuality" SelectedIndex="0" Width="100" Margin="0,0,8,4" ToolTip="Resolução do compilado; os arquivos originais não serão alterados"><ComboBoxItem Content="1080p"/><ComboBoxItem Content="720p"/></ComboBox>
@@ -120,13 +119,17 @@
         <Button Content="Importar TXT / CSV / JSON" Click="ImportClick" Background="{DynamicResource StudioActionBlue}" Foreground="White" ToolTip="Carrega uma lista de aulas de um arquivo para a biblioteca."/><Button Content="Colar links e títulos" Click="PasteClick" ToolTip="Abre o editor de links e títulos, uma aula por linha."/><Button Content="Aplicar títulos em lote" Click="TitlesClick" ToolTip="Associa uma lista de títulos por ordem, sem exigir URLs."/><Button Content="Distribuir módulos" Click="ModulesClick" ToolTip="Agrupa as aulas em módulos numerados."/><Button Content="Carregar vídeos da pasta" Click="LoadFolderClick" ToolTip="Adiciona vídeos existentes à biblioteca."/>
         <Button Content="Verificar existentes" Click="ScanClick" ToolTip="Confere quais aulas já têm arquivo local correspondente."/><Button Content="Associar por ordem" Click="AssociateClick" ToolTip="Relaciona vídeos locais às aulas pela sequência."/><Button Content="Exportar JSON" Click="ExportClick" ToolTip="Salva a lista de aulas e URLs em JSON; guarde o arquivo com cuidado."/><Button Content="Remover selecionadas" Click="RemoveClick" ToolTip="Remove da lista as aulas selecionadas."/><Button Content="Selecionar todas" Click="SelectAllClick" ToolTip="Seleciona todas as aulas da tabela."/>
       </WrapPanel>
-      <DockPanel LastChildFill="True" Margin="0,2,0,4">
-        <CheckBox x:Name="ShowDetails" DockPanel.Dock="Right" Content="Mostrar URL e telemetria" IsChecked="False" Checked="DetailsChanged" Unchecked="DetailsChanged" Margin="12,0,0,0" VerticalAlignment="Center"/>
-        <Button x:Name="HideTable" DockPanel.Dock="Right" Content="Ocultar tabela" Click="HideTableClick" Padding="8,3" Margin="8,0,0,0" Background="{DynamicResource StudioActionPurple}" Foreground="White" ToolTip="Recolhe a tabela para dar espaço às configurações."/><ToggleButton x:Name="FocusTable" DockPanel.Dock="Right" Content="Expandir tabela" Checked="FocusChanged" Unchecked="FocusChanged" Padding="8,3" Margin="8,0,0,0" Background="{DynamicResource StudioActionBlue}" Foreground="White" ToolTip="Oculta configurações para dar mais espaço à tabela."/>
-        <CheckBox x:Name="FollowDownload" DockPanel.Dock="Right" Content="Acompanhar aula ativa" IsChecked="True" ToolTip="Rola até a aula iniciada. Desmarque para navegar livremente." Margin="8,0,0,0"/><CheckBox x:Name="SelectedOnly" DockPanel.Dock="Right" Content="Editar só seleção" Margin="8,0,0,0" VerticalAlignment="Center"/><TextBlock x:Name="LibraryLabel" Text="Aulas • edite títulos e módulos diretamente na tabela" Foreground="{DynamicResource StudioMuted}" TextWrapping="Wrap" VerticalAlignment="Center"/>
-      </DockPanel>
-    </StackPanel>
-    <DataGrid Grid.Row="3" x:Name="LessonGrid" CellEditEnding="LessonEditEnding" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" CanUserSortColumns="True" SelectionMode="Extended" SelectionUnit="CellOrRowHeader" SelectionChanged="SelectionChanged" SelectedCellsChanged="CellsChanged" HeadersVisibility="Column" Background="{DynamicResource StudioSurface}" RowBackground="{DynamicResource StudioSurface}" AlternatingRowBackground="{DynamicResource StudioAlternate}" Foreground="{DynamicResource StudioText}" RowHeight="30" EnableRowVirtualization="True" EnableColumnVirtualization="True" ScrollViewer.VerticalScrollBarVisibility="Visible" ScrollViewer.HorizontalScrollBarVisibility="Auto" BorderBrush="{DynamicResource StudioBorder}" HorizontalGridLinesBrush="{DynamicResource StudioBorder}" VerticalGridLinesBrush="{DynamicResource StudioBorder}">
+    </StackPanel></ScrollViewer>
+    <StackPanel Grid.Row="3" x:Name="LibraryViewControls">      <TextBlock x:Name="LibraryLabel" Text="Aulas • edite títulos e módulos diretamente na tabela" Foreground="{DynamicResource StudioMuted}" TextWrapping="Wrap" Margin="0,2,0,5"/>
+      <WrapPanel Margin="0,0,0,4">
+        <CheckBox x:Name="SelectedOnly" Content="Editar só seleção" Margin="0,0,14,5" VerticalAlignment="Center"/>
+        <CheckBox x:Name="FollowDownload" Content="Acompanhar aula ativa" IsChecked="True" ToolTip="Rola até a aula iniciada. Desmarque para navegar livremente." Margin="0,0,14,5" VerticalAlignment="Center"/>
+        <CheckBox x:Name="ShowDetails" Content="Mostrar URL e telemetria" IsChecked="False" Checked="DetailsChanged" Unchecked="DetailsChanged" Margin="0,0,14,5" VerticalAlignment="Center"/>
+        <ToggleButton x:Name="FocusTable" Content="Expandir tabela" Checked="FocusChanged" Unchecked="FocusChanged" Padding="10,5" Margin="0,0,8,5" Background="{DynamicResource StudioActionBlue}" Foreground="White" ToolTip="Oculta configurações para dar mais espaço à tabela."/>
+        <Button x:Name="HideTable" Content="Ocultar tabela" Click="HideTableClick" Padding="10,5" Margin="0,0,8,5" Background="{DynamicResource StudioActionPurple}" Foreground="White" ToolTip="Recolhe a tabela para dar espaço às configurações."/>
+      </WrapPanel>
+</StackPanel>
+    <DataGrid Grid.Row="4" x:Name="LessonGrid" MinHeight="64" CellEditEnding="LessonEditEnding" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" CanUserSortColumns="True" SelectionMode="Extended" SelectionUnit="CellOrRowHeader" SelectionChanged="SelectionChanged" SelectedCellsChanged="CellsChanged" HeadersVisibility="Column" Background="{DynamicResource StudioSurface}" RowBackground="{DynamicResource StudioSurface}" AlternatingRowBackground="{DynamicResource StudioAlternate}" Foreground="{DynamicResource StudioText}" RowHeight="30" EnableRowVirtualization="True" EnableColumnVirtualization="True" ScrollViewer.VerticalScrollBarVisibility="Visible" ScrollViewer.HorizontalScrollBarVisibility="Auto" BorderBrush="{DynamicResource StudioBorder}" HorizontalGridLinesBrush="{DynamicResource StudioBorder}" VerticalGridLinesBrush="{DynamicResource StudioBorder}">
       <DataGrid.Columns>
         <DataGridTextColumn Header="Ordem" Binding="{Binding Ordem, UpdateSourceTrigger=PropertyChanged}" Width="64"/>
         <DataGridTextColumn Header="Nome da aula" Binding="{Binding Titulo, UpdateSourceTrigger=PropertyChanged}" Width="3*" MinWidth="190"/>
@@ -141,11 +144,12 @@
         <DataGridTextColumn x:Name="EtaColumn" Header="Restante" Visibility="Collapsed" Binding="{Binding EtaText, Mode=OneWay}" Width="90" IsReadOnly="True"/>
       </DataGrid.Columns>
     </DataGrid>
-    <StackPanel Grid.Row="4" x:Name="LibraryFooter" Margin="0,6,0,0">
+    <StackPanel Grid.Row="5" x:Name="LibraryFooter" Margin="0,6,0,0"><ScrollViewer x:Name="LibraryFooterScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel>
       <CheckBox x:Name="Authorized" Content="Tenho autorização para baixar estes vídeos e para executar a ferramenta neste computador." Margin="0,0,0,4"/>
       <ProgressBar x:Name="Progress" Height="8" Minimum="0" Maximum="1"/>
       <TextBlock x:Name="Metrics" Text="Ativos: 0 | Velocidade: — | Restante: —" Foreground="{DynamicResource StudioMuted}" Margin="0,3,0,0"/><TextBlock x:Name="Summary" Text="Selecione uma pasta com MP4 ou importe uma lista de aulas." Margin="0,3,0,4" TextWrapping="Wrap"/>
-      <WrapPanel><Button x:Name="StartButton" Content="Baixar / tentar novamente" Background="{DynamicResource StudioActionBlue}" Foreground="White" FontWeight="SemiBold" Click="StartClick" ToolTip="Inicia downloads autorizados ou tenta novamente os que falharam."/><Button x:Name="CancelButton" Content="Cancelar" Click="CancelClick" IsEnabled="False" Background="{DynamicResource StudioActionRed}" Foreground="White" ToolTip="Cancela a operação ou fecha a janela sem confirmar."/><Button x:Name="PauseButton" Content="Pausar aula" Click="PauseClick" IsEnabled="False" Background="{DynamicResource StudioActionAmber}" Foreground="White" ToolTip="Pausa o download selecionado."/><Button x:Name="ResumeButton" Content="Retomar aula" Click="ResumeClick" IsEnabled="False" Background="{DynamicResource StudioActionGreen}" Foreground="White" ToolTip="Retoma o download selecionado."/><Button Content="Abrir pasta de destino" Click="OpenClick" ToolTip="Abre a pasta dos vídeos no explorador."/></WrapPanel>
+    </StackPanel></ScrollViewer>
+      <WrapPanel x:Name="LibraryFooterActions" Margin="0,4,0,0"><Button x:Name="StartButton" Content="Baixar / tentar novamente" Background="{DynamicResource StudioActionBlue}" Foreground="White" FontWeight="SemiBold" Click="StartClick" ToolTip="Inicia downloads autorizados ou tenta novamente os que falharam."/><Button x:Name="CancelButton" Content="Cancelar" Click="CancelClick" IsEnabled="False" Background="{DynamicResource StudioActionRed}" Foreground="White" ToolTip="Cancela a operação ou fecha a janela sem confirmar."/><Button x:Name="PauseButton" Content="Pausar aula" Click="PauseClick" IsEnabled="False" Background="{DynamicResource StudioActionAmber}" Foreground="White" ToolTip="Pausa o download selecionado."/><Button x:Name="ResumeButton" Content="Retomar aula" Click="ResumeClick" IsEnabled="False" Background="{DynamicResource StudioActionGreen}" Foreground="White" ToolTip="Retoma o download selecionado."/><Button Content="Abrir pasta de destino" Click="OpenClick" ToolTip="Abre a pasta dos vídeos no explorador."/></WrapPanel>
     </StackPanel>
         </Grid>
       </TabItem>
