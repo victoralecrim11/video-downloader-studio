@@ -113,7 +113,9 @@
         </ComboBox>
         <ComboBox x:Name="CompilationQuality" SelectedIndex="0" Width="100" Margin="0,0,8,4" ToolTip="Resolução do compilado; os arquivos originais não serão alterados"><ComboBoxItem Content="1080p"/><ComboBoxItem Content="720p"/></ComboBox>
         <Button Content="Unir vídeos existentes" Click="CompileExistingClick" ToolTip="Gera um compilado sem novos downloads" Background="{DynamicResource StudioActionPurple}" Foreground="White"/>
-        <TextBlock Text="Os MP4 individuais serão preservados." VerticalAlignment="Center" Foreground="{DynamicResource StudioMuted}" Margin="4,0,0,0" TextWrapping="Wrap"/>
+        <TextBlock Text="Os MP4 individuais serão preservados." VerticalAlignment="Center" Foreground="{DynamicResource StudioMuted}" Margin="4,0,12,0" TextWrapping="Wrap"/>
+        <TextBlock Text="Arquivo de cada aula" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource StudioText}"/>
+        <ComboBox x:Name="DownloadFormat" Width="220" Margin="0,0,8,4" ToolTip="Formato do arquivo baixado por aula. MP4 é o padrão da biblioteca; MKV e WebM mantêm vídeo; MP3, M4A e Opus salvam só o áudio."/>
       </WrapPanel>
       <WrapPanel x:Name="ImportActions" Margin="0,2,0,6">
         <Button Content="Importar TXT / CSV / JSON" Click="ImportClick" Background="{DynamicResource StudioActionBlue}" Foreground="White" ToolTip="Carrega uma lista de aulas de um arquivo para a biblioteca."/><Button Content="Colar links e títulos" Click="PasteClick" ToolTip="Abre o editor de links e títulos, uma aula por linha."/><Button Content="Aplicar títulos em lote" Click="TitlesClick" ToolTip="Associa uma lista de títulos por ordem, sem exigir URLs."/><Button Content="Distribuir módulos" Click="ModulesClick" ToolTip="Agrupa as aulas em módulos numerados."/><Button Content="Carregar vídeos da pasta" Click="LoadFolderClick" ToolTip="Adiciona vídeos existentes à biblioteca."/>

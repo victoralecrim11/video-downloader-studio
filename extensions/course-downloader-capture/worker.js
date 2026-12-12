@@ -1,4 +1,4 @@
-importScripts("network-diagnostics.js");
+importScripts("network-diagnostics.js","media-types.js");
 const CACHE_KEY="captureCacheV2", MAX_AGE=24*60*60*1000;
 async function loadCache(){
  const data=await chrome.storage.local.get(CACHE_KEY);
@@ -25,9 +25,12 @@ async function saveCache(cache){
  await chrome.storage.local.set({[CACHE_KEY]:{items:cache.items,settings:cache.settings,updatedAt:Date.now()}});
 }
 function makeManifest(cache){
- const aulas=cache.items.filter(x=>x.selected!==false).map((x,i)=>({ordem:i+1,titulo:x.titulo||"Aula "+(i+1),modulo:x.modulo||null,url:x.url,duracao:x.duracao??null}));
+ const aulas=cache.items.filter(x=>x.selected!==false).map((x,i)=>({ordem:i+1,titulo:x.titulo||"Aula "+(i+1),modulo:x.modulo||null,url:x.url,duracao:x.duracao??null,tipo:x.tipo||"hls"}));
  if(!aulas.length)throw Error("Selecione pelo menos uma aula antes de exportar.");
- return {curso:cache.settings.course?.trim()||"Curso",modulo:null,aulas};
+ const formato=normalizeDownloadFormat(cache.settings.formato);
+ const audioOnly=cache.items.filter(x=>x.selected!==false).some(x=>x.tipo==="audio");
+ if(audioOnly&&!DOWNLOAD_FORMATS.find(f=>f.id===formato).audio)throw Error("A lista tem itens só de áudio. Escolha MP3, M4A ou Opus como formato do download.");
+ return {curso:cache.settings.course?.trim()||"Curso",modulo:null,formato,aulas};
 }
 async function downloadManifest(cache,format){
  const m=makeManifest(cache);
@@ -46,9 +49,9 @@ async function downloadManifest(cache,format){
 let chain = Promise.resolve();
 chrome.webRequest.onCompleted.addListener(details => {
   if (details.tabId < 0) return;
-  let url;
-  try { url = new URL(details.url); } catch { return; }
-  if (!/^https?:$/.test(url.protocol) || !url.pathname.toLowerCase().endsWith(".m3u8") || url.username || url.password) return;
+  const tipo = classifyMedia(details.url, details.type);
+  if (!tipo) return;
+  const url = new URL(details.url);
   chain = chain.catch(()=>{}).then(async () => {
     const {session,networkRows=[]} = await chrome.storage.session.get(["session","networkRows"]);
     if (!session?.active || session.tabId !== details.tabId || !session.origins.includes(url.origin)) return;
@@ -74,7 +77,7 @@ chrome.webRequest.onCompleted.addListener(details => {
     } catch {}
     const seconds = Number.isFinite(meta.duration) ? Math.floor(meta.duration) : 0;
     const duration = seconds > 0 ? [Math.floor(seconds/3600),Math.floor(seconds%3600/60),seconds%60].map(v=>String(v).padStart(2,"0")).join(":") : null;
-    items.push({ordem:items.length+1,titulo:(meta.title || tab.title || "Aula").slice(0,250),modulo:(session.auto && meta.module ? meta.module : session.module || "").slice(0,150),url:details.url,duracao:duration});
+    items.push({ordem:items.length+1,titulo:(meta.title || tab.title || "Aula").slice(0,250),modulo:(session.auto && meta.module ? meta.module : session.module || "").slice(0,150),url:details.url,duracao:duration,tipo});
     try{await saveCache(cache);}catch{await record("Falha ao salvar");return;}
     await record("Registrada");
   }).catch(() => console.warn("Falha ao registrar playlist autorizada."));
@@ -93,7 +96,7 @@ chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
   if(msg.action==="get")return {items,settings:cache.settings,session:session||null};
   if(msg.action==="settings"){
    const v=msg.value||{};
-   cache.settings={course:String(v.course||"").slice(0,250),module:String(v.module||"").slice(0,150),auto:v.auto!==false,moduleSelector:String(v.moduleSelector||"").slice(0,500),origin:String(v.origin||"").slice(0,4000)};
+   cache.settings={course:String(v.course||"").slice(0,250),module:String(v.module||"").slice(0,150),auto:v.auto!==false,moduleSelector:String(v.moduleSelector||"").slice(0,500),origin:String(v.origin||"").slice(0,4000),formato:normalizeDownloadFormat(v.formato)};
    await saveCache(cache);return {};
   }
   if(msg.action==="session"){

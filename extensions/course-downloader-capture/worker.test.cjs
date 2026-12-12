@@ -10,7 +10,7 @@ function fixture(local={},session={session:structuredClone(sessionValue),items:[
  function area(state){return {get:async keys=>Object.fromEntries((Array.isArray(keys)?keys:[keys]).filter(k=>k in state).map(k=>[k,structuredClone(state[k])])),set:async data=>Object.assign(state,structuredClone(data)),remove:async keys=>{for(const k of Array.isArray(keys)?keys:[keys])delete state[k];}};}
  let listener,receive,removed;
  const chrome={webRequest:{onCompleted:{addListener:f=>listener=f}},tabs:{get:async()=>({url:"https://example.test/lesson",title:"Aula teste"}),onRemoved:{addListener:f=>removed=f}},runtime:{id:"test",onMessage:{addListener:f=>receive=f}},storage:{local:area(local),session:area(session)},downloads:{download:async options=>{downloads.push(options);return downloads.length;}},scripting:{executeScript:async()=>[{result:{title:"Introdução à aula",module:"Módulo teste",duration:60}}]}};
- const ctx=vm.createContext({chrome,URL,console,TextEncoder,btoa,importScripts:()=>{vm.runInContext(fs.readFileSync(path.join(__dirname,"network-diagnostics.js"),"utf8"),ctx);}});
+ const ctx=vm.createContext({chrome,URL,console,TextEncoder,btoa,importScripts:(...files)=>{for(const f of files)vm.runInContext(fs.readFileSync(path.join(__dirname,f),"utf8"),ctx);}});
  vm.runInContext(fs.readFileSync(path.join(__dirname,"worker.js"),"utf8"),ctx);
  return {local,session,downloads,chrome,async emit(url,tabId=17,statusCode=200,initiator="https://example.test"){listener({url,tabId,statusCode,initiator});await vm.runInContext("chain",ctx);},async send(action,fields={}){return new Promise(resolve=>receive({action,...fields},{id:"test"},resolve));},async closeTab(){removed(17);await vm.runInContext("chain",ctx);}};
 }

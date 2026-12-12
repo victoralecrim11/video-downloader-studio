@@ -1,4 +1,4 @@
-# Video Downloader Capture — Chrome, Edge e Chromium (0.1.8)
+# Video Downloader Capture — Chrome, Edge e Chromium (0.2.0)
 
 ## Instalação e atualização
 
@@ -6,10 +6,41 @@ Use somente em dispositivos e navegadores onde a instalação seja autorizada.
 
 1. Prefira o ZIP `video-downloader-capture-chrome-edge.zip` nas [releases oficiais](https://github.com/victoralecrim11/video-downloader-studio/releases); para testes, baixe o artefato `video-downloader-capture-chrome-edge` de uma execução aprovada do [CI](https://github.com/victoralecrim11/video-downloader-studio/actions/workflows/course-studio-ci.yml) ou use a pasta `extensions/course-downloader-capture` do checkout atualizado. Não use a pasta `extension/`, que pertence ao projeto original.
 2. Extraia o ZIP para uma pasta estável, com o manifest.json na raiz. Abra chrome://extensions, edge://extensions ou chromium://extensions. Habilite o modo de desenvolvedor, se permitido, e clique Carregar sem compactação.
-3. Se já instalada, atualize os arquivos na mesma pasta e clique Recarregar na página de extensões. Confirme a versão 0.1.8. A mudança de nome não altera o ID de uma instalação existente se recarregada no mesmo local. Aceite a nova permissão de downloads se o navegador solicitar; ela permite salvar as listas pelo gerenciador de downloads.
+3. Se já instalada, atualize os arquivos na mesma pasta e clique Recarregar na página de extensões. Confirme a versão 0.2.0. A mudança de nome não altera o ID de uma instalação existente se recarregada no mesmo local. Aceite a nova permissão de downloads se o navegador solicitar; ela permite salvar as listas pelo gerenciador de downloads.
 4. Copie o ID de 32 caracteres se quiser usar Native Messaging. Não altere políticas corporativas nem desative proteções.
 
-A versão 0.1.8 muda apenas a identidade pública da extensão em relação à 0.1.7; mantenha a instalação existente para preservar o cache.
+A versão 0.1.8 mudou apenas a identidade pública da extensão em relação à 0.1.7; mantenha a instalação existente para preservar o cache. A 0.2.0 acrescenta novos tipos de mídia, o formato do download e a página de configurações com origens permitidas (seções abaixo), sem pedir permissões novas no manifest.
+
+## Tipos de mídia capturados (0.2.0)
+
+| Tipo | Extensões | Quando é registrado |
+| --- | --- | --- |
+| HLS | .m3u8 | qualquer requisição da aba nas origens autorizadas |
+| DASH | .mpd | qualquer requisição da aba nas origens autorizadas |
+| Vídeo direto | .mp4, .webm, .mkv, .mov, .m4v | somente quando carregado por um elemento `<video>`/`<audio>` (tipo `media`) |
+| Áudio direto | .mp3, .m4a, .aac, .ogg, .oga, .opus, .wav, .flac, .weba | somente quando carregado por um elemento de mídia |
+
+Segmentos baixados pelo player via script (XHR/fetch), como `.ts`, `.m4s` ou pedaços `.mp4` de HLS/DASH, não entram na lista. Respostas 206 (faixa de bytes) de um vídeo ou áudio contam como uma única aula; repetições aparecem como duplicadas no diagnóstico. Cada item mostra o tipo na lista do popup e o envia no JSON (`tipo`).
+
+## Formato do download (0.2.0)
+
+O popup tem o campo **Formato do download no Studio**: MP4 (padrão), MKV, WebM, MP3, M4A ou Opus. A escolha vai no JSON exportado e na lista enviada por Native Messaging (`formato`) e seleciona o mesmo formato em **Arquivo de cada aula** ao importar no Studio, onde ainda pode ser trocada antes de baixar. Listas sem o campo continuam em MP4.
+
+- MP4 mantém o comportamento anterior da biblioteca. MKV copia os fluxos sem recodificar. WebM recodifica em VP9 e Opus.
+- MP3, M4A e Opus salvam só o áudio e geram um arquivo por aula; a união em um vídeo único e o envio ao YouTube Studio não se aplicam a arquivos de áudio.
+- Itens só de áudio exigem MP3, M4A ou Opus; a extensão e o Studio avisam antes de enviar ou baixar.
+- A conversão usa o FFmpeg já exigido pelo Studio (libx264, libvpx-vp9, libopus, libmp3lame e AAC, presentes nas compilações comuns de Windows e Linux). HLS e YouTube baixam em MP4 e convertem ao final; arquivos diretos vão direto ao formato escolhido. Nada é sobrescrito.
+
+## Origens permitidas nas configurações (0.2.0)
+
+Abra **Gerenciar origens permitidas** no popup (ou Detalhes > Opções da extensão) para cadastrar servidores de player ou de mídia que você tem autorização para usar.
+
+1. Digite a origem, por exemplo `https://media.exemplo.com` (sem `https://` também é aceito), e clique **Adicionar e pedir permissão**. O navegador mostra o pedido de permissão só para essa origem; sem a sua confirmação nada é cadastrado.
+2. Somente `http://` ou `https://` com servidor e porta são aceitos. Caminhos, parâmetros, usuário, senha, curingas (`*`) e outros esquemas são recusados.
+3. A lista mostra se a permissão está concedida ou pendente (por exemplo, se foi revogada em chrome://extensions) e oferece **Conceder** e **Remover**. Remover também devolve a permissão ao navegador, exceto quando a origem é a página da captura ativa.
+4. As origens cadastradas entram no escopo quando você clica **Iniciar nesta aba**; o monitoramento continua manual e limitado à aba. O campo do popup segue disponível para origens usadas só naquela aba.
+
+O cadastro fica no armazenamento local da extensão (até 50 origens) e não expira com o cache de 24 horas da lista.
 
 ## Uso e cache
 
@@ -85,6 +116,17 @@ Na versão 0.1.7, as origens selecionadas no diagnóstico são salvas imediatame
 A versão 0.1.7 distingue permissões do navegador, escopo ativo da aba e contagem das linhas de diagnóstico. A autorização visual é restaurada apenas para a sessão ativa na mesma aba e origem; desmarcá-la pausa a sessão. A ausência de eventos não comprova ausência de mídia. Nenhum acesso adicional é concedido automaticamente.
 
 O painel de rede 0.1.7 distingue gravação confirmada, duplicata/resposta não elegível, falha de armazenamento e observações antigas. Os totais cobrem apenas as 40 linhas agregadas disponíveis da sessão, não todo o tráfego do navegador. Somente respostas HTTP 2xx elegíveis são aceitas. Não amplia permissões, não lê conteúdo protegido nem recupera requisições invisíveis ao navegador.
+
+## Teste de integração com o host nativo
+
+`tests/browser/extension-native-host.cjs` carrega os scripts reais do popup, do worker e da página de configurações e conversa com o host real do Studio por uma ponte que reproduz o Native Messaging do Chrome no Linux (manifesto em `~/.config/chromium/NativeMessagingHosts`, verificação de `allowed_origins`, origem como argumento e mensagens com prefixo de 4 bytes). O CI Linux roda o teste contra o pacote gerado, dentro de um HOME descartável com Secret Service sintético:
+
+```bash
+bash scripts/register-native-host-linux.sh chromium abcdefghijklmnopabcdefghijklmnop /caminho/CourseDownloaderStudio.Avalonia
+STUDIO_EXTRA_MEDIA="http://127.0.0.3:9000/a.mp4 http://127.0.0.3:9000/b.mp3" node tests/browser/extension-native-host.cjs
+```
+
+O teste cadastra uma origem pela página de configurações, confere o ping, inicia a captura, registra HLS, vídeo e áudio, escolhe o formato, envia a lista ao host e confirma que listas inválidas são recusadas. Não usa navegador real, perfis, cookies nem rede externa; o diálogo de permissão do navegador é simulado.
 
 ## Teste de integração em navegador (loopback)
 

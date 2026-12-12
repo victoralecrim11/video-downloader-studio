@@ -1,0 +1,12 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><link rel="stylesheet" href="style.css"><title>Configurações · Video Downloader Capture</title><body class="options">
+<header><h1>Configurações</h1><small>Video Downloader Capture · 0.2.0</small></header>
+<h2>Origens permitidas</h2>
+<small>Cadastre aqui servidores de player ou de mídia (CDN) que você tem autorização para usar e que a página do curso não revela sozinha. Cada origem pede a permissão do navegador só para ela, e o monitoramento continua começando apenas quando você clica em Iniciar nesta aba no popup.</small>
+<form id="originForm" class="origin-form" novalidate>
+ <label>Nova origem<input id="newOrigin" placeholder="https://media.exemplo.com" autocomplete="off" spellcheck="false"></label>
+ <button id="addOrigin" type="submit">Adicionar e pedir permissão</button>
+</form>
+<p id="originStatus" role="status" aria-live="polite"></p>
+<ul id="originList" class="origin-list" aria-label="Origens cadastradas"></ul>
+<small>Aceita somente http:// ou https:// com servidor e porta, sem caminho, parâmetros, usuário, senha ou curingas. Remover uma origem também devolve a permissão ao navegador. Nenhum cookie, senha, chave ou conteúdo protegido é acessado.</small>
+<script src="origins.js"></script><script src="options.js"></script></body></html>

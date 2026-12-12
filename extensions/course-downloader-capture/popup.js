@@ -1,18 +1,27 @@
 const $=id=>document.getElementById(id);
-let items=[],session=null,settings={},statusRevision=0,lastActiveHere=false;
+let items=[],session=null,settings={},statusRevision=0,lastActiveHere=false,registered=[];
 function message(t){$("status").textContent=t;}
 async function refresh(){
  const data=await request("get");
  items=data.items||[];session=data.session||null;settings=data.settings||{};
 }
-async function saveSettings(){settings={course:$("course").value.trim(),module:$("module").value.trim(),auto:$("auto").checked,moduleSelector:$("moduleSelector").value.trim(),origin:$("origin").value.trim()};await request("settings",{value:settings});}
+async function saveSettings(){settings={course:$("course").value.trim(),module:$("module").value.trim(),auto:$("auto").checked,moduleSelector:$("moduleSelector").value.trim(),origin:$("origin").value.trim(),formato:normalizeDownloadFormat($("formato").value)};await request("settings",{value:settings});}
+async function refreshRegistered(){
+ registered=await loadOrigins(chrome.storage.local);
+ $("registered").textContent="Origens cadastradas nas configurações: "+(registered.length?registered.join(", "):"nenhuma")+". Elas entram no escopo quando você inicia nesta aba.";
+}
+function sessionOrigins(pageOrigin){
+ const origins=[pageOrigin,...registered];
+ for(const raw of $("origin").value.split(/[;,\s]+/).filter(Boolean)){const extra=new URL(raw);if(!/^https?:$/.test(extra.protocol)||extra.username||extra.password)throw Error("Origem inválida.");origins.push(extra.origin);}
+ return [...new Set(origins)];
+}
 function render(){
  const root=$("items");root.replaceChildren();
  let module=null;
  items.forEach((x,i)=>{
   if(x.modulo!==module){module=x.modulo;const h=document.createElement("h3");h.textContent=module||"Sem módulo definido";root.append(h);}
   const a=document.createElement("article");
-  const c=document.createElement("input");c.type="checkbox";c.checked=x.selected!==false;c.onchange=()=>edit(x.url,"selected",c.checked);a.append(c,document.createTextNode(" "+String(i+1).padStart(3,"0")+" · M3U8"));
+  const c=document.createElement("input");c.type="checkbox";c.checked=x.selected!==false;c.onchange=()=>edit(x.url,"selected",c.checked);a.append(c,document.createTextNode(" "+String(i+1).padStart(3,"0")+" · "+mediaLabel(x.tipo)));
   for(const [key,label] of [["titulo","Título"],["modulo","Módulo"]]){const l=document.createElement("label");l.textContent=label;const input=document.createElement("input");input.value=x[key]||"";input.onchange=()=>edit(x.url,key,input.value.trim());l.append(input);a.append(l);}
   for(const [label,delta] of [["↑",-1],["↓",1]]){const b=document.createElement("button");b.textContent=label;b.disabled=i+delta<0||i+delta>=items.length;b.onclick=()=>move(x.url,delta);a.append(b);}
   const b=document.createElement("button");b.textContent="Remover";b.onclick=()=>remove(x.url);a.append(b);root.append(a);
@@ -30,7 +39,7 @@ async function updatePermissionStatus(restoreAuthorization=false){
   $("permissionState").textContent="Abra uma página HTTP(S).";$("scope").textContent="";$("networkState").textContent="";
   return;
  }
- const additional=$("origin").value.split(/[;,\s]+/).filter(Boolean).map(httpOrigin).filter(Boolean);
+ const additional=[...new Set([...registered,...$("origin").value.split(/[;,\s]+/).filter(Boolean).map(httpOrigin).filter(Boolean)])];
  const requested=[...new Set([origin,...additional])];
  const checks=await Promise.all(requested.map(async o=>({origin:o,granted:await chrome.permissions.contains({origins:[o+"/*"]})})));
  const {session:current,networkRows=[]}=await chrome.storage.session.get(["session","networkRows"]);
@@ -39,7 +48,7 @@ async function updatePermissionStatus(restoreAuthorization=false){
  if(restoreAuthorization||(!state.activeHere&&lastActiveHere))$("authorized").checked=state.activeHere;
  lastActiveHere=state.activeHere;
  $("captureState").textContent=(state.activeHere?"Monitoramento ativo nesta aba":current?.active?"Monitoramento ativo em outra aba":"Monitoramento pausado")+" · "+items.length+" playlists salvas.";
- $("scope").textContent="Página: "+origin+"\nOrigens adicionais informadas (player ou servidor de mídia): "+(additional.join(", ")||"nenhuma")+"\nEscopo da sessão nesta aba: "+(state.activeHere?current.origins.join(", "):"nenhum");
+ $("scope").textContent="Página: "+origin+"\nOrigens adicionais informadas ou cadastradas (player ou servidor de mídia): "+(additional.join(", ")||"nenhuma")+"\nEscopo da sessão nesta aba: "+(state.activeHere?current.origins.join(", "):"nenhum");
  $("permissionState").textContent=state.pending.length?"Permissões pendentes nas origens informadas: "+state.pending.join(", "):"Permissões concedidas somente para as origens informadas; isso não confirma acesso a todos os servidores de mídia.";
  if(state.activeHere&&state.outside.length)$("permissionState").textContent+=" Origens informadas fora do escopo atual: "+state.outside.join(", ")+". Revise e confirme a sessão novamente.";
  $("networkState").textContent=state.activeHere?(state.count?state.count+" evento(s) M3U8 nas linhas de diagnóstico disponíveis.":"Nenhum evento M3U8 observável nesta sessão. Isso não significa ausência de vídeo; eventos anteriores, cache ou permissões insuficientes podem limitar a observação."):"A inspeção de origens não inicia o monitoramento.";
@@ -53,9 +62,9 @@ async function start(){
  if(!$("authorized").checked)throw Error("Confirme a autorização.");
  const [tab]=await chrome.tabs.query({active:true,currentWindow:true});if(!tab?.url)throw Error("Abra uma página HTTP(S).");const page=new URL(tab.url);
  if(!/^https?:$/.test(page.protocol))throw Error("Abra uma página HTTP(S).");
- const origins=[page.origin];for(const raw of $("origin").value.split(/[;,\s]+/).filter(Boolean)){const extra=new URL(raw);if(!/^https?:$/.test(extra.protocol)||extra.username||extra.password)throw Error("Origem inválida.");origins.push(extra.origin);}
- const granted=await chrome.permissions.request({origins:[...new Set(origins)].map(o=>o+"/*")});if(!granted)throw Error("Permissão não concedida.");
- await saveSettings();await mutate("session",{value:{active:true,tabId:tab.id,pageOrigin:page.origin,origins:[...new Set(origins)],module:settings.module,auto:settings.auto,moduleSelector:settings.moduleSelector}});render();message("Monitoramento iniciado nesta aba para as origens confirmadas.");
+ const origins=sessionOrigins(page.origin);
+ const granted=await chrome.permissions.request({origins:origins.map(o=>o+"/*")});if(!granted)throw Error("Permissão não concedida.");
+ await saveSettings();await mutate("session",{value:{active:true,tabId:tab.id,pageOrigin:page.origin,origins,module:settings.module,auto:settings.auto,moduleSelector:settings.moduleSelector}});render();message("Monitoramento iniciado nesta aba para as origens confirmadas.");
 }
 async function stop(){await refresh();if(session)await mutate("session",{value:{...session,active:false}});$("authorized").checked=false;await refresh();render();}
 async function manifest(){await saveSettings();return (await request("manifest")).manifest;}
@@ -69,8 +78,10 @@ async function exportList(format){
 }
 bind("txt",()=>exportList("txt"));bind("json",()=>exportList("json"));
 bind("send",async()=>{const result=await chrome.runtime.sendNativeMessage("com.coursestudio.capture",{type:"import",manifest:await manifest()});if(!result?.ok)throw Error(result?.error||"Host não aceitou a lista. Exporte JSON.");message("Lista enviada. Abra a aba Extensão do Studio e atualize a caixa de entrada.");});
-(async()=>{await refresh();for(const k of ["course","module","origin","moduleSelector"])$(k).value=settings[k]||"";$("auto").checked=settings.auto!==false;render();await updatePermissionStatus(true);})().catch(e=>message(e.message));
-for(const k of ["course","module","origin","moduleSelector","auto"])$(k).addEventListener("change",()=>saveSettings().then(updatePermissionStatus).catch(e=>message(e.message)));
+for(const f of DOWNLOAD_FORMATS){const o=document.createElement("option");o.value=f.id;o.textContent=f.label;$("formato").append(o);}
+(async()=>{await refresh();await refreshRegistered();for(const k of ["course","module","origin","moduleSelector"])$(k).value=settings[k]||"";$("formato").value=normalizeDownloadFormat(settings.formato);$("auto").checked=settings.auto!==false;render();await updatePermissionStatus(true);})().catch(e=>message(e.message));
+for(const k of ["course","module","origin","moduleSelector","auto","formato"])$(k).addEventListener("change",()=>saveSettings().then(updatePermissionStatus).catch(e=>message(e.message)));
+bind("options",()=>chrome.runtime.openOptionsPage());
 
 $("ping").onclick=async()=>{
  const status=$("connection");
@@ -81,6 +92,7 @@ $("ping").onclick=async()=>{
  }catch(e){status.textContent="Falha de conexão: "+e.message;}
 };
 chrome.storage.onChanged.addListener((changes,area)=>{
+ if(area==="local"&&changes[ORIGINS_KEY])refreshRegistered().then(updatePermissionStatus).catch(e=>message(e.message));
  if(area==="session"&&changes.networkRows)updatePermissionStatus().catch(e=>message(e.message));
  if(!((area==="local"&&changes.captureCacheV2)||(area==="session"&&changes.session)))return;
  if(document.activeElement && $("items").contains(document.activeElement))return;
@@ -148,7 +160,7 @@ $("frameInventory").onclick=async()=>{
   // Request in the user gesture; navigation access is optional and does not grant host access.
   const granted=await chrome.permissions.request({permissions:["webNavigation"]});
   const [tab]=await chrome.tabs.query({active:true,currentWindow:true});
-  const approved=$("origin").value.split(/[;,\s]+/).filter(Boolean);
+  const approved=[...registered,...$("origin").value.split(/[;,\s]+/).filter(Boolean)];
   const report=await inspectFrameInventory(chrome,tab,approved,inspectMediaOrigins);
   const root=$("frameRows");root.replaceChildren();
   diagnosticLine(root,"Inventário da aba: "+report.frames.length+" frame(s)"+(report.limited||!granted?" — inventário limitado":"")+(report.truncated?" — limitado a 60":""));

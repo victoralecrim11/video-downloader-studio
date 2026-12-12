@@ -8,23 +8,23 @@ public static class ExistingVideos
 {
     public static bool IsUsable(string path) => File.Exists(path) && new FileInfo(path).Length > 0;
 
-    public static VideoMatch? Find(string root, CourseManifest manifest, Lesson lesson, bool direct = false)
+    public static VideoMatch? Find(string root, CourseManifest manifest, Lesson lesson, bool direct = false, string extension = ".mp4")
     {
-        var target = Path.Combine(manifest.Destination(root, lesson, direct), CourseManifest.FileStem(lesson) + ".mp4");
+        var target = Path.Combine(manifest.Destination(root, lesson, direct), CourseManifest.FileStem(lesson) + extension);
         if (IsUsable(target)) return new(target, true, lesson.Titulo);
         // Only inspect the selected module directory. Never match by ordinal across unrelated modules.
         var folder = manifest.Destination(root, lesson, direct);
-        var candidates = Candidates(folder, lesson.Ordem);
+        var candidates = Candidates(folder, lesson.Ordem, extension);
         if (candidates.Count != 1) return null;
         var candidate = candidates[0];
         var title = Regex.Replace(Path.GetFileNameWithoutExtension(candidate), @"^\d+\s*-\s*", "");
-        return string.Equals(Path.GetFileName(candidate), CourseManifest.FileStem(lesson with { Titulo = title }) + ".mp4", StringComparison.OrdinalIgnoreCase) ? new(candidate, false, title) : null;
+        return string.Equals(Path.GetFileName(candidate), CourseManifest.FileStem(lesson with { Titulo = title }) + extension, StringComparison.OrdinalIgnoreCase) ? new(candidate, false, title) : null;
     }
 
-    public static List<string> Candidates(string folder, int order)
+    public static List<string> Candidates(string folder, int order, string extension = ".mp4")
     {
         if (!Directory.Exists(folder)) return [];
-        return Directory.EnumerateFiles(folder, "*.mp4", SearchOption.TopDirectoryOnly)
+        return Directory.EnumerateFiles(folder, "*" + extension, SearchOption.TopDirectoryOnly)
             .Where(p => IsUsable(p) && Regex.Match(Path.GetFileNameWithoutExtension(p), @"^(\d+)\s*-\s*") is { Success: true } m
                 && int.TryParse(m.Groups[1].Value, out var n) && n == order).ToList();
     }

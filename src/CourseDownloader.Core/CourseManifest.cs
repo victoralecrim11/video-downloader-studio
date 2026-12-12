@@ -9,6 +9,9 @@ namespace CourseDownloader.Core;
 public sealed record Lesson(int Ordem, string Titulo, string Url, string? Duracao = null, string? Modulo = null);
 public sealed record CourseManifest(string Curso, string? Modulo, List<Lesson> Aulas)
 {
+    /// <summary>Formato sugerido para o download (mp4, mkv, webm, mp3, m4a ou opus). Ausente significa MP4.</summary>
+    public string? Formato { get; init; }
+
     public static CourseManifest Import(string path, string? currentCourse = null, string? currentModule = null)
     {
         var name = Path.GetFileNameWithoutExtension(path);
@@ -97,6 +100,7 @@ public sealed record CourseManifest(string Curso, string? Modulo, List<Lesson> A
     {
         if (string.IsNullOrWhiteSpace(manifest.Curso) || manifest.Aulas is not { Count: > 0 })
             throw new FormatException("Informe o curso e pelo menos uma aula.");
+        manifest = manifest with { Formato = OutputFormats.Normalize(manifest.Formato) };
         var orders = new HashSet<int>();
         var urls = new HashSet<string>(StringComparer.Ordinal);
         var normalized = new List<Lesson>();

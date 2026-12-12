@@ -335,6 +335,7 @@ finally{Directory.Delete(textListRoot,true);}
 await UpdateInstallerTests.RunAsync(Check);
 await PortableUpdateTests.RunAsync(Check);
 await QueueTests.RunAsync(Check);
+await OutputFormatTests.RunAsync(Check);
 Console.WriteLine($"{count} testes passaram.");
 sealed class SyntheticUpdateHandler(byte[] data):System.Net.Http.HttpMessageHandler
 {
