@@ -88,6 +88,9 @@ public sealed class StudioWindow : Window
     private readonly Button hideLibrary=new(){Content="Ocultar tabela",Margin=new Thickness(0,0,10,8)};
     private ScrollViewer? settingsScroll;
     private Control? libraryTools,libraryFooter;
+    private ScrollViewer? libraryUpper;
+    // Minimum height kept for the lesson table (rows + header + margins) so small windows never hide it.
+    internal const double MinimumTableHeight=150;
     private Expander? courseSettings, pasteSettings, editSettings, batchSettings;
     private DataGridColumn? urlColumn;
     private readonly CheckBox followDownload=new(){Content="Acompanhar aula ativa",IsChecked=true};
@@ -337,8 +340,12 @@ public sealed class StudioWindow : Window
         locked.AddRange([course,module,root,downloader,ffmpeg,direct,paste,editTitle,editModule,authorized,concurrency,customConcurrency,compilation,compilationQuality,speedLimit,retries,batchTitles,groupPrefix,groupStart,groupSize,renameLocal,selectedOnly]);
         var library = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto,0"), Margin = new Thickness(14) };
         libraryGrid=library;libraryTools=tools;libraryFooter=bottom;
-        library.Children.Add(settingsScroll);Grid.SetRow(tools,1);library.Children.Add(tools);
-        var tableArea=new Grid{Margin=new Thickness(0,6,0,6),Children={list,emptyLibrary}};
+        // Settings and toolbar share one vertical scroll region: in short windows it scrolls instead of pushing the table to zero height
+        // or the fixed download actions below the window.
+        libraryUpper=new ScrollViewer{AllowAutoHide=false,VerticalAlignment=VerticalAlignment.Top,HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,VerticalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+            Content=new StackPanel{Children={settingsScroll,tools}}};
+        library.Children.Add(libraryUpper);
+        var tableArea=new Grid{Margin=new Thickness(0,6,0,6),MinHeight=MinimumTableHeight-12,Children={list,emptyLibrary}};
         libraryTableArea=tableArea;Grid.SetRow(tableArea,2);library.Children.Add(tableArea);
         Grid.SetRow(bottom,3);library.Children.Add(bottom);
         library.SizeChanged+=(_,_)=>ResizeLibrarySettings();
@@ -402,8 +409,31 @@ public sealed class StudioWindow : Window
         var height=libraryGrid.Bounds.Height;
         if(height<=0)return;
         var available=Math.Max(48,height-libraryTools.Bounds.Height-libraryTools.Margin.Top-libraryTools.Margin.Bottom-libraryFooter.Bounds.Height);
-        var limit=!libraryTableArea.IsVisible?available:pasteSettings?.IsExpanded==true?Math.Min(Math.Clamp(height*0.55,160,420),Math.Max(76,available-110)):Math.Min(Math.Clamp(height*0.34,76,300),Math.Max(76,available-110));
+        var limit=!libraryTableArea.IsVisible?available:pasteSettings?.IsExpanded==true?Math.Min(Math.Clamp(height*0.55,160,420),Math.Max(76,available-MinimumTableHeight)):Math.Min(Math.Clamp(height*0.34,76,300),Math.Max(76,available-MinimumTableHeight));
         if(Math.Abs(settingsScroll.MaxHeight-limit)>0.5||double.IsPositiveInfinity(settingsScroll.MaxHeight))settingsScroll.MaxHeight=limit;
+        if(libraryUpper!=null)
+        {
+            var upper=Math.Max(0,height-libraryFooter.Bounds.Height-(libraryTableArea.IsVisible?MinimumTableHeight:0));
+            if(Math.Abs(libraryUpper.MaxHeight-upper)>0.5||double.IsPositiveInfinity(libraryUpper.MaxHeight))libraryUpper.MaxHeight=upper;
+        }
+    }
+    // Tab content sizes of 1000x600 and 760x560 (minimum) windows: the table keeps its minimum height and the
+    // fixed actions stay inside the tab instead of being clipped at the bottom of the window.
+    internal static void VerifyCompactLayout(string name,Grid grid,Control table,Control footer,Action resize,double minimumTable)
+    {
+        foreach(var (width,height) in new[]{(972d,484d),(732d,444d)})
+        {
+            for(var pass=0;pass<4;pass++)
+            {
+                foreach(var control in grid.GetVisualDescendants().OfType<Layoutable>().Prepend(grid))control.InvalidateMeasure();
+                grid.Measure(new Size(width,height));grid.Arrange(new Rect(0,0,width,height));resize();
+            }
+            var tableHeight=table.Bounds.Height+table.Margin.Top+table.Margin.Bottom;
+            if(tableHeight<minimumTable-1||footer.Bounds.Bottom>grid.Bounds.Height+0.5)
+                throw new InvalidOperationException($"{name} compact window regression at {width}x{height}: table {tableHeight:0.0}, actions end {footer.Bounds.Bottom:0.0} of {grid.Bounds.Height:0.0}.");
+            Console.WriteLine($"PASS: {name} {width}x{height} DIP keeps table {tableHeight:0} DIP and fixed actions visible");
+        }
+        grid.InvalidateMeasure();
     }
     private void VerifyCompactSettings()
     {
@@ -431,15 +461,15 @@ public sealed class StudioWindow : Window
         {
             var col=new DataGridTextColumn{Header=header,Binding=new Binding(property){Mode=BindingMode.OneWay},
                 Width=new DataGridLength(width,star?DataGridLengthUnitType.Star:DataGridLengthUnitType.Pixel),
-                MinWidth=star?110:48,IsReadOnly=true};
+                MinWidth=star?130:width,IsReadOnly=true};
             list.Columns.Add(col);return col;
         }
-        Text("Ordem",nameof(LessonRow.Order),64);
+        Text("Ordem",nameof(LessonRow.Order),84);
         Text("Nome da aula",nameof(LessonRow.Title),3,true);
         Text("Módulo da aula",nameof(LessonRow.Module),1.3,true);
         urlColumn=Text("URL",nameof(LessonRow.Url),2,true);urlColumn.IsVisible=false;
         Text("Situação",nameof(LessonRow.State),126);
-        list.Columns.Add(new DataGridTemplateColumn{Header="Progresso",Width=new DataGridLength(120),IsReadOnly=true,
+        list.Columns.Add(new DataGridTemplateColumn{Header="Progresso",Width=new DataGridLength(120),MinWidth=120,IsReadOnly=true,
             CellTemplate=new FuncDataTemplate<LessonRow>((_,_)=>{
                 var bar=new ProgressBar{Minimum=0,Maximum=100,Height=16,VerticalAlignment=VerticalAlignment.Center};
                 bar.Bind(ProgressBar.ValueProperty,new Binding(nameof(LessonRow.Percent)){Mode=BindingMode.OneWay});
@@ -447,8 +477,8 @@ public sealed class StudioWindow : Window
                 label.Bind(TextBlock.TextProperty,new Binding(nameof(LessonRow.PercentText)){Mode=BindingMode.OneWay});
                 return new Grid{Margin=new Thickness(6,0),Children={bar,label}};
             })});
-        var speed=Text("Velocidade",nameof(LessonRow.Speed),100);
-        var eta=Text("Restante",nameof(LessonRow.Remaining),90);
+        var speed=Text("Velocidade",nameof(LessonRow.Speed),116);
+        var eta=Text("Restante",nameof(LessonRow.Remaining),104);
         showUrl.IsCheckedChanged+=(_,_)=>urlColumn.IsVisible=showUrl.IsChecked==true;
         showTelemetry.IsCheckedChanged+=(_,_)=>speed.IsVisible=eta.IsVisible=showTelemetry.IsChecked==true;
     }
@@ -644,8 +674,8 @@ public sealed class StudioWindow : Window
             new WrapPanel{Children={ActionButton("Atualizar caixa de entrada",()=>RunSync(RefreshInbox)),ActionButton("Importar JSON / TXT",PreviewInboxFile),inboxRemove}},
             Labeled("Listas recebidas",inbox)
         }};
-        foreach(var (header,field,width) in new[]{("Ordem",nameof(Lesson.Ordem),70d),("Aula",nameof(Lesson.Titulo),2d),("Módulo",nameof(Lesson.Modulo),1d),("Duração",nameof(Lesson.Duracao),90d)})
-            inboxPreview.Columns.Add(new DataGridTextColumn{Header=header,Binding=new Binding(field){Mode=BindingMode.OneWay},Width=new DataGridLength(width,width<10?DataGridLengthUnitType.Star:DataGridLengthUnitType.Pixel)});
+        foreach(var (header,field,width) in new[]{("Ordem",nameof(Lesson.Ordem),84d),("Aula",nameof(Lesson.Titulo),2d),("Módulo",nameof(Lesson.Modulo),1d),("Duração",nameof(Lesson.Duracao),104d)})
+            inboxPreview.Columns.Add(new DataGridTextColumn{Header=header,Binding=new Binding(field){Mode=BindingMode.OneWay},Width=new DataGridLength(width,width<10?DataGridLengthUnitType.Star:DataGridLengthUnitType.Pixel),MinWidth=width<10?110:width});
         inbox.SelectionChanged+=(_,_)=>{if(inbox.SelectedItem is InboxItem item)ShowInbox(item.Manifest,item);else ShowInbox(null,null);};
         panel.Children.Add(top);Grid.SetRow(inboxPreview,1);panel.Children.Add(inboxPreview);
         var footer=new StackPanel{Spacing=8,Children={inboxStatus,inboxAccept}};Grid.SetRow(footer,2);panel.Children.Add(footer);
@@ -997,7 +1027,11 @@ public sealed class StudioWindow : Window
                     if(index==4)youtubeImportPanel!.VerifyUi(UpdateLayout);
                 }
             }
+            mainTabs.SelectedIndex=0;UpdateLayout();
+            VerifyCompactLayout("Biblioteca",libraryGrid!,libraryTableArea!,libraryFooter!,ResizeLibrarySettings,MinimumTableHeight);
             mainTabs.SelectedIndex=2;UpdateLayout();
+            youtube.VerifyCompactWindow();
+            UpdateLayout();
         }
         Console.WriteLine("PASS: rounded selected tabs without underline in light/dark themes, spaced controls");
         youtube.VerifyPersistence();youtube.VerifyPlaylistUi();youtube.VerifyUploadUi();
