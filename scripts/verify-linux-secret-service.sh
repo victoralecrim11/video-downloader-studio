@@ -30,4 +30,7 @@ if(files.length!==1||fs.readFileSync(path.join(folder,files[0])).includes(Buffer
 if((fs.statSync(path.join(folder,files[0])).mode&0o077)!==0)throw Error("Inbox permission unsafe");
 console.log("PASS: Secret Service key persisted across host processes; native inbox encrypted");
 JS
+  # Real extension scripts (popup + worker) against the packaged host, through a Chrome-style bridge.
+  bash scripts/register-native-host-linux.sh chromium abcdefghijklmnopabcdefghijklmnop "$TEST_STUDIO" >/dev/null
+  STUDIO_EXTRA_MEDIA="http://127.0.0.3:9000/aula-2/video.mp4 http://127.0.0.3:9000/aula-3/podcast.mp3" node tests/browser/extension-native-host.cjs
 '

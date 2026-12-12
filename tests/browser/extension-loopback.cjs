@@ -26,7 +26,7 @@ async function run(){
  });
  async function scenario(name,grantMedia,scopeMedia,expected){
   const root=path.join(tmp,name);fs.mkdirSync(root);
-  for(const n of ["manifest.json","worker.js","network-diagnostics.js","popup.html","popup.js","style.css","diagnostics.js","frame-diagnostics.js","session-status.js"])
+  for(const n of ["manifest.json","worker.js","network-diagnostics.js","media-types.js","origins.js","options.html","options.js","popup.html","popup.js","style.css","diagnostics.js","frame-diagnostics.js","session-status.js"])
    fs.copyFileSync(path.join(source,n),path.join(root,n));
   const m=JSON.parse(fs.readFileSync(path.join(root,"manifest.json")));
   m.name="Synthetic loopback fixture "+name;

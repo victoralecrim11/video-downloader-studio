@@ -72,7 +72,7 @@ public partial class IntegrationPanel : UserControl
         pending = manifest; message = item; Preview.ItemsSource = manifest?.Aulas;
         RemoveMessage.IsEnabled = item != null;
         Accept.IsEnabled = manifest != null;
-        Status.Text = manifest == null ? "Aguardando lista. Teste a conexão na extensão ou importe JSON/TXT manualmente." : $"{manifest.Curso}: {manifest.Aulas.Count} aulas prontas para revisão.";
+        Status.Text = manifest == null ? "Aguardando lista. Teste a conexão na extensão ou importe JSON/TXT manualmente." : $"{manifest.Curso}: {manifest.Aulas.Count} aulas prontas para revisão. Formato sugerido: {OutputFormats.Label(OutputFormats.Parse(manifest.Formato))}.";
     }
     private void AcceptClick(object sender, RoutedEventArgs e) => Safe(() => {
         if (pending == null || Import?.Invoke(pending) != true) return;

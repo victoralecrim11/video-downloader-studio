@@ -20,6 +20,8 @@ on:
       - 'scripts/publish-linux.sh'
       - 'scripts/register-native-host-linux.sh'
       - 'scripts/verify-linux-secret-service.sh'
+      - 'extensions/course-downloader-capture/**'
+      - 'tests/browser/extension-native-host.cjs'
       - 'scripts/package-linux.sh'
       - 'packaging/linux/**'
       - 'docs/LINUX.md'

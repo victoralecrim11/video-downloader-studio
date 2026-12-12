@@ -43,7 +43,11 @@ jobs:
           node --check extensions/course-downloader-capture/frame-diagnostics.js
           node --check extensions/course-downloader-capture/network-diagnostics.js
           node --check extensions/course-downloader-capture/session-status.js
-          node --test extensions/course-downloader-capture/worker.test.cjs extensions/course-downloader-capture/diagnostics.test.cjs extensions/course-downloader-capture/advanced-diagnostics.test.cjs extensions/course-downloader-capture/session-status.test.cjs
+          node --check extensions/course-downloader-capture/media-types.js
+          node --check extensions/course-downloader-capture/origins.js
+          node --check extensions/course-downloader-capture/options.js
+          node --check tests/browser/extension-native-host.cjs
+          node --test extensions/course-downloader-capture/worker.test.cjs extensions/course-downloader-capture/diagnostics.test.cjs extensions/course-downloader-capture/advanced-diagnostics.test.cjs extensions/course-downloader-capture/session-status.test.cjs extensions/course-downloader-capture/formats-origins.test.cjs
       - name: Upload extension source
         uses: actions/upload-artifact@v4
         with:

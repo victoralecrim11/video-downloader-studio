@@ -82,6 +82,16 @@ A ordem global é a coluna Ordem; para módulo, agrupa pelo módulo individual o
 
 Em Windows e Linux, Importar TXT na edição em lote aplica os títulos por ordem após validar a quantidade; a colagem manual continua usando Aplicar títulos. O tema claro usa uma superfície cinza-azulada e texto escuro, preservando as cores funcionais dos botões.
 
+### Arquivo de cada aula: vídeo ou áudio
+
+Ao lado do formato de saída, **Arquivo de cada aula** define o arquivo gerado por aula: MP4 (padrão, igual às versões anteriores), MKV (copia os fluxos sem recodificar), WebM (VP9 e Opus), MP3, M4A ou Opus (somente áudio). A regra fica no Core (`OutputFormats` e `DownloadEngine`) e vale igual no Windows e no Linux.
+
+- Arquivos diretos (MP4, WebM, MKV, MOV e também MP3, M4A, AAC, Ogg, Opus, WAV, FLAC) vão direto ao formato escolhido pelo FFmpeg. HLS e YouTube baixam em MP4 e convertem no final; no YouTube, os formatos de áudio baixam só a faixa de áudio.
+- Formatos de áudio exigem o modo MP4 por aula: não há união em vídeo nem envio ao YouTube Studio para arquivos de áudio. Fontes somente de áudio exigem MP3, M4A ou Opus.
+- Verificar existentes procura o arquivo com a extensão escolhida; renomear e mover preservam a extensão real. Carregar MP4 da pasta continua lendo apenas MP4.
+- Listas JSON (incluindo as da extensão 0.2.0) podem trazer `"formato": "mp3"`; o Studio seleciona esse formato ao importar e o Exportar JSON grava a escolha atual. Sem o campo, a lista continua em MP4.
+- Nenhum arquivo existente é sobrescrito; a conversão acontece na área temporária da aula e só o resultado final é movido.
+
 ### Paridade Windows/Linux
 
 Os dois frontends oferecem os três modos MP4, 1080p/720p, remoção de linhas sem apagar os MP4, abertura da pasta, verificação de existentes e associação por ordem com confirmação. A aba Downloads YouTube permite consultar metadados públicos com yt-dlp externo e importar uma seleção autorizada, também no Windows. A extensão possui revisão de listas nos dois sistemas. A edição individual no Windows é feita na tabela; no Linux, pelo editor de aula. Os mecanismos de credenciais e instalação continuam específicos de cada sistema.

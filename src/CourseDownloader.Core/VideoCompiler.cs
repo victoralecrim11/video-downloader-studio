@@ -33,6 +33,8 @@ public static class VideoCompiler
         if (height is not (720 or 1080)) throw new ArgumentOutOfRangeException(nameof(height));
         if (job.Inputs.Count == 0 || job.Inputs.Any(x => !ExistingVideos.IsUsable(x.Path)))
             throw new IOException("Há vídeos ausentes ou vazios. A compilação não foi iniciada.");
+        if (job.Inputs.Any(x => OutputFormats.IsAudioFile(x.Path)))
+            throw new IOException("Arquivos somente de áudio não podem ser unidos em um vídeo. A compilação não foi iniciada.");
         var output = Path.GetFullPath(job.Output);
         if (File.Exists(output) || Directory.Exists(output)) throw new IOException("O compilado já existe. Mova ou renomeie o arquivo para gerar outro.");
         var folder = Path.GetDirectoryName(output)!;

@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Video Downloader Capture",
-  "version": "0.1.8",
-  "description": "Organiza playlists HLS autorizadas para importar no Studio.",
+  "version": "0.2.0",
+  "description": "Organiza playlists HLS/DASH e arquivos de vídeo e áudio autorizados para importar no Studio.",
   "permissions": [
     "storage",
     "activeTab",
@@ -23,5 +23,9 @@
   },
   "action": {
     "default_popup": "popup.html"
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
   }
 }

@@ -29,7 +29,9 @@ public static class LessonFileRenamer
         {
             var isLocal = localSources != null && localSources.ContainsKey(lesson.Ordem);
             var from = isLocal ? localSources![lesson.Ordem] : Path.Combine(fromDirectory(lesson), CourseManifest.FileStem(lesson) + ".mp4");
-            var to = Path.Combine(isLocal && keepLocalFolder ? Path.GetDirectoryName(from)! : toDirectory(targets[lesson.Ordem]), CourseManifest.FileStem(targets[lesson.Ordem]) + ".mp4");
+            // Keep the file's own extension (MP4, MKV, MP3...); only the name and folder change.
+            var extension = isLocal ? Path.GetExtension(from) : ".mp4";
+            var to = Path.Combine(isLocal && keepLocalFolder ? Path.GetDirectoryName(from)! : toDirectory(targets[lesson.Ordem]), CourseManifest.FileStem(targets[lesson.Ordem]) + extension);
             if (isLocal && !ExistingVideos.IsUsable(from)) throw new IOException("Um vídeo local não está mais disponível. Recarregue a pasta.");
             if (string.Equals(from, to, StringComparison.OrdinalIgnoreCase) || !File.Exists(from)) continue;
             if (File.Exists(to) || Directory.Exists(to))

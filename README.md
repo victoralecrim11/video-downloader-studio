@@ -18,7 +18,8 @@ Aplicação desktop em **C# / .NET 10 / WPF (Windows) e Avalonia (Linux)** para 
 | Biblioteca | Importação TXT, CSV e JSON; edição em lote de títulos e módulos; organização e renomeação de MP4 locais. |
 | Downloads | Fila simultânea configurável, progresso, velocidade, tempo restante, pausa, cancelamento e limpeza de temporários concluídos. |
 | Compilação | MP4 por aula, um MP4 por módulo ou um MP4 do curso; junção de arquivos existentes com FFmpeg, preservando os originais. |
-| Extensão | Video Downloader Capture 0.1.8 para Chrome/Edge; identificação de playlists autorizadas, diagnóstico de frames, cache local de 24h de inatividade, exportação TXT/JSON e envio ao Studio via Native Messaging. |
+| Formatos | Arquivo por aula em MP4 (padrão), MKV, WebM ou só áudio em MP3, M4A e Opus, com a mesma regra no Windows e no Linux. |
+| Extensão | Video Downloader Capture 0.2.0 para Chrome/Edge; identificação de playlists HLS/DASH e arquivos de vídeo e áudio autorizados, escolha do formato do download (MP4, MKV, WebM, MP3, M4A, Opus), cadastro manual de origens permitidas nas configurações, diagnóstico de frames, cache local de 24h de inatividade, exportação TXT/JSON e envio ao Studio via Native Messaging. |
 | YouTube | OAuth 2.0, upload em lote, progresso e estados de processamento, playlists, fila persistente, validação de duração e retomada manual após limites. |
 | Persistência | Sessão Google, histórico de URLs e fila de uploads protegidos por DPAPI no Windows ou Secret Service/AES-GCM no Linux; preferência de tema salva localmente. |
 

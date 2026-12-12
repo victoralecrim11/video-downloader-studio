@@ -48,8 +48,8 @@ public static class MediaSources
         var ext=Path.GetExtension(uri.AbsolutePath);
         if(ext.Equals(".m3u8",StringComparison.OrdinalIgnoreCase))return MediaKind.Hls;
         if(ext.Equals(".mpd",StringComparison.OrdinalIgnoreCase))return MediaKind.Dash;
-        if(DirectExtensions.Contains(ext))return MediaKind.Direct;
-        throw new FormatException("Use HLS (.m3u8), DASH (.mpd), arquivo de vídeo HTTP(S) ou URL de um vídeo do YouTube.");
+        if(DirectExtensions.Contains(ext)||OutputFormats.IsAudioSourceExtension(ext))return MediaKind.Direct;
+        throw new FormatException("Use HLS (.m3u8), DASH (.mpd), arquivo de vídeo ou áudio HTTP(S) ou URL de um vídeo do YouTube.");
     }
 
     // Only public metadata, no cookies, credentials, config files or playlist downloads.

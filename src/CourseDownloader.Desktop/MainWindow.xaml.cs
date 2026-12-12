@@ -163,6 +163,7 @@ public partial class MainWindow : Window
         DirectDestination.IsChecked=saved?.Direct??false;
         CourseName.Text=saved?.Course??"";
         LessonGrid.ItemsSource = rows;
+        DownloadFormat.ItemsSource = OutputFormats.Labels; DownloadFormat.SelectedIndex = 0;
         ThemeToggle.IsChecked = ThemePreferences.Load();
         ApplyTheme(ThemeToggle.IsChecked == true);
         CapturePanel.Import = manifest =>
@@ -198,6 +199,7 @@ public partial class MainWindow : Window
         rows.Clear();
         CourseName.Text = manifest.Curso;
         ModuleName.Text = manifest.Modulo ?? "";
+        if (manifest.Formato != null) DownloadFormat.SelectedIndex = OutputFormats.All.ToList().IndexOf(OutputFormats.Parse(manifest.Formato));
         foreach (var lesson in manifest.Aulas) rows.Add(new(lesson));
         Summary.Text = $"{rows.Count} aula(s) importada(s). Confira títulos e ordem.";
         Progress.Value = 0;
@@ -233,7 +235,9 @@ public partial class MainWindow : Window
 
     private bool Direct => DirectDestination.IsChecked == true;
     private string Root() => ExistingVideos.NormalizeRoot(Destination.Text);
-    private CourseManifest Snapshot() => new(CourseName.Text, ModuleName.Text, rows.Select(r => r.ToLesson()).ToList());
+    private CourseManifest Snapshot() => new(CourseName.Text, ModuleName.Text, rows.Select(r => r.ToLesson()).ToList()) { Formato = OutputFormats.Id(SelectedFormat) };
+    private OutputFormat SelectedFormat => OutputFormats.All[Math.Max(0, DownloadFormat.SelectedIndex)];
+    private string DownloadExtension => OutputFormats.Extension(SelectedFormat);
 
     private void BrowseClick(object sender, RoutedEventArgs e)
     {
@@ -298,7 +302,7 @@ public partial class MainWindow : Window
                     if (present) exact++;
                     continue;
                 }
-                var match = string.IsNullOrWhiteSpace(manifest.Curso) ? null : ExistingVideos.Find(root, manifest, row.ToLesson(), Direct);
+                var match = string.IsNullOrWhiteSpace(manifest.Curso) ? null : ExistingVideos.Find(root, manifest, row.ToLesson(), Direct, DownloadExtension);
                 if (match?.Exact == true)
                 {
                     exact++;
@@ -499,6 +503,7 @@ public partial class MainWindow : Window
         StudioTabs.SelectedIndex=0;UpdateLayout();
         VerifyDialogThemes();
         if (SelectedCompilation != CompilationMode.Separate) throw new InvalidOperationException("Default download mode changed.");
+        if (SelectedFormat != OutputFormat.Mp4 || DownloadFormat.Items.Count != 6 || !DownloadFormat.IsVisible) throw new InvalidOperationException("Default download format changed.");
         OutputMode.SelectedIndex = 1;
         CompilationQuality.SelectedIndex = 1;
         if (SelectedCompilation != CompilationMode.PerModule || CompilationHeight != 720) throw new InvalidOperationException("Module compilation controls failed.");
@@ -817,7 +822,7 @@ public partial class MainWindow : Window
             {
                 if (row.Titulo == renamed[row.Ordem].Titulo) continue;
                 row.Titulo = renamed[row.Ordem].Titulo;
-                var exists = directory != null && File.Exists(Path.Combine(manifest.Destination(directory, row.ToLesson(), Direct), CourseManifest.FileStem(row.ToLesson()) + ".mp4"));
+                var exists = directory != null && File.Exists(Path.Combine(manifest.Destination(directory, row.ToLesson(), Direct), CourseManifest.FileStem(row.ToLesson()) + DownloadExtension));
                 row.Status = exists ? "Já existe (ignorado)" : "Na fila";
                 row.ResetTelemetry(completed: exists);
             }
@@ -860,7 +865,7 @@ public partial class MainWindow : Window
         var inputs = manifest.Aulas.Select(lesson =>
         {
             var row = rows.Single(r => r.Ordem == lesson.Ordem);
-            var path = row.LocalPath ?? Path.Combine(manifest.Destination(root, lesson, direct), CourseManifest.FileStem(lesson) + ".mp4");
+            var path = row.LocalPath ?? Path.Combine(manifest.Destination(root, lesson, direct), CourseManifest.FileStem(lesson) + DownloadExtension);
             if (!LocalLibrary.IsInside(root,path) || !ExistingVideos.IsUsable(path))
                 throw new IOException($"Aula {lesson.Ordem}: MP4 ausente. Conclua os downloads antes de unir.");
             return new CompilationInput(lesson,path);
@@ -913,8 +918,9 @@ public partial class MainWindow : Window
             var manifest = Current();
             var root = Root();
             var direct = Direct;
-            var mode = SelectedCompilation; var height = CompilationHeight;
-            var existing = manifest.Aulas.ToDictionary(a => a.Ordem, a => ExistingVideos.Find(root, manifest, a, direct));
+            var mode = SelectedCompilation; var height = CompilationHeight; var format = SelectedFormat;
+            OutputFormats.EnsureCompatible(format, mode, manifest.Aulas.Select(a => a.Url));
+            var existing = manifest.Aulas.ToDictionary(a => a.Ordem, a => ExistingVideos.Find(root, manifest, a, direct, OutputFormats.Extension(format)));
             var ambiguous = existing.Values.Count(m => m is { Exact: false });
             if (ambiguous > 0 && MessageBox.Show(this, $"{ambiguous} aulas têm um possível vídeo existente com nome diferente. Deseja baixar mesmo assim? Escolha Não para associar por ordem ou conferir os arquivos.",
                 "Vídeos existentes", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) { ScanExisting(); return; }
@@ -988,12 +994,11 @@ public partial class MainWindow : Window
                                 if (currentGeneration == generation && !attempt.IsCancellationRequested && row.Status == "Baixando...")
                                 { row.UpdateTelemetry(sample); RefreshMetrics(); }
                             });
-                            row.Status = await engine.DownloadAsync(lesson, manifest.Destination(root, lesson, direct), attempt, progress, maxSpeed);
-                            if (row.Status == "Concluído")
-                            {
-                                var output = Path.Combine(manifest.Destination(root, lesson, direct), CourseManifest.FileStem(lesson) + ".mp4");
-                                if (!history.Save(output, lesson.Url)) historyFailures++;
-                            }
+                            row.Status = await engine.DownloadAsync(lesson, manifest.Destination(root, lesson, direct), attempt, progress, maxSpeed, format);
+                            var output = Path.Combine(manifest.Destination(root, lesson, direct), CourseManifest.FileStem(lesson) + OutputFormats.Extension(format));
+                            // MP4 keeps the historical behavior; other formats track the real file for renames and compilation.
+                            if (format != OutputFormat.Mp4 && ExistingVideos.IsUsable(output)) row.LocalPath = output;
+                            if (row.Status == "Concluído" && !history.Save(output, lesson.Url)) historyFailures++;
                             row.ResetTelemetry(completed: true);
                             break;
                         }
@@ -1088,7 +1093,7 @@ public partial class MainWindow : Window
         {
             var lesson = row.ToLesson();
             var path = row.LocalPath ?? Path.Combine(manifest.Destination(root, lesson, Direct), CourseManifest.FileStem(lesson) + ".mp4");
-            if (LocalLibrary.IsInside(root, path) && ExistingVideos.IsUsable(path))
+            if (LocalLibrary.IsInside(root, path) && ExistingVideos.IsUsable(path) && !OutputFormats.IsAudioFile(path))
                 yield return new UploadRow(lesson.Ordem, CourseManifest.FileStem(lesson), lesson.Modulo ?? manifest.Modulo ?? "", path);
         }
     }

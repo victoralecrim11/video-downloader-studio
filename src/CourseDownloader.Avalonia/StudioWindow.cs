@@ -63,12 +63,15 @@ public sealed class StudioWindow : Window
     private readonly NumericUpDown customConcurrency=new(){Minimum=1,Maximum=int.MaxValue,Value=2,IsVisible=false};
     private readonly ComboBox compilation = new() { ItemsSource = new[] { "MP4 por aula (original)", "MP4 único por módulo", "MP4 único do curso" }, SelectedIndex = 0, MinWidth=220 };
     private readonly ComboBox compilationQuality = new(){ItemsSource=new[]{"1080p","720p"},SelectedIndex=0,MinWidth=100};
+    private readonly ComboBox downloadFormat = new(){ItemsSource=OutputFormats.Labels,SelectedIndex=0,MinWidth=210};
     private readonly TextBox speedLimit=new(){Watermark="Vazio = sem limite"};
     private readonly ComboBox retries=new(){ItemsSource=new[]{"0","1","2","3"},SelectedIndex=1};
     private readonly TextBlock existingSummary=new(){TextWrapping=Avalonia.Media.TextWrapping.Wrap,FontSize=12};
     private bool suppressAutoDiscovery;
     private CompilationMode OutputMode=>(CompilationMode)compilation.SelectedIndex;
     private int CompilationHeight=>compilationQuality.SelectedIndex==1?720:1080;
+    private OutputFormat DownloadFormat=>OutputFormats.All[Math.Max(0,downloadFormat.SelectedIndex)];
+    private string DownloadExtension=>OutputFormats.Extension(DownloadFormat);
     private readonly TextBlock status = new() { Text = "Importe uma lista autorizada ou carregue seus MP4 locais.", TextWrapping = Avalonia.Media.TextWrapping.Wrap };
     private readonly WrapPanel counters = new();
     private readonly ProgressBar totalProgress = new() { Minimum = 0, Maximum = 100, Height = 8 };
@@ -258,7 +261,7 @@ public sealed class StudioWindow : Window
                 catch(Exception ex){e.Cancel=true;updateStatus.Text="Não foi possível iniciar o instalador: "+ex.Message;}
             }
         };
-        youtube.Library=()=>rows.Where(r=>r.LocalPath!=null&&ExistingVideos.IsUsable(r.LocalPath)&&LocalLibrary.IsInside(Root(),r.LocalPath)).Select(r=>new UploadRow(r.Lesson.Ordem,r.Lesson.Titulo,r.Lesson.Modulo??"",r.LocalPath!));
+        youtube.Library=()=>rows.Where(r=>r.LocalPath!=null&&ExistingVideos.IsUsable(r.LocalPath)&&!OutputFormats.IsAudioFile(r.LocalPath)&&LocalLibrary.IsInside(Root(),r.LocalPath)).Select(r=>new UploadRow(r.Lesson.Ordem,r.Lesson.Titulo,r.Lesson.Modulo??"",r.LocalPath!));
         youtube.Course=CourseName;youtube.Ffmpeg=()=>ffmpeg.Text;
         if(!Program.VerifyUi)Opened+=(_,_)=>{youtube.InitializePersistence();_=CheckUpdatesAsync();};
         var folderRow=new Grid{ColumnDefinitions=new ColumnDefinitions("*,Auto")};
@@ -330,14 +333,16 @@ public sealed class StudioWindow : Window
         ToolTip.SetTip(cancel,StudioHelp.Describe("Cancelar operação"));
         ToolTip.SetTip(focusLibrary,StudioHelp.Describe("Expandir tabela"));ToolTip.SetTip(hideLibrary,StudioHelp.Describe("Ocultar tabela"));
         ToolTip.SetTip(followDownload,"Rola até a próxima aula iniciada. Desmarque para navegar livremente pela tabela durante os downloads.");
-        var compileRow=new WrapPanel{Children={new TextBlock{Text="Formato de saída",VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,10,8)},compilation,compilationQuality,ActionButton("Unir vídeos existentes",CompileLocal)}};
-        compilation.Margin=compilationQuality.Margin=new Thickness(0,0,10,8);
+        var compileRow=new WrapPanel{Children={new TextBlock{Text="Formato de saída",VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,10,8)},compilation,compilationQuality,ActionButton("Unir vídeos existentes",CompileLocal),
+            new TextBlock{Text="Arquivo de cada aula",VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(6,0,10,8)},downloadFormat}};
+        compilation.Margin=compilationQuality.Margin=downloadFormat.Margin=new Thickness(0,0,10,8);
+        ToolTip.SetTip(downloadFormat,"Formato do arquivo baixado por aula. MP4 é o padrão da biblioteca; MKV e WebM mantêm vídeo; MP3, M4A e Opus salvam só o áudio.");
         var tools=new StackPanel{Spacing=4,Margin=new Thickness(0,12,0,8),Children={new StackPanel{Spacing=2,Children={compileRow,actionRow}},tableOptions}};
         var bottom = new StackPanel { Spacing = 8, Children = {
             authorized,totalProgress,counters,status,
             new WrapPanel { Children = { ActionButton("Baixar / tentar novamente", StartDownloads), pause,resume,cancel,ActionButton("Abrir pasta de destino",OpenDestination) } }
         }};
-        locked.AddRange([course,module,root,downloader,ffmpeg,direct,paste,editTitle,editModule,authorized,concurrency,customConcurrency,compilation,compilationQuality,speedLimit,retries,batchTitles,groupPrefix,groupStart,groupSize,renameLocal,selectedOnly]);
+        locked.AddRange([course,module,root,downloader,ffmpeg,direct,paste,editTitle,editModule,authorized,concurrency,customConcurrency,compilation,compilationQuality,downloadFormat,speedLimit,retries,batchTitles,groupPrefix,groupStart,groupSize,renameLocal,selectedOnly]);
         var library = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto,0"), Margin = new Thickness(14) };
         libraryGrid=library;libraryTools=tools;libraryFooter=bottom;
         // Settings and toolbar share one vertical scroll region: in short windows it scrolls instead of pushing the table to zero height
@@ -525,11 +530,12 @@ public sealed class StudioWindow : Window
     }
     private string Root() => ExistingVideos.NormalizeRoot(root.Text ?? "");
     private string CourseName() => string.IsNullOrWhiteSpace(course.Text) ? "Curso" : course.Text.Trim();
-    private CourseManifest Snapshot(bool organize = false) => CourseManifest.Validate(new(CourseName(),module.Text,rows.Select(r=>r.Lesson).ToList()),organizeOnly:organize);
+    private CourseManifest Snapshot(bool organize = false) => CourseManifest.Validate(new(CourseName(),module.Text,rows.Select(r=>r.Lesson).ToList()){Formato=OutputFormats.Id(DownloadFormat)},organizeOnly:organize);
     private void SetManifest(CourseManifest manifest)
     {
         localLibraryLoaded=false;lastLocalFolder=null;suppressAutoDiscovery=false;
         course.Text=manifest.Curso;module.Text=manifest.Modulo;rows.Clear();
+        if(manifest.Formato!=null)downloadFormat.SelectedIndex=OutputFormats.All.ToList().IndexOf(OutputFormats.Parse(manifest.Formato));
         foreach(var lesson in manifest.Aulas)rows.Add(new(lesson));
         Refresh();status.Text=$"{rows.Count} aulas importadas.";if(!Program.VerifyUi)ScanDestination();
     }
@@ -612,7 +618,7 @@ public sealed class StudioWindow : Window
                 foreach(var row in rows)
                 {
                     if(row.LocalPath!=null&&LocalLibrary.IsInside(selected,row.LocalPath)&&ExistingVideos.IsUsable(row.LocalPath)){row.Update("Local",100);continue;}
-                    var match=ExistingVideos.Find(selected,manifest,row.Lesson,direct.IsChecked==true);
+                    var match=ExistingVideos.Find(selected,manifest,row.Lesson,direct.IsChecked==true,DownloadExtension);
                     row.LocalPath=match?.Exact==true?match.Path:null;
                     row.Update(row.LocalPath!=null?"Local":match!=null?"Possível existente":"Aguardando",row.LocalPath!=null?100:0);
                 }
@@ -648,7 +654,7 @@ public sealed class StudioWindow : Window
     private async Task AssociateExisting()
     {
         var manifest=Snapshot(true);var destination=Root();
-        var matches=rows.Where(r=>r.LocalPath==null).Select(r=>(Row:r,Match:ExistingVideos.Find(destination,manifest,r.Lesson,direct.IsChecked==true))).Where(x=>x.Match is {Exact:false}).ToList();
+        var matches=rows.Where(r=>r.LocalPath==null).Select(r=>(Row:r,Match:ExistingVideos.Find(destination,manifest,r.Lesson,direct.IsChecked==true,DownloadExtension))).Where(x=>x.Match is {Exact:false}).ToList();
         if(matches.Count==0){ScanDestination();status.Text="Nenhum vídeo com ordem única e título diferente encontrado.";return;}
         var preview=string.Join("\n",matches.Take(12).Select(x=>$"{x.Row.Order}: {x.Row.Title} → {x.Match!.Title}"));
         if(!await ConfirmAction("Associar por ordem","Confirme que os vídeos pertencem às mesmas aulas. Nenhum MP4 será movido.\n"+preview))return;
@@ -686,7 +692,7 @@ public sealed class StudioWindow : Window
         inboxPending=manifest;inboxMessage=message;inboxPreview.ItemsSource=manifest?.Aulas;
         if(inboxAccept!=null)inboxAccept.IsEnabled=operation==null&&manifest!=null;
         if(inboxRemove!=null)inboxRemove.IsEnabled=operation==null&&message!=null;
-        inboxStatus.Text=manifest==null?"Nenhuma lista selecionada. Atualize a caixa de entrada ou importe um arquivo.":$"{manifest.Curso}: {manifest.Aulas.Count} aulas prontas para revisão.";
+        inboxStatus.Text=manifest==null?"Nenhuma lista selecionada. Atualize a caixa de entrada ou importe um arquivo.":$"{manifest.Curso}: {manifest.Aulas.Count} aulas prontas para revisão. Formato sugerido: {OutputFormats.Label(OutputFormats.Parse(manifest.Formato))}.";
     }
     private void RefreshInbox()
     {
@@ -831,7 +837,8 @@ public sealed class StudioWindow : Window
         var kinds=manifest.Aulas.Select(a=>MediaSources.Classify(a.Url)).ToHashSet();
         var engine=new DownloadEngine(kinds.Contains(MediaKind.Hls)?ToolPaths.Resolve(downloader.Text,"N_m3u8DL-RE"):"",
             ToolPaths.Resolve(ffmpeg.Text,"ffmpeg"),kinds.Contains(MediaKind.YouTube)?ToolPaths.Resolve(null,"yt-dlp"):null);
-        var mode=OutputMode;var height=CompilationHeight;
+        var mode=OutputMode;var height=CompilationHeight;var format=DownloadFormat;
+        OutputFormats.EnsureCompatible(format,mode,manifest.Aulas.Select(a=>a.Url));
         string? maxSpeed=null;
         if(!string.IsNullOrWhiteSpace(speedLimit.Text))
         {
@@ -840,7 +847,7 @@ public sealed class StudioWindow : Window
             maxSpeed=mbps.ToString(System.Globalization.CultureInfo.InvariantCulture)+"M";
         }
         var retryCount=Math.Max(0,retries.SelectedIndex);
-        var ambiguous=manifest.Aulas.Count(a=>ExistingVideos.Find(destination,manifest,a,isDirect) is {Exact:false});
+        var ambiguous=manifest.Aulas.Count(a=>ExistingVideos.Find(destination,manifest,a,isDirect,OutputFormats.Extension(format)) is {Exact:false});
         if(ambiguous>0&&!await ConfirmAction("Vídeos existentes",$"{ambiguous} aula(s) têm possíveis correspondências. Deseja baixar mesmo assim?"))return;
         var pending=rows.Where(r=>r.LocalPath==null||!LocalLibrary.IsInside(destination,r.LocalPath)||!ExistingVideos.IsUsable(r.LocalPath)).ToArray();
         foreach(var row in pending)gates[row]=new DownloadJobGate();
@@ -868,8 +875,8 @@ public sealed class StudioWindow : Window
                                 row.Telemetry(p);Refresh();
                             });
                             var folder=manifest.Destination(destination,row.Lesson,isDirect);
-                            var result=await engine.DownloadAsync(row.Lesson,folder,attempt,progress,maxSpeed);
-                            row.LocalPath=Path.Combine(folder,CourseManifest.FileStem(row.Lesson)+".mp4");row.Update(result,100);
+                            var result=await engine.DownloadAsync(row.Lesson,folder,attempt,progress,maxSpeed,format);
+                            row.LocalPath=Path.Combine(folder,CourseManifest.FileStem(row.Lesson)+OutputFormats.Extension(format));row.Update(result,100);
                             if(result=="Concluído"&&!history.Save(row.LocalPath,row.Lesson.Url))historyFailures++;
                             break;
                         }
@@ -1001,6 +1008,14 @@ public sealed class StudioWindow : Window
         if(inboxPending?.Aulas.Count!=1||inboxPreview.ItemsSource==null||inboxAccept?.IsEnabled!=true||inboxRemove?.IsEnabled!=false)throw new InvalidOperationException("Inbox preview regression.");
         ShowInbox(null,null);
         Console.WriteLine("PASS: automatic TXT titles, selected manual titles, module action alignment and inbox preview");
+        if(DownloadFormat!=OutputFormat.Mp4||downloadFormat.ItemCount!=6||Snapshot().Formato!=null)throw new InvalidOperationException("Default download format regression.");
+        var savedRows=rows.Select(r=>r.Lesson).ToList();var savedCourse=course.Text;var savedModule=module.Text;
+        SetManifest(new CourseManifest("Formato fixture",null,[new Lesson(1,"Podcast","https://example.com/a.mp3")]){Formato="mp3"});
+        if(DownloadFormat!=OutputFormat.Mp3||Snapshot().Formato!="mp3"||!downloadFormat.IsVisible)throw new InvalidOperationException("Imported download format regression.");
+        try{OutputFormats.EnsureCompatible(OutputFormat.Mp3,CompilationMode.WholeCourse,[]);throw new InvalidOperationException("Audio compilation allowed.");}catch(FormatException){}
+        downloadFormat.SelectedIndex=0;
+        SetManifest(new CourseManifest(savedCourse??"Curso",string.IsNullOrWhiteSpace(savedModule)?null:savedModule,savedRows));
+        Console.WriteLine("PASS: download format selector, imported list format and audio compilation guard");
         rows[0].Update("Concluído",100);Refresh();
         if(totalProgress.Value!=50)throw new InvalidOperationException("Progresso geral incorreto.");
         if(Application.Current is { } app)app.RequestedThemeVariant=ThemeVariant.Light;
