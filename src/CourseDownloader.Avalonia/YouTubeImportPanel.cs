@@ -41,7 +41,7 @@ internal sealed class YouTubeImportPanel : Grid
             results.Columns.Add(new DataGridTextColumn{Header=header,Binding=new Binding(field){Mode=BindingMode.OneWay},
                 Width=new DataGridLength(width,star?DataGridLengthUnitType.Star:DataGridLengthUnitType.Pixel),MinWidth=min});
         }
-        Column("Ordem",nameof(Choice.Order),72);
+        Column("Ordem",nameof(Choice.Order),84,min:84);
         Column("Título do vídeo",nameof(Choice.Title),2,true,460);
         Column("URL",nameof(Choice.Url),1.4,true,410);
         SetRow(results,2);Children.Add(results);SetRow(status,3);status.Margin=new Thickness(0,8);Children.Add(status);

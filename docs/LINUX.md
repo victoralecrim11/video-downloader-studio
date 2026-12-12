@@ -57,6 +57,8 @@ bash scripts/publish-linux.sh
 
 Para teste de abertura com servidor X virtual: `VERIFY_LINUX_UI=1 bash scripts/publish-linux.sh` (requer xvfb-run e xauth). O CI testa o núcleo e MP4 sintéticos com FFmpeg, abre a janela e valida importação, progresso, tema, seleção de playlist, histórico e persistência de sessão com credenciais fictícias. Um teste separado usa Secret Service e protocolo Native Messaging com dados sintéticos. Não faz downloads reais nem usa contas Google.
 
+Em janelas baixas (1000×600 ou o mínimo de 760×560), a Biblioteca e o YouTube Studio mantêm a tabela com pelo menos 150 DIP e as ações fixas (baixar, pausar, enviar, cancelar) sempre visíveis; as configurações e a barra de ferramentas passam a rolar numa área própria, com barra de rolagem visível. O `--verify-ui` mede esses dois tamanhos.
+
 ## Cofre e YouTube
 
 No KDE Plasma, habilite e desbloqueie o serviço de segredos (KWallet com suporte a org.freedesktop.secrets, ou um Secret Service compatível). O comando /usr/bin/secret-tool deve estar disponível na sessão gráfica. A aplicação não solicita senha do cofre diretamente. Sem o serviço, a persistência de URLs e credenciais fica indisponível; não apague o cofre para tentar reparar uma sessão. A edição WPF usa DPAPI; credenciais antigas do Windows não são transferidas ao Linux.
