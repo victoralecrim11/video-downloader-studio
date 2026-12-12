@@ -503,7 +503,9 @@ public partial class MainWindow : Window
         StudioTabs.SelectedIndex=0;UpdateLayout();
         VerifyDialogThemes();
         if (SelectedCompilation != CompilationMode.Separate) throw new InvalidOperationException("Default download mode changed.");
-        if (SelectedFormat != OutputFormat.Mp4 || DownloadFormat.Items.Count != 6 || !DownloadFormat.IsVisible) throw new InvalidOperationException("Default download format changed.");
+        // Visibility (not IsVisible): the library tab may not be rendered at this point of the regression run.
+        if (SelectedFormat != OutputFormat.Mp4 || DownloadFormat.Items.Count != 6 || DownloadFormat.Visibility != Visibility.Visible)
+            throw new InvalidOperationException($"Default download format changed: {SelectedFormat}, {DownloadFormat.Items.Count} itens, {DownloadFormat.Visibility}.");
         OutputMode.SelectedIndex = 1;
         CompilationQuality.SelectedIndex = 1;
         if (SelectedCompilation != CompilationMode.PerModule || CompilationHeight != 720) throw new InvalidOperationException("Module compilation controls failed.");
