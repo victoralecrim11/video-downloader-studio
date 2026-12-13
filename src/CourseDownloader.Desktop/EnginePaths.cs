@@ -7,6 +7,8 @@ internal sealed record EnginePaths(string Downloader, string FFmpeg)
 {
     public static EnginePaths Resolve()=>new(ResolveDownloader(),ResolveFFmpeg());
     public static string ResolveDownloader()=>ResolveTool("N_m3u8DL-RE.exe","COURSE_STUDIO_DOWNLOADER");
+    /// <summary>N_m3u8DL-RE opcional (só a live DASH precisa dele): vazio quando não está instalado.</summary>
+    public static string TryResolveDownloader(){try{return ResolveDownloader();}catch(FileNotFoundException){return "";}}
     public static string ResolveFFmpeg()=>ResolveTool("ffmpeg.exe","COURSE_STUDIO_FFMPEG");
 
     // No bundled motor or automatic download. Explicit local paths take priority.

@@ -32,9 +32,14 @@ public sealed class DownloadEngine(string executable, string ffmpeg, string? ytD
         if (ExistingVideos.IsUsable(target)) return "Já existe (ignorado)";
         if (File.Exists(target)) throw new IOException("O arquivo de destino está vazio. Remova-o manualmente antes de tentar novamente.");
         var work = DownloadWorkspace.Create(directory, lesson);
-        if (live != null && kind is MediaKind.Hls or MediaKind.YouTube &&
+        if (live != null && kind is MediaKind.Hls or MediaKind.YouTube or MediaKind.Dash &&
             await LiveStreams.IsLiveAsync(kind, lesson.Url, ytDlp, token, headers).ConfigureAwait(false))
-            return await RecordLiveAsync(kind, motor, lesson, directory, work, stem, target, format, live, token, progress, headers).ConfigureAwait(false);
+        {
+            // DASH VOD usa FFmpeg; a live DASH (MPD dinâmico) é gravada pelo N_m3u8DL-RE, como a HLS.
+            if (kind == MediaKind.Dash && (string.IsNullOrWhiteSpace(executable) || !File.Exists(executable)))
+                throw new FileNotFoundException("Esta aula é uma transmissão ao vivo em DASH (.mpd). Para gravá-la, instale o N_m3u8DL-RE e configure o caminho em Configurações.");
+            return await RecordLiveAsync(kind, kind == MediaKind.Dash ? executable : motor, lesson, directory, work, stem, target, format, live, token, progress, headers).ConfigureAwait(false);
+        }
         // Direct sources are encoded straight to the final format. HLS and YouTube keep the
         // proven MP4 download and are converted afterwards only when another format is chosen.
         var direct = kind is MediaKind.Direct or MediaKind.Dash;
@@ -96,7 +101,7 @@ public sealed class DownloadEngine(string executable, string ffmpeg, string? ytD
         }
         File.Move(final, target, overwrite: false);
         DownloadWorkspace.Complete(directory, lesson);
-        return "Concluído";
+        return DownloadStatus.Completed;
     }
 
     // Grava uma transmissão ao vivo até o fim da live, uma falha de rede ou o pedido de "parar e salvar".
@@ -116,12 +121,13 @@ public sealed class DownloadEngine(string executable, string ffmpeg, string? ytD
             UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = work,
             RedirectStandardOutput = true, RedirectStandardError = true
         };
-        var arguments = kind == MediaKind.Hls
+        var arguments = kind is MediaKind.Hls or MediaKind.Dash
             ? LiveStreams.HlsRecordArguments(lesson.Url, work, stem, ffmpeg, headers)
             : LiveStreams.YouTubeRecordArguments(lesson.Url, Path.Combine(work, stem + ".live.ts"), ffmpeg, headers);
         foreach (var argument in arguments) info.ArgumentList.Add(argument);
         using var process = Process.Start(info) ?? throw new InvalidOperationException("Não foi possível iniciar o motor.");
         live.Started();
+        string? interrupted = null;
         try
         {
             // Guarda as últimas linhas do motor para explicar uma falha (403, 404, formato).
@@ -178,11 +184,14 @@ public sealed class DownloadEngine(string executable, string ffmpeg, string? ytD
             }
             await FinalizeLiveAsync(source, final, format, token).ConfigureAwait(false);
             if (Directory.Exists(tmp)) try { Directory.Delete(tmp, recursive: true); } catch (IOException) { }
+            // O N_m3u8DL-RE sai com código 0 quando a playlist passa a dar 403/404: o trecho é salvo,
+            // mas a situação precisa dizer que a live não foi gravada até o fim.
+            if (!live.StopRequested && failures.LiveInterruption() is { } cause) interrupted = cause;
         }
         finally { live.Finished(); }
         File.Move(final, target, overwrite: false);
         DownloadWorkspace.Complete(directory, lesson);
-        return "Concluído";
+        return interrupted == null ? DownloadStatus.Completed : DownloadStatus.LiveInterrupted(interrupted);
     }
 
     private Task FinalizeLiveAsync(string input, string output, OutputFormat format, CancellationToken token) =>

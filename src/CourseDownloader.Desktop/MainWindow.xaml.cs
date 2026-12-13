@@ -310,7 +310,7 @@ public partial class MainWindow : Window
                 if (match?.Exact == true)
                 {
                     exact++;
-                    if (row.Status != "Concluído") row.Status = "Já existe (ignorado)";
+                    if (!DownloadStatus.IsCompleted(row.Status)) row.Status = "Já existe (ignorado)";
                     row.ResetTelemetry(completed: true);
                 }
                 else if (match != null)
@@ -319,7 +319,7 @@ public partial class MainWindow : Window
                     row.Status = "Possível existente";
                     row.ResetTelemetry();
                 }
-                else if (row.Status == "Concluído" || row.Status.StartsWith("Já existe") || row.Status == "Possível existente")
+                else if (DownloadStatus.IsCompleted(row.Status) || row.Status.StartsWith("Já existe") || row.Status == "Possível existente")
                 {
                     row.Status = "Na fila"; row.ResetTelemetry();
                 }
@@ -945,7 +945,10 @@ public partial class MainWindow : Window
                 return;
             }
             var kinds=manifest.Aulas.Select(a=>MediaSources.Classify(a.Url,a.Tipo)).ToHashSet();
-            var engine = new DownloadEngine(kinds.Contains(MediaKind.Hls)||kinds.Contains(MediaKind.Unknown)?EnginePaths.ResolveDownloader():"",
+            // DASH só precisa do N_m3u8DL-RE se for ao vivo: sem ele, o VOD continua pelo FFmpeg.
+            var downloaderPath=kinds.Contains(MediaKind.Hls)||kinds.Contains(MediaKind.Unknown)?EnginePaths.ResolveDownloader():
+                kinds.Contains(MediaKind.Dash)?EnginePaths.TryResolveDownloader():"";
+            var engine = new DownloadEngine(downloaderPath,
                 EnginePaths.ResolveFFmpeg(),kinds.Contains(MediaKind.YouTube)?EnginePaths.ResolveTool("yt-dlp.exe","COURSE_STUDIO_YTDLP"):null);
             var selected = rows.ToDictionary(r => r.Ordem);
             var text = Concurrency.Text.Trim();
@@ -1012,7 +1015,7 @@ public partial class MainWindow : Window
                             var output = Path.Combine(manifest.Destination(root, lesson, direct), CourseManifest.FileStem(lesson) + OutputFormats.Extension(format));
                             // MP4 keeps the historical behavior; other formats track the real file for renames and compilation.
                             if (format != OutputFormat.Mp4 && ExistingVideos.IsUsable(output)) row.LocalPath = output;
-                            if (row.Status == "Concluído" && !history.Save(output, lesson.Url)) historyFailures++;
+                            if (DownloadStatus.IsCompleted(row.Status) && !history.Save(output, lesson.Url)) historyFailures++;
                             row.ResetTelemetry(completed: true);
                             break;
                         }
@@ -1052,7 +1055,7 @@ public partial class MainWindow : Window
             if (historyFailures > 0) Summary.Text += $" | {historyFailures} links não puderam ser salvos no histórico.";
             if (mode != CompilationMode.Separate && !token.IsCancellationRequested)
             {
-                if (rows.All(r => r.Status == "Concluído" || r.Status.StartsWith("Já existe")))
+                if (rows.All(r => DownloadStatus.IsCompleted(r.Status) || r.Status.StartsWith("Já existe")))
                     await CompileFiles(manifest,root,direct,mode,height,token);
                 else Summary.Text += " | Compilação não iniciada: há aulas pendentes.";
             }
@@ -1074,7 +1077,7 @@ public partial class MainWindow : Window
 
     private void RefreshMetrics()
     {
-        int done = rows.Count(r => r.Status == "Concluído");
+        int done = rows.Count(r => DownloadStatus.IsCompleted(r.Status));
         int skipped = rows.Count(r => r.Status.StartsWith("Já existe"));
         int failed = rows.Count(r => r.Status.StartsWith("Falhou"));
         int canceled = rows.Count(r => r.Status == "Cancelado");

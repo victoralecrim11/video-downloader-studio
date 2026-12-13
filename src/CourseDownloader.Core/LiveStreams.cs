@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Xml;
 
 namespace CourseDownloader.Core;
 
@@ -64,6 +65,22 @@ public static class LiveStreams
         return lines.Any(l => l.StartsWith("#EXTINF", StringComparison.OrdinalIgnoreCase));
     }
 
+    /// <summary>
+    /// Manifesto DASH ao vivo: o elemento raiz MPD tem type="dynamic". Um MPD estático (VOD) ou
+    /// qualquer outro conteúdo não é ao vivo. DTD e entidades externas nunca são processadas.
+    /// </summary>
+    public static bool IsLiveDashManifest(string text)
+    {
+        try
+        {
+            using var reader = XmlReader.Create(new StringReader(text), new XmlReaderSettings
+                { DtdProcessing = DtdProcessing.Ignore, XmlResolver = null, IgnoreComments = true, IgnoreProcessingInstructions = true });
+            return reader.MoveToContent() == XmlNodeType.Element && reader.LocalName == "MPD" &&
+                   string.Equals(reader.GetAttribute("type")?.Trim(), "dynamic", StringComparison.OrdinalIgnoreCase);
+        }
+        catch (XmlException) { return false; }
+    }
+
     /// <summary>Primeira variante (URI após #EXT-X-STREAM-INF) resolvida contra a URL da master.</summary>
     public static Uri? FirstVariant(string master, Uri baseUri)
     {
@@ -89,6 +106,7 @@ public static class LiveStreams
             return kind switch
             {
                 MediaKind.Hls => await IsLiveHlsAsync(new Uri(url), headers, token).ConfigureAwait(false),
+                MediaKind.Dash => await FetchTextAsync(new Uri(url), headers, token).ConfigureAwait(false) is { } mpd && IsLiveDashManifest(mpd),
                 MediaKind.YouTube when !string.IsNullOrWhiteSpace(ytDlp) && File.Exists(ytDlp) =>
                     await YouTubeLiveStatusAsync(ytDlp, url, token, headers).ConfigureAwait(false) == "is_live",
                 _ => false
@@ -103,14 +121,7 @@ public static class LiveStreams
     {
         for (var depth = 0; depth < 2; depth++)
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, uri);
-            // Os mesmos cabeçalhos capturados que o motor recebe (Referer, Cookie...).
-            foreach (var (name, value) in RequestHeaders.Normalize(headers) ?? new Dictionary<string, string>())
-                request.Headers.TryAddWithoutValidation(name, value);
-            using var response = await Http.SendAsync(request, token).ConfigureAwait(false);
-            response.EnsureSuccessStatusCode();
-            var text = await response.Content.ReadAsStringAsync(token).ConfigureAwait(false);
-            if (text.Length > 4_000_000) return false;
+            if (await FetchTextAsync(uri, headers, token).ConfigureAwait(false) is not { } text) return false;
             switch (IsLiveMediaPlaylist(text))
             {
                 case bool live: return live;
@@ -120,6 +131,20 @@ public static class LiveStreams
             }
         }
         return false;
+    }
+
+    /// <summary>Baixa um manifesto (m3u8 ou MPD); null quando é grande demais para ser um manifesto.</summary>
+    private static async Task<string?> FetchTextAsync(Uri uri, IReadOnlyDictionary<string, string>? headers, CancellationToken token)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+        // Os mesmos cabeçalhos capturados que o motor recebe (Referer, Cookie...).
+        foreach (var (name, value) in RequestHeaders.Normalize(headers) ?? new Dictionary<string, string>())
+            request.Headers.TryAddWithoutValidation(name, value);
+        using var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+        if (response.Content.Headers.ContentLength > 4_000_000) return null;
+        var text = await response.Content.ReadAsStringAsync(token).ConfigureAwait(false);
+        return text.Length > 4_000_000 ? null : text;
     }
 
     // Só metadados públicos: sem cookies, sem configuração do usuário.
@@ -139,6 +164,10 @@ public static class LiveStreams
         return p.ExitCode == 0 ? output.Trim().Split('\n').LastOrDefault()?.Trim() : null;
     }
 
+    /// <summary>
+    /// Argumentos do N_m3u8DL-RE para gravar ao vivo. Servem para HLS e DASH (MPD dinâmico):
+    /// o motor detecta o tipo pelo manifesto e grava cada faixa em tempo real.
+    /// </summary>
     internal static string[] HlsRecordArguments(string url, string work, string stem, string ffmpeg,
         IReadOnlyDictionary<string, string>? headers = null) =>
     [
