@@ -1018,7 +1018,7 @@ public partial class MainWindow : Window
                         {
                             row.Status = gate.IsPaused ? "Pausado" : "Na fila"; row.ResetTelemetry();
                         }
-                        catch (IOException) when (!global.IsCancellationRequested && !gate.IsPaused && !gate.Live.StopRequested && failures < retries)
+                        catch (IOException ex) when (ex is not DownloadFailedException { Permanent: true } && !global.IsCancellationRequested && !gate.IsPaused && !gate.Live.StopRequested && failures < retries)
                         {
                             failures++;
                             row.Status = $"Nova tentativa {failures}/{retries}"; row.ResetTelemetry();

@@ -888,7 +888,7 @@ public sealed class StudioWindow : Window
                             break;
                         }
                         catch(OperationCanceledException) when(!token.IsCancellationRequested){row.Update(gate.IsPaused?"Pausado":"Aguardando");}
-                        catch(IOException) when(!token.IsCancellationRequested&&!gate.IsPaused&&!gate.Live.StopRequested&&failures<retryCount){failures++;row.Update($"Nova tentativa {failures}/{retryCount}",0);}
+                        catch(IOException ex) when(ex is not DownloadFailedException{Permanent:true}&&!token.IsCancellationRequested&&!gate.IsPaused&&!gate.Live.StopRequested&&failures<retryCount){failures++;row.Update($"Nova tentativa {failures}/{retryCount}",0);}
                         finally{generation++;gate.End();slots?.Release();Refresh();}
                         if(row.State.StartsWith("Nova tentativa"))await Task.Delay(TimeSpan.FromSeconds(3*failures),token);
                     }
