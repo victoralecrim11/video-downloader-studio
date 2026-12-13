@@ -842,12 +842,14 @@ public sealed class StudioWindow : Window
         if((limit is null||limit>8)&&!await ConfirmHighConcurrency())return;
         var manifest=Snapshot();var destination=Root();var isDirect=direct.IsChecked==true;
         var kinds=manifest.Aulas.Select(a=>MediaSources.Classify(a.Url,a.Tipo)).ToHashSet();
+        // DASH só precisa do N_m3u8DL-RE se for ao vivo: sem ele, o VOD continua pelo FFmpeg.
+        var downloaderPath=kinds.Contains(MediaKind.Hls)||kinds.Contains(MediaKind.Unknown)?ToolPaths.Resolve(downloader.Text,"N_m3u8DL-RE"):
+            kinds.Contains(MediaKind.Dash)?ToolPaths.TryResolve(downloader.Text,"N_m3u8DL-RE"):"";
         // yt-dlp: obrigatório para YouTube e páginas; opcional para links sem extensão (só se o link for uma página).
         string? ytDlp=null;
         if(kinds.Overlaps([MediaKind.YouTube,MediaKind.Page]))ytDlp=ToolPaths.Resolve(null,"yt-dlp");
         else if(kinds.Contains(MediaKind.Unknown))try{ytDlp=ToolPaths.Resolve(null,"yt-dlp");}catch(IOException){}
-        var engine=new DownloadEngine(kinds.Contains(MediaKind.Hls)||kinds.Contains(MediaKind.Unknown)?ToolPaths.Resolve(downloader.Text,"N_m3u8DL-RE"):"",
-            ToolPaths.Resolve(ffmpeg.Text,"ffmpeg"),ytDlp);
+        var engine=new DownloadEngine(downloaderPath,ToolPaths.Resolve(ffmpeg.Text,"ffmpeg"),ytDlp);
         var mode=OutputMode;var height=CompilationHeight;var format=DownloadFormat;
         OutputFormats.EnsureCompatible(format,mode,manifest.Aulas.Select(a=>a.Url));
         string? maxSpeed=null;
@@ -888,7 +890,7 @@ public sealed class StudioWindow : Window
                             var folder=manifest.Destination(destination,row.Lesson,isDirect);
                             var result=await engine.DownloadAsync(row.Lesson,folder,attempt,progress,maxSpeed,format,gate.Live);
                             row.LocalPath=Path.Combine(folder,CourseManifest.FileStem(row.Lesson)+OutputFormats.Extension(format));row.Update(result,100);
-                            if(result=="Concluído"&&!history.Save(row.LocalPath,row.Lesson.Url))historyFailures++;
+                            if(DownloadStatus.IsCompleted(result)&&!history.Save(row.LocalPath,row.Lesson.Url))historyFailures++;
                             break;
                         }
                         catch(OperationCanceledException) when(!token.IsCancellationRequested){row.Update(gate.IsPaused?"Pausado":"Aguardando");}
