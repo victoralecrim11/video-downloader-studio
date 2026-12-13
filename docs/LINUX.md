@@ -1,4 +1,4 @@
-# Linux — prévia Avalonia
+# Linux — edição Avalonia
 
 A migração mantém a aplicação WPF e seu pipeline Windows intactos. O novo projeto usa .NET 10 e Avalonia 11.3.12, reaproveitando CourseDownloader.Core sem copiar a lógica de downloads ou FFmpeg.
 
@@ -16,7 +16,7 @@ A migração mantém a aplicação WPF e seu pipeline Windows intactos. O novo p
 | Edição em lote e pausa individual | Implementadas |
 | Paridade completa WPF | Ainda em revisão |
 | DEB, Arch, AppImage | Scripts de empacotamento disponíveis; consulte o CI |
-| RPM e repositórios Pacman/APT/DNF | Scripts e workflow de validação; publicação depende de ativação |
+| RPM e repositórios Pacman/APT/DNF | Publicados desde a v1.1.25; instalar e atualizar por pacman, apt ou dnf ([guia](LINUX-REPOSITORIES.md)) |
 | Flatpak | Não implementado |
 
 A prévia salva URLs de downloads concluídos, sessão OAuth e filas somente em armazenamento protegido. O cofre Secret Service guarda a chave AES-256-GCM; os dados cifrados ficam em ~/.local/share/CourseDownloaderStudio/avalonia-linux (ou XDG_DATA_HOME). Não há fallback para texto puro. A opção de renomear/mover arquivos em lote deve ser marcada explicitamente. Avalonia 11 utiliza X11; no KDE Wayland, precisa de XWayland. Validação automatizada em hardware CachyOS realizada em 10/12/2026: pacote 1.1.0-1, KDE Wayland/XWayland a 1920 × 1080 e escala 100%; pacman -Qk encontrou 248 arquivos, nenhum ausente. O comando `course-downloader-studio --verify-ui` retornou 0, com importação, progresso, tema, detecção de motores, persistência cifrada e estados de upload sintéticos. A confirmação de integração Google/YouTube e paridade visual foi fornecida posteriormente pelo mantenedor.
@@ -73,7 +73,7 @@ Instale a extensão Chrome/Chromium/Edge a partir do repositório autorizado; co
 bash register-native-host-linux.sh chromium ID_DA_EXTENSAO "$(realpath ./CourseDownloaderStudio.Avalonia)"
 ```
 
-Troque chromium por chrome ou edge conforme o navegador. O script registra somente a origem informada, na configuração local do usuário. Não contorna políticas de navegador ou sandbox. Para DEB/Arch, o executável fica em /opt/course-downloader-studio/CourseDownloaderStudio.Avalonia e o script no mesmo diretório. Para AppImage, prefira a instalação portátil estável para Native Messaging; a montagem temporária do AppImage não é um caminho de host persistente. Teste a conexão na extensão, depois use Atualizar caixa de entrada e Importar mensagem selecionada. A exportação TXT/JSON manual permanece disponível. Consulte o [guia atualizado da extensão 0.1.8](BROWSER-EXTENSION.md) para instalação, cache, atualização e diagnóstico.
+Troque chromium por chrome ou edge conforme o navegador. O script registra somente a origem informada, na configuração local do usuário. Não contorna políticas de navegador ou sandbox. Para DEB/Arch, o executável fica em /opt/course-downloader-studio/CourseDownloaderStudio.Avalonia e o script no mesmo diretório. Para AppImage, prefira a instalação portátil estável para Native Messaging; a montagem temporária do AppImage não é um caminho de host persistente. Teste a conexão na extensão, depois use Atualizar caixa de entrada e Importar mensagem selecionada. A exportação TXT/JSON manual permanece disponível. Consulte o [guia atualizado da extensão 0.3.0](BROWSER-EXTENSION.md) para instalação, cache, atualização e diagnóstico.
 
 ## Empacotamento
 
@@ -91,7 +91,7 @@ Arch requer base-devel/makepkg, dependências instaladas e usuário não root. D
 
 - Validar captura em plataformas externas autorizadas e atualização entre releases oficiais. Em CachyOS, os testes de mídia sintética, Chrome e host nativo passaram na versão 1.1.0; o mantenedor confirmou Google/YouTube e paridade visual.
 - Consolidar o código dos serviços YouTube atualmente portado para as duas interfaces, e revisar a redistribuição de dependências.
-- Flatpak não está implementado. O RPM e os canais assinados precisam passar pela validação e ativação descritas em [Repositórios Linux](LINUX-REPOSITORIES.md).
+- Flatpak e Snap não estão implementados. Em distribuições sem repositório próprio (openSUSE, RHEL/Alma/Rocky, Ubuntu 22.04), use o binário portátil, que se atualiza pelo botão Verificar atualizações.
 
 Use apenas vídeos autorizados. A autorização para baixar não implica autorização para publicar. Nenhuma proteção ou política da máquina deve ser contornada.
 
@@ -101,7 +101,7 @@ A prévia 3 utiliza tabela de aulas com colunas de ordem, nome, módulo, URL opc
 
 A versão 1.1.0 introduz a aba Configurações e o atualizador por releases, além de login Google com cliente salvo. Veja [Atualizações e OAuth](UPDATES.md). A revisão 1.1.1 prepara a instalação de atualizações e a nova identidade Video Downloader Studio; os nomes técnicos do pacote Arch/DEB e os diretórios existentes continuam iguais.
 
-A release 1.1.3 foi publicada automaticamente em 11/12/2026 e o binário passou no --verify-package e --verify-ui em CachyOS. Os testes não equivalem à homologação de toda atualização entre releases.
+A release 1.1.3 foi publicada automaticamente em 11/12/2026 e o binário passou no --verify-package e --verify-ui em CachyOS. Desde então as releases saem a cada merge na main; a atual é a 1.1.25 (13/12/2026), com gravação ao vivo HLS/DASH/YouTube, páginas de outros sites via yt-dlp, playlists de até 5000 vídeos, Gerenciar playlists e Limpar tabela. Para instalar e atualizar por comando em Arch, Ubuntu/Kubuntu/Debian/Mint e Fedora, veja [Repositórios Linux](LINUX-REPOSITORIES.md).
 
 Registro histórico: a PR #3 foi integrada experimentalmente; os workflows Windows 48610219634 e Linux 48610219590 passaram no commit `146b603d28fca9cd7c062cc83741efe72da16c50`. Isso não constitui release oficial. A revisão posterior mantém a documentação atualizada sem reverter os avanços de 1.1.1.
 

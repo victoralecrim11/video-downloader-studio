@@ -82,6 +82,7 @@ public static class StudioHelp
         "Instalar atualização" => "Aplica o pacote validado; pode pedir confirmação e senha do sistema.",
         "Cancelar transferência" => "Cancela o download ou preparação da atualização.",
         "Abrir GitHub Releases" => "Abre as releases oficiais no navegador.",
+        "Copiar comando de atualização" => "Copia o comando de terminal que atualiza a instalação nativa (pacman, apt ou dnf) pelo repositório assinado do Studio.",
         "Salvar avisos de licenças" => "Exporta os avisos e licenças das dependências.",
         "Alternar tema" => "Troca entre os temas claro e escuro.",
         _ => option

@@ -135,7 +135,7 @@ public partial class YouTubePanel : UserControl
     private readonly TextBlock EmptyQueue=new(){Text="Nenhum vídeo na fila. Conecte sua conta e carregue a biblioteca ou adicione MP4.",TextWrapping=Avalonia.Media.TextWrapping.Wrap,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(18,40,18,12),IsHitTestVisible=false};
     private readonly ComboBox LoginBrowser=new(){ItemsSource=GoogleLogin.Browsers,SelectedIndex=0,MinWidth=200};
     private readonly ComboBox SavedAccounts=new(){MinWidth=270,SelectedValueBinding=new Binding(nameof(AccountChoice.Id))};
-    private readonly ComboBox ExistingPlaylists=new(){MinWidth=270,SelectedValueBinding=new Binding(nameof(PlaylistChoice.Id))};
+    private readonly PlaylistSearchBox ExistingPlaylists=new(){MinWidth=420};
     private readonly ComboBox Privacy=new(){ItemsSource=new[]{new ComboBoxItem{Content="Privado",Tag="private"},new ComboBoxItem{Content="Não listado",Tag="unlisted"},new ComboBoxItem{Content="Público",Tag="public"}},SelectedIndex=0};
     private readonly ComboBox PlaylistMode=new(){ItemsSource=new[]{"Sem playlist","Nova por curso","Nova por módulo","Selecionar existente"},SelectedIndex=0};
     private readonly ComboBox Audience=new(){ItemsSource=new[]{"Selecione público infantil","Sim","Não"},SelectedIndex=0};
@@ -219,7 +219,7 @@ public partial class YouTubePanel : UserControl
         ToolTip.SetTip(hideQueue,StudioHelp.Describe("Ocultar tabela"));
         ToolTip.SetTip(PlaylistName,"Nome da playlist a criar.");
         ToolTip.SetTip(ExistingVideoId,"Identificador de um vídeo já publicado no canal.");
-        ToolTip.SetTip(ExistingPlaylists,"Escolha a playlist existente que receberá os vídeos.");
+        ToolTip.SetTip(ExistingPlaylists,"Digite parte do nome ou do ID e escolha a playlist existente que receberá os vídeos.");
         ToolTip.SetTip(LongVideos,"Confirme se o canal pode publicar vídeos acima de 15 minutos.");
         ToolTip.SetTip(AutoOrder,"Organiza a playlist conforme a ordem da fila.");
         ToolTip.SetTip(Authorized,"Confirme que você possui direitos de publicação.");
@@ -902,7 +902,7 @@ public partial class YouTubePanel : UserControl
         if(TopLevel.GetTopLevel(this) is not Window owner)return;
         operation=new();Busy(true);
         var entries=new ObservableCollection<PlaylistEntry>();
-        var picker=new ComboBox{MinWidth=320,HorizontalAlignment=HorizontalAlignment.Stretch};
+        var picker=new PlaylistSearchBox{MinWidth=320,HorizontalAlignment=HorizontalAlignment.Stretch};
         var info=new TextBlock{TextWrapping=Avalonia.Media.TextWrapping.Wrap,Text="Escolha uma playlist do canal."};
         var items=new ListBox{ItemsSource=entries,Height=320,ItemTemplate=new FuncDataTemplate<PlaylistEntry>((_,_)=>{
             var check=new CheckBox();check.Bind(ToggleButton.IsCheckedProperty,new Binding(nameof(PlaylistEntry.Marked)){Mode=BindingMode.TwoWay});
@@ -1230,6 +1230,19 @@ public partial class YouTubePanel : UserControl
     }
     internal void VerifyPlaylistUi()
     {
+        var search=new PlaylistSearchBox{ItemsSource=[new("PL-a","Eletrônica","private"),new("PL-b","Curso Python Voitto","unlisted"),new("PL-c","Boxe","private")]};
+        search.Query="eletronica";
+        if(search.VisibleItems.Count!=1||search.VisibleItems[0].Id!="PL-a")throw new InvalidOperationException("Playlist search must ignore accents.");
+        search.Query="voitto não listada";
+        if(search.VisibleItems.Count!=1)throw new InvalidOperationException("Playlist search must match words and privacy.");
+        var changed=0;search.SelectionChanged+=(_,_)=>changed++;
+        search.ChooseFirstVisible();
+        if(search.SelectedValue!="PL-b"||changed!=1||search.Query!=search.SelectedItem?.Label)throw new InvalidOperationException("Playlist search selection failed.");
+        search.Query="PL-c";
+        if(search.VisibleItems.Count!=1||search.SelectedValue!="PL-b")throw new InvalidOperationException("Typing must not change the selection before choosing.");
+        search.ItemsSource=[new("PL-c","Boxe","private")];
+        if(search.SelectedItem!=null||changed!=2)throw new InvalidOperationException("Removed playlist must clear the selection.");
+        Console.WriteLine("PASS: searchable playlist picker filters by name, privacy and ID");
         try
         {
             catalog=[new("PL-test-one","Mesmo nome","private"),new("PL-test-two","Mesmo nome","private")];
