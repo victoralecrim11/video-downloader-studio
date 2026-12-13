@@ -88,6 +88,10 @@ internal static class WindowsUiRegression
                 {
                     var position=item.TranslatePoint(new Point(0,0),header);
                     Require(position.Y>=-1&&position.Y+item.ActualHeight<=header.ActualHeight+1,"Tab header clipped.");
+                    // TabPanel arranges without Margin; the chrome must still get its full desired size.
+                    var chrome=Part<Border>(item,"TabChrome");
+                    Require(item.Margin==new Thickness(0),"TabItem margin is ignored by TabPanel and clips the tab chrome.");
+                    Require(chrome.ActualHeight+0.5>=chrome.DesiredSize.Height&&chrome.ActualWidth+0.5>=chrome.DesiredSize.Width,$"Tab chrome clipped: {item.Header} {chrome.ActualWidth:0.0}x{chrome.ActualHeight:0.0} < {chrome.DesiredSize.Width:0.0}x{chrome.DesiredSize.Height:0.0}.");
                 }
                 var tab=(TabItem)tabs.Items[0];
                 Require(Color(Part<Border>(tab,"TabChrome").Background)=="#ff1d4ed8","Selected tab is not blue.");

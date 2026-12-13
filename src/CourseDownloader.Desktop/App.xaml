@@ -146,9 +146,10 @@
       </ControlTemplate></Setter.Value></Setter>
     </Style>
     <Style TargetType="TabItem">
-      <Setter Property="Foreground" Value="{DynamicResource StudioText}"/><Setter Property="Background" Value="{DynamicResource StudioAlternate}"/><Setter Property="BorderBrush" Value="{DynamicResource StudioBorder}"/><Setter Property="Padding" Value="12,7"/><Setter Property="Margin" Value="0,0,8,4"/><Setter Property="MinHeight" Value="36"/>
+      <Setter Property="Foreground" Value="{DynamicResource StudioText}"/><Setter Property="Background" Value="{DynamicResource StudioAlternate}"/><Setter Property="BorderBrush" Value="{DynamicResource StudioBorder}"/><Setter Property="Padding" Value="12,7"/><Setter Property="Margin" Value="0"/><Setter Property="MinHeight" Value="40"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TabItem">
-        <Border x:Name="TabChrome" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="6" Padding="{TemplateBinding Padding}"><ContentPresenter ContentSource="Header" TextElement.Foreground="{TemplateBinding Foreground}" RecognizesAccessKey="True" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+        <!-- TabPanel arranges items without their Margin, so a TabItem margin clips the chrome; keep spacing inside the template. -->
+        <Grid x:Name="TabSpacing" Margin="0,0,8,4"><Border x:Name="TabChrome" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="6" Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True"><ContentPresenter ContentSource="Header" TextElement.Foreground="{TemplateBinding Foreground}" RecognizesAccessKey="True" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border></Grid>
         <ControlTemplate.Triggers><Trigger Property="IsSelected" Value="True"><Setter TargetName="TabChrome" Property="Background" Value="{DynamicResource StudioActionBlue}"/><Setter TargetName="TabChrome" Property="BorderBrush" Value="{DynamicResource StudioActionBlue}"/><Setter Property="Foreground" Value="White"/></Trigger><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="TabChrome" Property="BorderBrush" Value="{DynamicResource StudioFocus}"/></Trigger><Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="TabChrome" Property="BorderBrush" Value="{DynamicResource StudioFocus}"/></Trigger></ControlTemplate.Triggers>
       </ControlTemplate></Setter.Value></Setter>
     </Style>
