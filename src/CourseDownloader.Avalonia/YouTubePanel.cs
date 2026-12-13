@@ -102,6 +102,8 @@ public partial class YouTubePanel : UserControl
     private readonly ObservableCollection<UploadRow> rows = new();
     private readonly Dictionary<string,string> uploaded = new(StringComparer.Ordinal);
     private readonly Dictionary<string,string> playlists = new(StringComparer.Ordinal);
+    // Envios já feitos de linhas apagadas por "Limpar tabela": evita publicar o mesmo MP4 de novo.
+    private List<SavedUpload> cleared = [];
     private YouTubeService? service;
     private CancellationTokenSource? operation;
     private string channelId = "";
@@ -152,7 +154,7 @@ public partial class YouTubePanel : UserControl
     private readonly ProgressBar OverallProgress=new(){Minimum=0,Maximum=100,Height=8};
     private readonly Button Upload=new(){Content="Enviar / retomar selecionados",IsEnabled=false};
     private readonly Button Cancel=new(){Content="Cancelar operação",IsEnabled=false};
-    private Button Btn(string label,EventHandler<RoutedEventArgs> handler){var b=new Button{Content=label,Margin=new Thickness(0,0,10,8)};ToolTip.SetTip(b,CourseDownloader.Core.StudioHelp.Describe(label));b.Classes.Add(label.StartsWith("Conectar")?"green":label.StartsWith("Remover")||label.StartsWith("Desconectar")?"red":label.StartsWith("Renovar")||label.StartsWith("Configurar")||label.StartsWith("Organizar")?"purple":label.StartsWith("Regularizar")?"amber":"blue");b.Click+=handler;return b;}
+    private Button Btn(string label,EventHandler<RoutedEventArgs> handler){var b=new Button{Content=label,Margin=new Thickness(0,0,10,8)};ToolTip.SetTip(b,CourseDownloader.Core.StudioHelp.Describe(label));b.Classes.Add(label.StartsWith("Conectar")?"green":label.StartsWith("Remover")||label.StartsWith("Desconectar")||label.StartsWith("Limpar")?"red":label.StartsWith("Renovar")||label.StartsWith("Configurar")||label.StartsWith("Organizar")?"purple":label.StartsWith("Regularizar")?"amber":"blue");b.Click+=handler;return b;}
     private static StackPanel Labelled(string title,Control control)
     {
         control.HorizontalAlignment=HorizontalAlignment.Stretch;ToolTip.SetTip(control,CourseDownloader.Core.StudioHelp.Describe(title));
@@ -178,7 +180,7 @@ public partial class YouTubePanel : UserControl
         Options.Children.Add(PlaylistName);
         PlaylistPicker.Children.Add(ExistingPlaylists);PlaylistPicker.Children.Add(Btn("Atualizar playlists",RefreshPlaylistsClick));
         Options.Children.Add(PlaylistPicker);Options.Children.Add(PlaylistNotice);
-        Options.Children.Add(new WrapPanel{Children={Btn("Organizar playlist",OrderPlaylistClick),Btn("Regularizar pendências",RepairPlaylistClick)}});
+        Options.Children.Add(new WrapPanel{Children={Btn("Organizar playlist",OrderPlaylistClick),Btn("Regularizar pendências",RepairPlaylistClick),Btn("Gerenciar playlists",ManagePlaylistsClick)}});
         var linkRow=new Grid{ColumnDefinitions=new ColumnDefinitions("*,Auto"),ColumnSpacing=12};
         linkRow.Children.Add(ExistingVideoId);
         var linkButton=Btn("Vincular vídeo",LinkExistingClick);linkButton.Margin=new Thickness(0);linkButton.VerticalAlignment=VerticalAlignment.Stretch;
@@ -224,7 +226,7 @@ public partial class YouTubePanel : UserControl
         Upload.Classes.Add("green");Cancel.Classes.Add("red");focusQueue.Classes.Add("blue");hideQueue.Classes.Add("purple");
         Upload.Click+=UploadClick;Cancel.Click+=CancelClick;
         var bottom=new StackPanel{Spacing=8,Children={Authorized,OverallProgress,Counters,LimitNotice,Status,new WrapPanel{Children={Upload,Cancel}}}};
-        var tools=new WrapPanel{Children={Btn("Carregar vídeos da biblioteca",LoadClick),Btn("Adicionar MP4",FilesClick),Btn("Atualizar situação no YouTube",RefreshClick),Btn("Verificar canal",VerifyChannelClick)}};
+        var tools=new WrapPanel{Children={Btn("Carregar vídeos da biblioteca",LoadClick),Btn("Adicionar MP4",FilesClick),Btn("Atualizar situação no YouTube",RefreshClick),Btn("Verificar canal",VerifyChannelClick),Btn("Limpar tabela",ClearQueueClick)}};
         // Keep all actions disabled while an operation is active, including the toolbar.
         var toolbarHost=new StackPanel{Margin=new Thickness(0,12,0,6),Children={tools}};
         ToolbarHost=toolbarHost;
@@ -287,11 +289,12 @@ public partial class YouTubePanel : UserControl
         var result=await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions{Title=title,AllowMultiple=multiple,FileTypeFilter=[new FilePickerFileType(title){Patterns=[pattern]}]});
         return result.Select(f=>f.TryGetLocalPath()).OfType<string>().ToList();
     }
-    private async Task<bool> Confirm(string message,string title)
+    private async Task<bool> Confirm(string message,string title,Window? parent=null,string yesLabel="Sim")
     {
-        if(TopLevel.GetTopLevel(this) is not Window owner)return false;
+        if((parent??TopLevel.GetTopLevel(this)) is not Window owner)return false;
         var dialog=new Window{Title=title,Width=480,SizeToContent=SizeToContent.Height,CanResize=false,WindowStartupLocation=WindowStartupLocation.CenterOwner};
-        var yes=new Button{Content="Sim"};var no=new Button{Content="Não"};
+        var yes=new Button{Content=yesLabel};var no=new Button{Content="Não",IsDefault=true,IsCancel=true};
+        if(yesLabel!="Sim")yes.Classes.Add("red");
         yes.Click+=(_,_)=>dialog.Close(true);no.Click+=(_,_)=>dialog.Close(false);
         dialog.Content=new StackPanel{Margin=new Thickness(18),Spacing=12,Children={new TextBlock{Text=message,TextWrapping=Avalonia.Media.TextWrapping.Wrap},new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Spacing=8,Children={no,yes}}}};
         return await dialog.ShowDialog<bool>(owner);
@@ -318,7 +321,7 @@ public partial class YouTubePanel : UserControl
     private void Persist()
     {
         if(disk==null||string.IsNullOrEmpty(channelId)||loading)return;
-        disk.Save(ProtectedStudioStore.QueueName(channelId),new SavedQueue(rows.Select(r=>r.Snapshot()).ToList(),new(playlists),blockedUntil,Privacy.SelectedIndex,PlaylistMode.SelectedIndex,PlaylistName.Text??"",Audience.SelectedIndex,LongVideos.IsChecked==true,selectedPlaylistId,AutoOrder.IsChecked==true));
+        disk.Save(ProtectedStudioStore.QueueName(channelId),new SavedQueue(rows.Select(r=>r.Snapshot()).ToList(),new(playlists),blockedUntil,Privacy.SelectedIndex,PlaylistMode.SelectedIndex,PlaylistName.Text??"",Audience.SelectedIndex,LongVideos.IsChecked==true,selectedPlaylistId,AutoOrder.IsChecked==true,cleared));
     }
     private void SaveQuietly()
     {
@@ -337,7 +340,7 @@ public partial class YouTubePanel : UserControl
         loading=true;
         try
         {
-            rows.Clear();uploaded.Clear();playlists.Clear();blockedUntil=null;
+            rows.Clear();uploaded.Clear();playlists.Clear();blockedUntil=null;cleared=[];
             Authorized.IsChecked=false;
             selectedPlaylistId=null;catalog=[];Privacy.SelectedIndex=0;PlaylistMode.SelectedIndex=0;PlaylistName.Text="";Audience.SelectedIndex=0;LongVideos.IsChecked=false;AutoOrder.IsChecked=true;
             if(saved!=null)
@@ -348,6 +351,7 @@ public partial class YouTubePanel : UserControl
                     Add(UploadRow.Restore(entry));
                 }
                 foreach(var pair in saved.Playlists)playlists[pair.Key]=pair.Value;
+                cleared=(saved.Cleared??[]).Where(c=>c.ChannelId==null||c.ChannelId==id).ToList();
                 blockedUntil=saved.BlockedUntil;Privacy.SelectedIndex=Math.Clamp(saved.Privacy,0,2);
                 selectedPlaylistId=saved.ExistingPlaylistId??(saved.Mode==3?saved.Name:null);PlaylistName.Text=saved.Mode==3&&saved.ExistingPlaylistId==null?"":saved.Name;PlaylistMode.SelectedIndex=Math.Clamp(saved.Mode,0,3);
                 Audience.SelectedIndex=Math.Clamp(saved.Audience,0,2);LongVideos.IsChecked=saved.LongVideos;AutoOrder.IsChecked=saved.AutoOrder;
@@ -508,7 +512,7 @@ public partial class YouTubePanel : UserControl
             Persist();
             if(disk!=null)ProtectedOAuthStore.Forget(disk);
             oauth?.Deactivate();oauth=null;service?.Dispose();service=null;channelId="";
-            rows.Clear();uploaded.Clear();playlists.Clear();blockedUntil=null;Authorized.IsChecked=false;catalog=[];selectedPlaylistId=null;UpdatePlaylistPicker();
+            rows.Clear();uploaded.Clear();playlists.Clear();blockedUntil=null;cleared=[];Authorized.IsChecked=false;catalog=[];selectedPlaylistId=null;UpdatePlaylistPicker();
             RefreshAccounts();Channel.Text="Nenhuma conta conectada";Status.Text="Sessão local removida. Fila preservada por canal. Revogue a concessão no Google se desejar.";
             Busy(false);RefreshCounters();
         }
@@ -520,6 +524,12 @@ public partial class YouTubePanel : UserControl
         if(row.Length==0&&!loading)
         {
             try{var f=new FileInfo(row.Path);if(f.Exists){row.Length=f.Length;row.LastWriteUtc=f.LastWriteTimeUtc.Ticks;}}catch{}
+        }
+        if(!loading&&cleared.FirstOrDefault(c=>c.VideoId!=null&&TableCleanup.SameFile(c.Path,c.Length,c.LastWriteUtc,row.Path,row.Length,row.LastWriteUtc)) is SavedUpload sent)
+        {
+            // Mesmo arquivo já enviado antes de limpar a fila: volta com o ID do YouTube, sem novo upload.
+            cleared.Remove(sent);
+            row=UploadRow.Restore(sent with {Order=row.Ordem,Title=row.Title,Module=row.Module,Selected=true});
         }
         rows.Add(row);row.PropertyChanged+=(_,e)=>{RefreshCounters();if(e.PropertyName==nameof(UploadRow.Selected))SaveQuietly();};
         RefreshCounters();SaveQuietly();
@@ -842,6 +852,155 @@ public partial class YouTubePanel : UserControl
         catch(Exception ex){Status.Text="Ordenação não concluída: "+Describe(ex)+" Confira o YouTube; alterações parciais podem ter sido aplicadas.";}
         finally{operation.Dispose();operation=null;Busy(false);}
     }
+    private async void ClearQueueClick(object sender,RoutedEventArgs e)
+    {
+        if(IsBusy){Status.Text="Há uma operação em andamento. Cancele ou aguarde antes de limpar a tabela.";return;}
+        if(rows.Count==0){Status.Text="A fila já está vazia.";return;}
+        int total=rows.Count,sent=rows.Count(r=>r.VideoId!=null);
+        if(!await Confirm(TableCleanup.QueuePrompt(total,sent),"Limpar tabela",null,"Limpar tabela"))return;
+        if(IsBusy)return;
+        ClearQueue();
+        Status.Text=TableCleanup.QueueDone(total);
+    }
+    internal void ClearQueue()
+    {
+        foreach(var row in rows.Where(r=>r.VideoId!=null))
+        {
+            var snap=row.Snapshot();
+            cleared.RemoveAll(c=>c.Path==snap.Path&&c.Length==snap.Length&&c.LastWriteUtc==snap.LastWriteUtc);
+            cleared.Add(snap);
+        }
+        rows.Clear();SaveQuietly();RefreshCounters();
+    }
+    private sealed class PlaylistEntry(OrderedPlaylistItem item) : INotifyPropertyChanged
+    {
+        public OrderedPlaylistItem Item { get; } = item;
+        private bool marked;
+        public bool Marked { get => marked; set { marked=value; PropertyChanged?.Invoke(this,new(nameof(Marked))); } }
+        public string Label => $"{Item.Position+1:D3} · {Item.Title} ({Item.VideoId})";
+        public event PropertyChangedEventHandler? PropertyChanged;
+    }
+    private string Explain(Exception ex)=>PlaylistCleanup.Explain(Reason(ex),Describe(ex));
+    private void DetachRows(string playlistId,IReadOnlySet<string>? removedVideos,string detail)
+    {
+        foreach(var row in rows.Where(r=>PlaylistCleanup.Detaches(r.PlaylistId,r.VideoId,playlistId,removedVideos)).ToList())
+        {
+            row.PlaylistId=null;row.PlaylistPending=false;row.PlaylistIssue="";row.PlaylistKey=null;row.PlaylistTitle=null;row.PlaylistPrivacy=null;
+            row.SetState(row.State,detail);
+        }
+        if(removedVideos==null)
+        {
+            foreach(var key in playlists.Where(p=>p.Value==playlistId).Select(p=>p.Key).ToList())playlists.Remove(key);
+            if(selectedPlaylistId==playlistId)selectedPlaylistId=null;
+            catalog=catalog.Where(p=>p.Id!=playlistId).ToList();UpdatePlaylistPicker();
+        }
+        SaveQuietly();RefreshCounters();
+    }
+    private async void ManagePlaylistsClick(object sender,RoutedEventArgs e)
+    {
+        if(IsBusy||service==null){Status.Text="Conecte a conta antes de gerenciar playlists.";return;}
+        if(TopLevel.GetTopLevel(this) is not Window owner)return;
+        operation=new();Busy(true);
+        var entries=new ObservableCollection<PlaylistEntry>();
+        var picker=new ComboBox{MinWidth=320,HorizontalAlignment=HorizontalAlignment.Stretch};
+        var info=new TextBlock{TextWrapping=Avalonia.Media.TextWrapping.Wrap,Text="Escolha uma playlist do canal."};
+        var items=new ListBox{ItemsSource=entries,Height=320,ItemTemplate=new FuncDataTemplate<PlaylistEntry>((_,_)=>{
+            var check=new CheckBox();check.Bind(ToggleButton.IsCheckedProperty,new Binding(nameof(PlaylistEntry.Marked)){Mode=BindingMode.TwoWay});
+            check.Bind(ContentControl.ContentProperty,new Binding(nameof(PlaylistEntry.Label)));return check;})};
+        var refresh=new Button{Content="Atualizar playlists"};refresh.Classes.Add("blue");
+        var all=new Button{Content="Marcar todos"};all.Classes.Add("blue");
+        var remove=new Button{Content="Remover da playlist"};remove.Classes.Add("red");ToolTip.SetTip(remove,"Tira os vídeos marcados desta playlist. Os vídeos continuam no canal.");
+        var delete=new Button{Content="Excluir playlist"};delete.Classes.Add("red");ToolTip.SetTip(delete,"Apaga a playlist inteira no YouTube. Os vídeos continuam no canal.");
+        var close=new Button{Content="Fechar"};
+        var dialog=new Window{Title="Gerenciar playlists do canal",Width=720,SizeToContent=SizeToContent.Height,WindowStartupLocation=WindowStartupLocation.CenterOwner,
+            Content=new StackPanel{Margin=new Thickness(18),Spacing=10,Children={
+                new TextBlock{Text="Remova vídeos de uma playlist ou exclua a playlist. Nenhum vídeo é apagado do canal e nenhum MP4 local é alterado.",TextWrapping=Avalonia.Media.TextWrapping.Wrap},
+                new Grid{ColumnDefinitions=new ColumnDefinitions("*,Auto"),ColumnSpacing=10,Children={picker,refresh}},
+                items,info,
+                new WrapPanel{Children={all,remove,delete,close}}}}};
+        Grid.SetColumn(refresh,1);
+        foreach(var b in new[]{all,remove,delete,close})b.Margin=new Thickness(0,0,10,0);
+        bool working=false;
+        PlaylistChoice? Current()=>picker.SelectedItem as PlaylistChoice;
+        void Lock(bool value){working=value;picker.IsEnabled=refresh.IsEnabled=all.IsEnabled=close.IsEnabled=!value;remove.IsEnabled=delete.IsEnabled=!value&&Current()!=null;}
+        async Task Run(Func<CancellationToken,Task> work)
+        {
+            if(working||operation==null)return;
+            Lock(true);
+            using var timeout=CancellationTokenSource.CreateLinkedTokenSource(operation.Token);timeout.CancelAfter(TimeSpan.FromMinutes(5));
+            try{await work(timeout.Token);}
+            catch(OperationCanceledException){info.Text="Operação sem resposta do YouTube. Atualize e confira.";}
+            catch(Exception ex)
+            {
+                info.Text=Explain(ex);
+                if(IsAuthenticationError(ex)){InvalidateConnection();Status.Text="Autorização indisponível. Conecte novamente ou use Renovar permissões. Fila preservada.";working=false;dialog.Close();return;}
+            }
+            finally{if(working)Lock(false);}
+        }
+        async Task LoadItems(CancellationToken token)
+        {
+            entries.Clear();
+            if(Current() is not PlaylistChoice target){info.Text="Escolha uma playlist do canal.";return;}
+            info.Text="Carregando vídeos da playlist...";
+            foreach(var item in (await ReadPlaylistOrder(target.Id,token)).OrderBy(i=>i.Position))entries.Add(new(item));
+            info.Text=entries.Count==0?"Esta playlist está vazia.":$"{entries.Count} vídeo(s) na playlist. Marque os que devem sair dela.";
+        }
+        async Task ReloadCatalog(CancellationToken token)
+        {
+            var keep=Current()?.Id??selectedPlaylistId;
+            await RefreshCatalog(token);
+            picker.ItemsSource=catalog;picker.SelectedItem=catalog.FirstOrDefault(p=>p.Id==keep);
+            if(picker.SelectedItem==null){entries.Clear();info.Text=catalog.Count==0?"O canal não tem playlists.":$"{catalog.Count} playlist(s) no canal. Escolha uma.";}
+            else await LoadItems(token);
+        }
+        picker.SelectionChanged+=async(_,_)=>{if(!working)await Run(LoadItems);else entries.Clear();};
+        refresh.Click+=async(_,_)=>await Run(ReloadCatalog);
+        all.Click+=(_,_)=>{var mark=entries.Any(x=>!x.Marked);foreach(var x in entries)x.Marked=mark;};
+        close.Click+=(_,_)=>dialog.Close();
+        dialog.Closing+=(_,args)=>{if(working){args.Cancel=true;info.Text="Aguarde a operação terminar.";}};
+        remove.Click+=async(_,_)=>await Run(async token=>
+        {
+            if(Current() is not PlaylistChoice target)return;
+            var marked=entries.Where(x=>x.Marked).Select(x=>x.Item).ToList();
+            if(marked.Count==0){info.Text="Marque ao menos um vídeo.";return;}
+            if(!await Confirm(PlaylistCleanup.RemovePrompt(marked.Count,target.Title),"Remover da playlist",dialog,"Remover"))return;
+            int failed=0;
+            foreach(var item in marked)
+            {
+                token.ThrowIfCancellationRequested();
+                info.Text=$"Removendo {item.Title}...";
+                try{await service!.PlaylistItems.Delete(item.Id).ExecuteAsync(token);}
+                catch(Google.GoogleApiException ex) when(Reason(ex)=="playlistItemNotFound"){}
+                catch(Google.GoogleApiException ex) when(!IsAuthenticationError(ex)&&Reason(ex) is not ("insufficientPermissions" or "quotaExceeded" or "dailyLimitExceeded")){failed++;}
+            }
+            var remaining=await ReadPlaylistOrder(target.Id,token);
+            var left=remaining.Select(i=>i.Id).ToHashSet();var stillThere=remaining.Select(i=>i.VideoId).ToHashSet();
+            var gone=marked.Where(i=>!left.Contains(i.Id)).ToList();
+            DetachRows(target.Id,gone.Select(i=>i.VideoId).Where(v=>!stillThere.Contains(v)).ToHashSet(),"Removido da playlist pelo Studio.");
+            entries.Clear();foreach(var item in remaining.OrderBy(i=>i.Position))entries.Add(new(item));
+            info.Text=PlaylistCleanup.RemoveDone(gone.Count,marked.Count-gone.Count,target.Title);Status.Text=info.Text;
+        });
+        delete.Click+=async(_,_)=>await Run(async token=>
+        {
+            if(Current() is not PlaylistChoice target)return;
+            await ValidatePlaylist(target.Id,token);
+            if(!await Confirm(PlaylistCleanup.DeletePrompt(target.Title,entries.Count),"Excluir playlist",dialog,"Excluir playlist"))return;
+            try{await service!.Playlists.Delete(target.Id).ExecuteAsync(token);}
+            catch(Google.GoogleApiException ex) when(Reason(ex)=="playlistNotFound"){}
+            var check=service!.Playlists.List("id");check.Id=target.Id;
+            if((await check.ExecuteAsync(token)).Items?.Any(p=>p.Id==target.Id)==true)throw new InvalidOperationException("Playlist ainda aparece no canal. Atualize e confira no YouTube.");
+            DetachRows(target.Id,null,"Playlist excluída pelo Studio.");
+            entries.Clear();picker.ItemsSource=catalog;picker.SelectedItem=null;
+            info.Text=$"Playlist '{target.Title}' excluída do canal, confirmado pelo YouTube.";Status.Text=info.Text;
+        });
+        try
+        {
+            dialog.Opened+=async(_,_)=>{picker.ItemsSource=catalog;await Run(ReloadCatalog);};
+            Lock(false);
+            await dialog.ShowDialog(owner);
+        }
+        finally{operation?.Dispose();operation=null;Busy(false);RefreshCounters();}
+    }
     private async void UploadClick(object sender, RoutedEventArgs e)
     {
         if(IsBusy)return;
@@ -1045,6 +1204,29 @@ public partial class YouTubePanel : UserControl
 
         }
         finally{if(Directory.Exists(folder))Directory.Delete(folder,true);}
+    }
+    internal void VerifyCleanupUi()
+    {
+        var file=System.IO.Path.Combine(System.IO.Path.GetTempPath(),"studio-clear-"+Guid.NewGuid()+".mp4");
+        File.WriteAllText(file,"synthetic");
+        try
+        {
+            rows.Clear();cleared=[];
+            var sent=new UploadRow(1,"Enviado","",file){VideoId="abcdefghijk",ChannelId="",PlaylistId="pl-1"};sent.SetState(UploadState.Processed);
+            Add(sent);Add(new UploadRow(2,"Pendente","",file+".other"));
+            ClearQueue();
+            if(rows.Count!=0||cleared.Count!=1||!File.Exists(file))throw new InvalidOperationException("Clear queue regression.");
+            Add(new UploadRow(7,"De volta","",file));
+            if(rows.Count!=1||rows[0].VideoId!="abcdefghijk"||rows[0].State!=UploadState.Processed||rows[0].Ordem!=7||cleared.Count!=0)
+                throw new InvalidOperationException("Cleared upload not recognized when re-added.");
+            DetachRows("pl-1",new HashSet<string>{"abcdefghijk"},"Removido da playlist pelo Studio.");
+            if(rows[0].PlaylistId!=null||rows[0].PlaylistStatus!="Sem playlist")throw new InvalidOperationException("Playlist removal did not detach row.");
+            var legacy=JsonSerializer.Deserialize<SavedQueue>("""{"Rows":[],"Playlists":{},"BlockedUntil":null,"Privacy":0,"Mode":0,"Name":"","Audience":0,"LongVideos":false}""")!;
+            if(legacy.Cleared!=null)throw new InvalidOperationException("Legacy queue compatibility regression.");
+            rows.Clear();cleared=[];
+            Console.WriteLine("PASS: YouTube queue clear keeps sent IDs and playlist removal detaches rows");
+        }
+        finally{File.Delete(file);}
     }
     internal void VerifyPlaylistUi()
     {

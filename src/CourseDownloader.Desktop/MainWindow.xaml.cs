@@ -58,6 +58,8 @@ public partial class MainWindow : Window
     private readonly ObservableCollection<LessonRow> rows = [];
     private CancellationTokenSource? cancellation;
     private bool themeReady,scanningDestination,localLibraryLoaded;
+    // Pasta cuja tabela foi limpa: a descoberta automática não repõe os vídeos até o usuário pedir.
+    private string? clearedRoot;
     private string? localFolderLoaded;
     private readonly bool verifyImport=Environment.GetCommandLineArgs().Contains("--verify-import",StringComparer.Ordinal);
     private DownloadHistory history = new();
@@ -197,7 +199,7 @@ public partial class MainWindow : Window
     }
     private void LoadManifest(CourseManifest manifest)
     {
-        localLibraryLoaded=false;localFolderLoaded=null;
+        localLibraryLoaded=false;localFolderLoaded=null;clearedRoot=null;
         rows.Clear();
         CourseName.Text = manifest.Curso;
         ModuleName.Text = manifest.Modulo ?? "";
@@ -282,7 +284,8 @@ public partial class MainWindow : Window
         {
             var root = Root();
             SaveDestination();
-            if(loadWhenEmpty&&(rows.Count==0||localLibraryLoaded&&localFolderLoaded!=root))
+            if(clearedRoot!=null&&!string.Equals(clearedRoot,root,StringComparison.OrdinalIgnoreCase))clearedRoot=null;
+            if(loadWhenEmpty&&!(rows.Count==0&&clearedRoot!=null)&&(rows.Count==0||localLibraryLoaded&&localFolderLoaded!=root))
             {
                 if(localLibraryLoaded&&localFolderLoaded!=root&&Directory.Exists(root))rows.Clear();
                 if(rows.Count==0)LoadLocalRows(root);
@@ -345,7 +348,7 @@ public partial class MainWindow : Window
         var discovery=LocalLibrary.Discover(root,CourseName.Text,Direct);
         var folder=discovery.Folder;var videos=discovery.Videos;
         if(videos.Count==0)return;
-        rows.Clear();localLibraryLoaded=true;localFolderLoaded=root;
+        rows.Clear();localLibraryLoaded=true;localFolderLoaded=root;clearedRoot=null;
         foreach (var video in videos)
         {
             var row = new LessonRow(video.Lesson with { Url = history.Read(video.Path) ?? "" }) { LocalPath = video.Path, Status = "Já existe (local)" };
@@ -573,12 +576,17 @@ public partial class MainWindow : Window
                 UpdateLayout();
             }
             PublicationPanel.VerifyPersistence();
+            PublicationPanel.VerifyCleanupUi();
             PublicationPanel.VerifyPlaylistUi();
             StudioTabs.SelectedIndex = 0; UpdateLayout();
         }
         finally { if (Directory.Exists(inboxFolder)) Directory.Delete(inboxFolder,true); }
         ImportFile(path);
         if (rows.Count != 2) throw new InvalidOperationException("Expected two imported lessons.");
+        ClearTable(); ScanExisting(loadWhenEmpty: true);
+        if (rows.Count != 0 || !File.Exists(path)) throw new InvalidOperationException("Clear table regression.");
+        ImportFile(path);
+        if (rows.Count != 2) throw new InvalidOperationException("Import after clear table failed.");
         LessonGrid.ScrollIntoView(rows[0], LessonGrid.Columns[5]);
         UpdateLayout();
         Dispatcher.Invoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, new Action(() => { }));
@@ -857,6 +865,25 @@ public partial class MainWindow : Window
     {
         foreach (var row in SelectedRows()) rows.Remove(row);
         ScanExisting(); UpdateSelectionLabel();
+    }
+    private void ClearTableClick(object sender, RoutedEventArgs e)
+    {
+        var active = rows.Count(r => r.Status.StartsWith("Baixando", StringComparison.Ordinal) || r.Status == "Pausado" || LiveStreams.IsRecordingStatus(r.Status));
+        if (TableCleanup.LibraryBlocker(cancellation != null, active) is string blocker) { Summary.Text = blocker; return; }
+        if (rows.Count == 0) { Summary.Text = "A tabela já está vazia."; return; }
+        if (MessageBox.Show(this, TableCleanup.LibraryPrompt(rows.Count, rows.Count(r => r.LocalPath == null)), "Limpar tabela",
+            MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        ClearTable();
+    }
+    internal void ClearTable()
+    {
+        if (cancellation != null) return;
+        var total = rows.Count;
+        LessonGrid.UnselectAllCells(); LessonGrid.UnselectAll(); rows.Clear(); localLibraryLoaded = false;
+        try { clearedRoot = Root(); } catch (Exception ex) when (ex is FormatException or ArgumentException) { clearedRoot = ""; }
+        ExistingSummary.Text = "Lista vazia; use Carregar vídeos da pasta para recuperar os arquivos.";
+        UpdateSelectionLabel(); RefreshMetrics();
+        Summary.Text = TableCleanup.LibraryDone(total).Replace("Carregar MP4 da pasta", "Carregar vídeos da pasta");
     }
     private void OpenClick(object sender, RoutedEventArgs e)
     {

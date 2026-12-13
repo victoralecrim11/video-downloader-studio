@@ -238,6 +238,12 @@ foreach(var move in moves){actual.Remove(move.Id);actual.Insert(move.Position,mo
 Check(actual.SequenceEqual(new[]{"a","x","b","y","c"})&&moves.All(m=>m.Id!="x"&&m.Id!="y"),"Playlist preserves unrelated positions");
 Check(PlaylistOrdering.Plan(mixedPlaylist,i=>null).Count==0,"No numbered entries leaves playlist unchanged");
 Check(UploadOutcome.Explain("manualSortRequired").Contains("classificação manual"),"Manual ordering diagnostic");
+Check(TableCleanup.LibraryBlocker(true,0)!=null&&TableCleanup.LibraryBlocker(false,2)!=null&&TableCleanup.LibraryBlocker(false,0)==null,"Clear table blocked while downloads run");
+Check(TableCleanup.LibraryPrompt(5,2).Contains("nenhum vídeo baixado")&&TableCleanup.LibraryPrompt(5,2).Contains("2 aula(s)")&&!TableCleanup.LibraryPrompt(5,0).Contains("Atenção"),"Clear table prompt keeps files");
+Check(TableCleanup.QueuePrompt(4,3).Contains("não é publicado de novo")&&TableCleanup.SameFile("/a.mp4",10,5,"/a.mp4",10,5)&&!TableCleanup.SameFile("/a.mp4",10,5,"/a.mp4",11,5)&&!TableCleanup.SameFile("/a.mp4",0,0,"/a.mp4",0,0),"Cleared queue recognizes the same sent file");
+var removedVideos=new HashSet<string>{"v1"};
+Check(PlaylistCleanup.Detaches("pl","v1","pl",removedVideos)&&!PlaylistCleanup.Detaches("pl","v2","pl",removedVideos)&&!PlaylistCleanup.Detaches("other","v1","pl",removedVideos)&&PlaylistCleanup.Detaches("pl",null,"pl",null),"Playlist removal detaches only affected rows");
+Check(PlaylistCleanup.DeletePrompt("Curso",3).Contains("não pode ser recuperada")&&PlaylistCleanup.Explain("insufficientPermissions","x").Contains("Renovar permissões")&&PlaylistCleanup.Explain("other","x")=="x","Playlist delete prompt and permission hint");
 using(var configStream=new MemoryStream(System.Text.Encoding.UTF8.GetBytes("""{"installed":{"client_id":"test.apps.googleusercontent.com","client_secret":"fake-desktop"}}""")))
     Check(DesktopOAuthConfig.Parse(configStream).ClientId=="test.apps.googleusercontent.com","Desktop OAuth config accepted");
 using(var webStream=new MemoryStream(System.Text.Encoding.UTF8.GetBytes("""{"web":{"client_id":"test.apps.googleusercontent.com","client_secret":"fake-web"}}""")))
