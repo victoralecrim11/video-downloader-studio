@@ -884,7 +884,7 @@ public sealed class StudioWindow : Window
                             var folder=manifest.Destination(destination,row.Lesson,isDirect);
                             var result=await engine.DownloadAsync(row.Lesson,folder,attempt,progress,maxSpeed,format,gate.Live);
                             row.LocalPath=Path.Combine(folder,CourseManifest.FileStem(row.Lesson)+OutputFormats.Extension(format));row.Update(result,100);
-                            if(result=="Concluído"&&!history.Save(row.LocalPath,row.Lesson.Url))historyFailures++;
+                            if(DownloadStatus.IsCompleted(result)&&!history.Save(row.LocalPath,row.Lesson.Url))historyFailures++;
                             break;
                         }
                         catch(OperationCanceledException) when(!token.IsCancellationRequested){row.Update(gate.IsPaused?"Pausado":"Aguardando");}

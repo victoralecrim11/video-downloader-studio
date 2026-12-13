@@ -83,6 +83,27 @@ public sealed class DownloadFailures
         };
     }
 
+    /// <summary>
+    /// Motivo curto de uma gravação ao vivo que o motor encerrou sozinho (o N_m3u8DL-RE tenta 5 vezes
+    /// atualizar a playlist e sai com código 0). Null quando a saída não traz um motivo conhecido,
+    /// por exemplo quando a live simplesmente terminou.
+    /// </summary>
+    public string? LiveInterruption()
+    {
+        lock (tail) return cause switch
+        {
+            Cause.Http => status switch
+            {
+                401 or 403 => $"acesso negado pelo servidor, HTTP {statusText}; o link provavelmente expirou. O trecho gravado foi salvo",
+                404 or 410 => $"a playlist deixou de existir, HTTP {statusText}; a live pode ter acabado. O trecho gravado foi salvo",
+                429 => "o servidor limitou as requisições, HTTP 429. O trecho gravado foi salvo",
+                _ => $"o servidor respondeu com erro, HTTP {statusText}. O trecho gravado foi salvo"
+            },
+            Cause.Connection => "a conexão com o servidor caiu. O trecho gravado foi salvo",
+            _ => null
+        };
+    }
+
     /// <summary>Mensagem para um código HTTP de erro, usada também pela detecção de tipo do link.</summary>
     public static DownloadFailedException ForStatus(int code, bool sentHeaders) => ForStatus(code, code.ToString(), sentHeaders);
 
