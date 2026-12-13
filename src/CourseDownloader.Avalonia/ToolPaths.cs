@@ -25,6 +25,12 @@ internal static class ToolPaths
         throw new IOException("Motor não encontrado: "+name+". Instale o motor ou informe seu caminho absoluto.");
     }
 
+    /// <summary>Motor opcional: vazio quando não está instalado (ex.: N_m3u8DL-RE só para live DASH).</summary>
+    internal static string TryResolve(string? configured,string name)
+    {
+        try{return Resolve(configured,name);}catch(IOException){return "";}
+    }
+
     private static bool IsExecutable(string path)
     {
         if(!File.Exists(path))return false;
