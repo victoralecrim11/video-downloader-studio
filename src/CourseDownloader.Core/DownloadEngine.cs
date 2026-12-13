@@ -8,8 +8,17 @@ public sealed class DownloadEngine(string executable, string ffmpeg, string? ytD
         IProgress<DownloadTelemetry>? progress = null, string? maxSpeed = null, OutputFormat format = OutputFormat.Mp4)
     {
         token.ThrowIfCancellationRequested();
-        var kind=MediaSources.Classify(lesson.Url);
-        var audioSource=OutputFormats.IsAudioSource(lesson.Url);
+        var tipo=MediaSources.NormalizeHint(lesson.Tipo);
+        var kind=MediaSources.Classify(lesson.Url,tipo);
+        var headers=RequestHeaders.Normalize(lesson.Cabecalhos);
+        var sourceExtension=Path.GetExtension(new Uri(lesson.Url).AbsolutePath);
+        var audioSource=OutputFormats.IsAudioSource(lesson.Url)||(kind==MediaKind.Direct&&sourceExtension.Length==0&&tipo=="audio");
+        if(kind==MediaKind.Unknown)
+        {
+            // No usable extension or hint: read the start of the response (with the captured headers).
+            var probe=await MediaProbe.DetectAsync(lesson.Url,headers,token).ConfigureAwait(false);
+            (kind,audioSource,sourceExtension)=(probe.Kind,probe.Audio,probe.Extension);
+        }
         if(audioSource&&!OutputFormats.IsAudio(format))
             throw new FormatException("Esta aula é somente áudio. Escolha MP3, M4A ou Opus como formato do download.");
         var motor=kind switch {MediaKind.Hls=>executable,MediaKind.YouTube=>ytDlp,_=>ffmpeg};
@@ -38,17 +47,17 @@ public sealed class DownloadEngine(string executable, string ffmpeg, string? ytD
         };
         string[] arguments=kind switch
         {
-            MediaKind.Hls=>[lesson.Url,"--save-dir",work,"--tmp-dir",Path.Combine(work,"tmp"),
+            MediaKind.Hls=>[lesson.Url,.. RequestHeaders.HlsArguments(headers),"--save-dir",work,"--tmp-dir",Path.Combine(work,"tmp"),
                 "--save-name",stem,"--auto-select","--ffmpeg-binary-path",ffmpeg,
                 "--mux-after-done","format=mp4","--no-ansi-color","--force-ansi-console","--thread-count","4"],
             MediaKind.YouTube=>["--ignore-config","--no-plugin-dirs","--no-playlist","--no-cache-dir",
-                "--no-overwrites","--ffmpeg-location",ffmpeg,"--newline",
+                "--no-overwrites","--ffmpeg-location",ffmpeg,"--newline",.. RequestHeaders.YtDlpArguments(headers),
                 .. youtubeAudio ? new[]{"-f","ba[ext=m4a]/ba[acodec^=mp4a]"} :
                     ["-f","bv[ext=mp4][vcodec^=avc1]+ba[ext=m4a]/b[ext=mp4][vcodec^=avc1]","--merge-output-format","mp4"],
                 "-o",output.Replace("%","%%"),"--",MediaSources.YouTubeUrl(lesson.Url,false)],
             _=>["-nostdin","-hide_banner","-loglevel","error","-protocol_whitelist","http,https,tcp,tls,crypto",
-                "-rw_timeout","30000000","-i",lesson.Url,
-                .. OutputFormats.EncodeArguments(format,Path.GetExtension(new Uri(lesson.Url).AbsolutePath)),"-n",output]
+                "-rw_timeout","30000000",.. RequestHeaders.FfmpegArguments(headers),"-i",lesson.Url,
+                .. OutputFormats.EncodeArguments(format,sourceExtension),"-n",output]
         };
         foreach(var argument in arguments)info.ArgumentList.Add(argument);
         if (!string.IsNullOrWhiteSpace(maxSpeed) && kind==MediaKind.Hls)

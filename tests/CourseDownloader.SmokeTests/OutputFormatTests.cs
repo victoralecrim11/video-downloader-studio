@@ -73,9 +73,15 @@ internal static class OutputFormatTests
                 {
                     HttpListenerContext ctx;
                     try { ctx = await http.GetContextAsync(); } catch (Exception) { break; }
-                    var file = ctx.Request.Url!.AbsolutePath.EndsWith(".mp3") ? mp3Source : source;
+                    var route = ctx.Request.Url!.AbsolutePath;
+                    // Extensionless link that only answers with the headers captured by the browser.
+                    var guarded = route == "/protegido";
+                    if (guarded && (ctx.Request.Headers["Referer"] != "https://curso.test/aula" || ctx.Request.Headers["Cookie"] != "sessao=1"
+                        || ctx.Request.UserAgent != "Navegador/1.0"))
+                    { ctx.Response.StatusCode = 403; ctx.Response.Close(); continue; }
+                    var file = route.EndsWith(".mp3") ? mp3Source : source;
                     var bytes = await File.ReadAllBytesAsync(file);
-                    ctx.Response.ContentType = file == source ? "video/mp4" : "audio/mpeg";
+                    ctx.Response.ContentType = guarded ? "application/octet-stream" : file == source ? "video/mp4" : "audio/mpeg";
                     ctx.Response.ContentLength64 = bytes.Length;
                     try { await ctx.Response.OutputStream.WriteAsync(bytes); ctx.Response.Close(); } catch (Exception) { }
                 }
@@ -100,6 +106,18 @@ internal static class OutputFormatTests
                     && await Has(Path.Combine(audioFolder, "002 - Podcast.m4a"), "a") == 0, "Fonte de áudio vira M4A");
                 try { await engine.DownloadAsync(podcast, audioFolder, CancellationToken.None, null, null, OutputFormat.Mp4); check(false, "Fonte de áudio não vira MP4"); }
                 catch (FormatException) { check(true, "Fonte de áudio não vira MP4"); }
+
+                var guardedLesson = new Lesson(3, "Protegida", $"http://127.0.0.1:{port}/protegido")
+                {
+                    Cabecalhos = new Dictionary<string, string> { ["referer"] = "https://curso.test/aula", ["Cookie"] = "sessao=1", ["User-Agent"] = "Navegador/1.0" }
+                };
+                var guardedFolder = Path.Combine(root, "protegido");
+                try { await engine.DownloadAsync(guardedLesson with { Cabecalhos = null }, guardedFolder, CancellationToken.None); check(false, "Link protegido sem cabeçalhos falha"); }
+                catch (IOException) { check(true, "Link protegido sem cabeçalhos falha antes de chamar o motor"); }
+                check(MediaSources.Classify(guardedLesson.Url) == MediaKind.Unknown
+                    && await engine.DownloadAsync(guardedLesson, guardedFolder, CancellationToken.None) == "Concluído"
+                    && await Has(Path.Combine(guardedFolder, "003 - Protegida.mp4"), "v") == 0,
+                    "Link sem extensão detectado pelo conteúdo e baixado pelo FFmpeg com Referer, Cookie e User-Agent");
 
                 // HLS and YouTube are converted after the MP4 download; exercise that step directly.
                 foreach (var format in new[] { OutputFormat.Mkv, OutputFormat.Opus })
