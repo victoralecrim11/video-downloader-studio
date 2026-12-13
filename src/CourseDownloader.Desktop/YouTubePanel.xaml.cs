@@ -137,8 +137,10 @@ public partial class YouTubePanel : UserControl
     {
         var desired=Math.Clamp(height*0.31,76,280);
         // Keep room for the header, actions, status and at least two queue rows.
-        var available=height-QueueHeaderRow.ActualHeight-QueueFooterRow.ActualHeight-Math.Clamp(height*0.19,60,155)-92-OptionsFrame.Padding.Top-OptionsFrame.Padding.Bottom-OptionsFrame.Margin.Top-OptionsFrame.Margin.Bottom-2;
-        return Math.Max(60,Math.Min(desired,available));
+        // The rounded frame sits outside the scroller; keep its total footprint within the same budget.
+        var chrome=OptionsFrame.Padding.Top+OptionsFrame.Padding.Bottom+OptionsFrame.Margin.Top+OptionsFrame.Margin.Bottom+OptionsFrame.BorderThickness.Top+OptionsFrame.BorderThickness.Bottom;
+        var available=height-QueueHeaderRow.ActualHeight-QueueFooterRow.ActualHeight-Math.Clamp(height*0.19,60,155)-92;
+        return Math.Max(60,Math.Min(desired,available))-chrome;
     }
     private void FocusQueueChanged(object sender,RoutedEventArgs e)
     {
