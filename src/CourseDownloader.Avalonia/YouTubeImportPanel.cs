@@ -52,12 +52,12 @@ internal sealed class YouTubeImportPanel : Grid
         query.Click+=async(_,_)=>{
             if(operation!=null)return;
             manifest=null;results.ItemsSource=null;all.IsEnabled=add.IsEnabled=false;
-            operation=new CancellationTokenSource(TimeSpan.FromMinutes(2));query.IsEnabled=url.IsEnabled=mode.IsEnabled=false;cancel.IsEnabled=true;
+            operation=new CancellationTokenSource(TimeSpan.FromMinutes(5));query.IsEnabled=url.IsEnabled=mode.IsEnabled=false;cancel.IsEnabled=true;
             status.Text="Consultando metadados públicos...";
             try{
                 manifest=await MediaSources.InspectAsync(ToolPaths.Resolve(null,"yt-dlp"),url.Text?.Trim()??"",mode.SelectedIndex==1,operation.Token);
                 results.ItemsSource=manifest.Aulas.Select(l=>new Choice(l)).ToArray();
-                all.IsEnabled=true;status.Text=$"{manifest.Aulas.Count} vídeo(s) encontrado(s). Selecione os desejados.";
+                all.IsEnabled=true;status.Text=MediaSources.InspectSummary(manifest);
                 if(manifest.Aulas.Count==1)results.SelectedIndex=0;
             }catch(OperationCanceledException){status.Text="Consulta cancelada ou tempo excedido.";}
             catch(FormatException ex){status.Text=ex.Message;}
