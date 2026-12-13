@@ -126,7 +126,7 @@ public sealed class DownloadEngine(string executable, string ffmpeg, string? ytD
             : LiveStreams.YouTubeRecordArguments(lesson.Url, Path.Combine(work, stem + ".live.ts"), ffmpeg, headers);
         foreach (var argument in arguments) info.ArgumentList.Add(argument);
         using var process = Process.Start(info) ?? throw new InvalidOperationException("Não foi possível iniciar o motor.");
-        live.IsRecording = true;
+        live.Started();
         string? interrupted = null;
         try
         {
@@ -140,20 +140,31 @@ public sealed class DownloadEngine(string executable, string ffmpeg, string? ytD
             var stderr = Drain(process.StandardError);
             void Kill() { try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { } catch (System.ComponentModel.Win32Exception) { } }
             using var cancel = token.Register(Kill);
-            using var stop = live.StopToken.Register(Kill);
             var started = Stopwatch.StartNew();
             long last = 0;
+            // "Parar e salvar" não encerra na hora: grava até o trecho em andamento chegar ao arquivo
+            // e pede Ctrl+C ao motor (que fecha o arquivo); só encerra à força se ele não sair.
+            TimeSpan? stopAt = null;
+            long sizeAtStop = 0;
+            var stopSignal = Task.Delay(Timeout.Infinite, live.StopToken).ContinueWith(_ => { }, TaskScheduler.Default);
             var exited = process.WaitForExitAsync();
             while (!exited.IsCompleted)
             {
-                await Task.WhenAny(exited, Task.Delay(TimeSpan.FromSeconds(2))).ConfigureAwait(false);
+                await Task.WhenAny(exited, Task.Delay(TimeSpan.FromSeconds(stopAt == null ? 2 : 1)),
+                    stopAt == null ? stopSignal : exited).ConfigureAwait(false);
                 var size = LiveStreams.RecordedLength(work, stem);
                 var now = started.Elapsed;
                 // Média desde o início: segmentos chegam em rajadas, então a taxa por intervalo oscila até zero.
                 double? speed = size > 0 && now.TotalSeconds >= 1 ? size / now.TotalSeconds : null;
                 if (size > last) last = size;
                 progress?.Report(DownloadTelemetry.Recording(last, speed, now));
+                if (!live.StopRequested || exited.IsCompleted) continue;
+                if (stopAt == null) { stopAt = now; sizeAtStop = size; continue; }
+                if (!LiveStreams.StopGraceOver(kind, now - stopAt.Value, size > sizeAtStop)) continue;
+                if (!await ProcessInterrupt.RequestAsync(process, LiveStreams.InterruptTimeout).ConfigureAwait(false)) Kill();
+                break;
             }
+            await exited.ConfigureAwait(false);
             await Task.WhenAll(stdout, stderr).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             var recorded = LiveStreams.RecordedFiles(work, stem);
@@ -177,7 +188,7 @@ public sealed class DownloadEngine(string executable, string ffmpeg, string? ytD
             // mas a situação precisa dizer que a live não foi gravada até o fim.
             if (!live.StopRequested && failures.LiveInterruption() is { } cause) interrupted = cause;
         }
-        finally { live.IsRecording = false; }
+        finally { live.Finished(); }
         File.Move(final, target, overwrite: false);
         DownloadWorkspace.Complete(directory, lesson);
         return interrupted == null ? DownloadStatus.Completed : DownloadStatus.LiveInterrupted(interrupted);
