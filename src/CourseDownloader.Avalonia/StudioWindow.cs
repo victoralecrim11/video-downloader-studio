@@ -373,10 +373,10 @@ public sealed class StudioWindow : Window
             new TabItem { Header = "Extensão", Content = BuildInboxPanel() },
             new TabItem { Header = "YouTube Studio", Content = youtube },
             new TabItem { Header = "Configurações", Content = UpdateSettings() },
-            new TabItem { Header = "Downloads YouTube", Content = youtubeImport }
+            new TabItem { Header = "YouTube e sites", Content = youtubeImport }
         }};
         mainTabs=tabs;
-        var tabHelp=new[]{"Importe listas, organize aulas, acompanhe downloads e reúna vídeos locais.","Receba listas da extensão do navegador ou importe TXT/JSON autorizados.","Conecte sua conta e publique vídeos próprios ou licenciados, acompanhando a fila e playlists.","Verifique releases oficiais, instale atualizações e consulte preferências e licenças.","Consulte vídeos e playlists públicas, selecione apenas os vídeos autorizados e envie à biblioteca."};
+        var tabHelp=new[]{"Importe listas, organize aulas, acompanhe downloads e reúna vídeos locais.","Receba listas da extensão do navegador ou importe TXT/JSON autorizados.","Conecte sua conta e publique vídeos próprios ou licenciados, acompanhando a fila e playlists.","Verifique releases oficiais, instale atualizações e consulte preferências e licenças.","Consulte vídeos e playlists públicas do YouTube ou páginas de outros sites, selecione apenas os vídeos autorizados e envie à biblioteca."};
         for(var i=0;i<tabHelp.Length;i++)if(tabs.ItemsSource is TabItem[] items)ToolTip.SetTip(items[i],tabHelp[i]);
         var header = new DockPanel { Margin = new Thickness(14,10), LastChildFill = true };
         var theme = new Button { Content = "Alternar tema" };ToolTip.SetTip(theme,StudioHelp.Describe("Alternar tema"));
@@ -845,8 +845,11 @@ public sealed class StudioWindow : Window
         // DASH só precisa do N_m3u8DL-RE se for ao vivo: sem ele, o VOD continua pelo FFmpeg.
         var downloaderPath=kinds.Contains(MediaKind.Hls)||kinds.Contains(MediaKind.Unknown)?ToolPaths.Resolve(downloader.Text,"N_m3u8DL-RE"):
             kinds.Contains(MediaKind.Dash)?ToolPaths.TryResolve(downloader.Text,"N_m3u8DL-RE"):"";
-        var engine=new DownloadEngine(downloaderPath,
-            ToolPaths.Resolve(ffmpeg.Text,"ffmpeg"),kinds.Contains(MediaKind.YouTube)?ToolPaths.Resolve(null,"yt-dlp"):null);
+        // yt-dlp: obrigatório para YouTube e páginas; opcional para links sem extensão (só se o link for uma página).
+        string? ytDlp=null;
+        if(kinds.Overlaps([MediaKind.YouTube,MediaKind.Page]))ytDlp=ToolPaths.Resolve(null,"yt-dlp");
+        else if(kinds.Contains(MediaKind.Unknown))try{ytDlp=ToolPaths.Resolve(null,"yt-dlp");}catch(IOException){}
+        var engine=new DownloadEngine(downloaderPath,ToolPaths.Resolve(ffmpeg.Text,"ffmpeg"),ytDlp);
         var mode=OutputMode;var height=CompilationHeight;var format=DownloadFormat;
         OutputFormats.EnsureCompatible(format,mode,manifest.Aulas.Select(a=>a.Url));
         string? maxSpeed=null;

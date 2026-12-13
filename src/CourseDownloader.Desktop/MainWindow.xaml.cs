@@ -948,8 +948,11 @@ public partial class MainWindow : Window
             // DASH só precisa do N_m3u8DL-RE se for ao vivo: sem ele, o VOD continua pelo FFmpeg.
             var downloaderPath=kinds.Contains(MediaKind.Hls)||kinds.Contains(MediaKind.Unknown)?EnginePaths.ResolveDownloader():
                 kinds.Contains(MediaKind.Dash)?EnginePaths.TryResolveDownloader():"";
-            var engine = new DownloadEngine(downloaderPath,
-                EnginePaths.ResolveFFmpeg(),kinds.Contains(MediaKind.YouTube)?EnginePaths.ResolveTool("yt-dlp.exe","COURSE_STUDIO_YTDLP"):null);
+            // yt-dlp: obrigatório para YouTube e páginas; opcional para links sem extensão (só se o link for uma página).
+            string? ytDlp=null;
+            if(kinds.Overlaps([MediaKind.YouTube,MediaKind.Page]))ytDlp=EnginePaths.ResolveTool("yt-dlp.exe","COURSE_STUDIO_YTDLP");
+            else if(kinds.Contains(MediaKind.Unknown))try{ytDlp=EnginePaths.ResolveTool("yt-dlp.exe","COURSE_STUDIO_YTDLP");}catch(FileNotFoundException){}
+            var engine = new DownloadEngine(downloaderPath,EnginePaths.ResolveFFmpeg(),ytDlp);
             var selected = rows.ToDictionary(r => r.Ordem);
             var text = Concurrency.Text.Trim();
             int? limit = null;

@@ -8,7 +8,7 @@ namespace CourseDownloader.Core;
 
 public sealed record Lesson(int Ordem, string Titulo, string Url, string? Duracao = null, string? Modulo = null)
 {
-    /// <summary>Dica de tipo (hls, dash, video ou audio) vinda do Content-Type visto pela extensão. Opcional.</summary>
+    /// <summary>Dica de tipo (hls, dash, video ou audio) vinda do Content-Type visto pela extensão, ou "pagina" (yt-dlp). Opcional.</summary>
     public string? Tipo { get; init; }
     /// <summary>Referer, Origin, User-Agent e Cookie capturados no navegador. Nunca saem em arquivos exportados.</summary>
     public IReadOnlyDictionary<string, string>? Cabecalhos { get; init; }

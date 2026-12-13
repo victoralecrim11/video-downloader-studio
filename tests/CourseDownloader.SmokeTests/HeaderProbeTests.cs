@@ -28,7 +28,6 @@ internal static class HeaderProbeTests
             && MediaSources.Classify("https://cdn.test/x", "audio") == MediaKind.Direct, "Dica de tipo da extensão usada sem extensão de arquivo");
         check(MediaSources.Classify("https://cdn.test/a.mp4", "hls") == MediaKind.Direct, "Extensão conhecida prevalece sobre a dica");
         check(MediaSources.Classify("https://cdn.test/a.m3u8", "bogus") == MediaKind.Hls && MediaSources.NormalizeHint("bogus") == null, "Dica desconhecida ignorada");
-        Invalid(() => MediaSources.Classify("https://cdn.test/aula.html"), "Página HTML continua recusada");
         check(CourseManifest.FromText("https://cdn.test/hls/playlist?token=abc", "C").Aulas.Count == 1, "TXT aceita playlist sem .m3u8");
 
         // Content sniffing wins over a misleading Content-Type.
@@ -81,8 +80,10 @@ internal static class HeaderProbeTests
         check(stub.Seen[0].Headers.GetValues("Cookie").Single() == "s=1" && stub.Seen[0].Headers.Range?.ToString() == "bytes=0-4095"
             && !stub.Seen[1].Headers.Contains("Cookie") && stub.Seen[1].Headers.Referrer == new Uri("https://curso.test/"),
             "Probe envia cabeçalhos, lê só o início e não leva o cookie para outro host");
-        try { await MediaProbe.DetectAsync("https://a.test/x", null, CancellationToken.None, new Stub(_ => Body("<html></html>", "text/html"))); check(false, "Probe recusa página"); }
-        catch (FormatException ex) { check(ex.Message.Contains("página"), "Probe recusa página com mensagem clara"); }
+        check((await MediaProbe.DetectAsync("https://a.test/x", null, CancellationToken.None, new Stub(_ => Body("<html></html>", "text/html")))).Kind == MediaKind.Page,
+            "Probe entrega página HTML ao yt-dlp");
+        try { await MediaProbe.DetectAsync("https://a.test/x", null, CancellationToken.None, new Stub(_ => Body("{}", "application/json"))); check(false, "Probe recusa JSON"); }
+        catch (FormatException ex) { check(ex.Message.Contains("application/json"), "Probe recusa tipo desconhecido com mensagem clara"); }
         try { await MediaProbe.DetectAsync("https://a.test/x", null, CancellationToken.None, new Stub(_ => new HttpResponseMessage(HttpStatusCode.Forbidden))); check(false, "Probe 403"); }
         catch (IOException ex) { check(ex.Message.Contains("403"), "Probe informa recusa do servidor"); }
     }

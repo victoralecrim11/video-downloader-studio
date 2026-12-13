@@ -22,7 +22,9 @@ public sealed class DownloadEngine(string executable, string ffmpeg, string? ytD
         }
         if(audioSource&&!OutputFormats.IsAudio(format))
             throw new FormatException("Esta aula é somente áudio. Escolha MP3, M4A ou Opus como formato do download.");
-        var motor=kind switch {MediaKind.Hls=>executable,MediaKind.YouTube=>ytDlp,_=>ffmpeg};
+        var motor=kind switch {MediaKind.Hls=>executable,MediaKind.YouTube or MediaKind.Page=>ytDlp,_=>ffmpeg};
+        if (kind==MediaKind.Page&&(string.IsNullOrWhiteSpace(motor)||!File.Exists(motor)))
+            throw new FileNotFoundException("yt-dlp não encontrado. Ele é necessário para baixar vídeos de páginas de sites.");
         if (string.IsNullOrWhiteSpace(motor)||!File.Exists(motor)||!File.Exists(ffmpeg))
             throw new FileNotFoundException("Motor de download ou FFmpeg não encontrado.");
         Directory.CreateDirectory(directory);
@@ -32,7 +34,7 @@ public sealed class DownloadEngine(string executable, string ffmpeg, string? ytD
         if (ExistingVideos.IsUsable(target)) return "Já existe (ignorado)";
         if (File.Exists(target)) throw new IOException("O arquivo de destino está vazio. Remova-o manualmente antes de tentar novamente.");
         var work = DownloadWorkspace.Create(directory, lesson);
-        if (live != null && kind is MediaKind.Hls or MediaKind.YouTube or MediaKind.Dash &&
+        if (live != null && kind is MediaKind.Hls or MediaKind.YouTube or MediaKind.Dash or MediaKind.Page &&
             await LiveStreams.IsLiveAsync(kind, lesson.Url, ytDlp, token, headers).ConfigureAwait(false))
         {
             // DASH VOD usa FFmpeg; a live DASH (MPD dinâmico) é gravada pelo N_m3u8DL-RE, como a HLS.
@@ -44,10 +46,13 @@ public sealed class DownloadEngine(string executable, string ffmpeg, string? ytD
         // proven MP4 download and are converted afterwards only when another format is chosen.
         var direct = kind is MediaKind.Direct or MediaKind.Dash;
         var youtubeAudio = kind == MediaKind.YouTube && OutputFormats.IsAudio(format);
+        var pageAudio = kind == MediaKind.Page && OutputFormats.IsAudio(format);
         var output = Path.Combine(work, stem + (direct ? extension : youtubeAudio ? ".source.m4a" : ".mp4"));
         var final = Path.Combine(work, stem + extension);
         // Never accept a partially muxed file from an earlier interrupted attempt.
         foreach (var stale in new[] { output, final }) if (File.Exists(stale)) File.Delete(stale);
+        if (kind == MediaKind.Page)
+            foreach (var stale in Directory.EnumerateFiles(work, stem + ".source.*")) File.Delete(stale);
         var info = new ProcessStartInfo(motor)
         {
             UseShellExecute = false, CreateNoWindow = true,
@@ -64,6 +69,7 @@ public sealed class DownloadEngine(string executable, string ffmpeg, string? ytD
                 .. youtubeAudio ? new[]{"-f","ba[ext=m4a]/ba[acodec^=mp4a]"} :
                     ["-f","bv[ext=mp4][vcodec^=avc1]+ba[ext=m4a]/b[ext=mp4][vcodec^=avc1]","--merge-output-format","mp4"],
                 "-o",output.Replace("%","%%"),"--",MediaSources.YouTubeUrl(lesson.Url,false)],
+            MediaKind.Page=>PageArguments(lesson.Url,work,stem,ffmpeg,pageAudio,headers),
             _=>["-nostdin","-hide_banner","-loglevel","error","-protocol_whitelist","http,https,tcp,tls,crypto",
                 "-rw_timeout","30000000",.. RequestHeaders.FfmpegArguments(headers),"-i",lesson.Url,
                 .. OutputFormats.EncodeArguments(format,sourceExtension),"-n",output]
@@ -91,6 +97,9 @@ public sealed class DownloadEngine(string executable, string ffmpeg, string? ytD
         await process.WaitForExitAsync().ConfigureAwait(false);
         await Task.WhenAll(stdout, stderr).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
+        // Áudio de página: o yt-dlp escolhe o contêiner (m4a, webm, mp3...); a conversão parte dele.
+        if (pageAudio && process.ExitCode == 0)
+            output = PageAudioSource(work, stem) ?? output;
         if (process.ExitCode != 0 || !File.Exists(output) || new FileInfo(output).Length == 0)
             throw failures.Explain(headers != null) ?? new IOException(
                 $"Motor retornou código {process.ExitCode} ou não produziu o arquivo. Confira a validade e a permissão do link. {failures.Tail}".Trim());
@@ -103,6 +112,27 @@ public sealed class DownloadEngine(string executable, string ffmpeg, string? ytD
         DownloadWorkspace.Complete(directory, lesson);
         return DownloadStatus.Completed;
     }
+
+    /// <summary>
+    /// yt-dlp numa página de outro site. Vídeo: melhor qualidade, preferindo MP4/M4A, sempre entregue como
+    /// &lt;stem&gt;.mp4 (merge ou remux sem recodificar). Áudio: melhor faixa de áudio em &lt;stem&gt;.source.&lt;ext&gt;.
+    /// </summary>
+    internal static string[] PageArguments(string url, string work, string stem, string ffmpeg, bool audio,
+        IReadOnlyDictionary<string, string>? headers) =>
+    [
+        "--ignore-config", "--no-plugin-dirs", "--no-playlist", "--no-cache-dir", "--no-overwrites",
+        "--ffmpeg-location", ffmpeg, "--newline", .. RequestHeaders.YtDlpArguments(headers),
+        .. audio
+            ? new[] { "-f", "ba[ext=m4a]/ba/b", "-o", Path.Combine(work, stem).Replace("%", "%%") + ".source.%(ext)s" }
+            : ["-f", "bv*+ba/b", "-S", "ext:mp4:m4a", "--merge-output-format", "mp4", "--remux-video", "mp4",
+                "-o", Path.Combine(work, stem).Replace("%", "%%") + ".%(ext)s"],
+        "--", MediaSources.PageUrl(url)
+    ];
+
+    internal static string? PageAudioSource(string work, string stem) =>
+        Directory.EnumerateFiles(work, stem + ".source.*")
+            .Where(f => Path.GetExtension(f) is not (".part" or ".ytdl" or ".temp") && new FileInfo(f).Length > 0)
+            .OrderByDescending(f => new FileInfo(f).Length).FirstOrDefault();
 
     // Grava uma transmissão ao vivo até o fim da live, uma falha de rede ou o pedido de "parar e salvar".
     // O que foi gravado é sempre finalizado; cancelar a fila (token) não salva.
@@ -121,9 +151,12 @@ public sealed class DownloadEngine(string executable, string ffmpeg, string? ytD
             UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = work,
             RedirectStandardOutput = true, RedirectStandardError = true
         };
-        var arguments = kind is MediaKind.Hls or MediaKind.Dash
-            ? LiveStreams.HlsRecordArguments(lesson.Url, work, stem, ffmpeg, headers)
-            : LiveStreams.YouTubeRecordArguments(lesson.Url, Path.Combine(work, stem + ".live.ts"), ffmpeg, headers);
+        var arguments = kind switch
+        {
+            MediaKind.Hls or MediaKind.Dash => LiveStreams.HlsRecordArguments(lesson.Url, work, stem, ffmpeg, headers),
+            MediaKind.Page => LiveStreams.YtDlpRecordArguments(MediaSources.PageUrl(lesson.Url), Path.Combine(work, stem + ".live.ts"), ffmpeg, headers),
+            _ => LiveStreams.YouTubeRecordArguments(lesson.Url, Path.Combine(work, stem + ".live.ts"), ffmpeg, headers)
+        };
         foreach (var argument in arguments) info.ArgumentList.Add(argument);
         using var process = Process.Start(info) ?? throw new InvalidOperationException("Não foi possível iniciar o motor.");
         live.Started();

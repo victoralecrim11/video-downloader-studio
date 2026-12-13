@@ -10,7 +10,7 @@ namespace CourseDownloader.Desktop;
 // Metadata only; selection goes through the existing library and its authorization gate.
 internal sealed class YouTubeImportPanel : Grid
 {
-    private readonly TextBox url=new(){MinWidth=280,ToolTip="URL pública de vídeo ou playlist do YouTube"};
+    private readonly TextBox url=new(){MinWidth=280,ToolTip="URL pública de um vídeo ou playlist do YouTube, ou da página do vídeo em outro site (Vimeo, Twitch, Dailymotion...)"};
     private readonly ComboBox mode=new(){MinWidth=160,ItemsSource=new[]{"Vídeo único","Playlist"},SelectedIndex=0};
     private readonly Button query=new(){Content="Consultar"};
     private readonly Button cancel=new(){Content="Cancelar consulta",IsEnabled=false};
@@ -25,8 +25,8 @@ internal sealed class YouTubeImportPanel : Grid
         Margin=new Thickness(14);
         RowDefinitions.Add(new(){Height=GridLength.Auto});RowDefinitions.Add(new(){Height=new GridLength(1,GridUnitType.Star)});RowDefinitions.Add(new(){Height=GridLength.Auto});
         var top=new StackPanel();
-        top.Children.Add(new TextBlock{Text="Downloads do YouTube",FontSize=22,FontWeight=FontWeights.SemiBold});
-        top.Children.Add(new TextBlock{Text="Consulte metadados públicos de um vídeo ou playlist. Selecione os vídeos autorizados e envie à biblioteca.",TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,6,0,8)});
+        top.Children.Add(new TextBlock{Text="Downloads do YouTube e de outros sites",FontSize=22,FontWeight=FontWeights.SemiBold});
+        top.Children.Add(new TextBlock{Text="Cole o link de um vídeo ou playlist do YouTube ou a página do vídeo em outro site (Vimeo, Twitch, Dailymotion e outros suportados pelo yt-dlp). Selecione os vídeos autorizados e envie à biblioteca.",TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,6,0,8)});
         url.Margin=new Thickness(0,0,0,8);top.Children.Add(url);
         mode.Margin=new Thickness(0,0,8,6);
         foreach(var (button,key) in new[]{(query,"StudioActionBlue"),(cancel,"StudioActionRed"),(all,"StudioActionPurple"),(add,"StudioActionGreen")})
@@ -52,7 +52,7 @@ internal sealed class YouTubeImportPanel : Grid
             operation=new CancellationTokenSource(TimeSpan.FromMinutes(2));query.IsEnabled=url.IsEnabled=mode.IsEnabled=false;cancel.IsEnabled=true;
             status.Text="Consultando metadados públicos...";
             try{
-                manifest=await MediaSources.InspectYouTubeAsync(EnginePaths.ResolveTool("yt-dlp.exe","COURSE_STUDIO_YTDLP"),url.Text.Trim(),mode.SelectedIndex==1,operation.Token);
+                manifest=await MediaSources.InspectAsync(EnginePaths.ResolveTool("yt-dlp.exe","COURSE_STUDIO_YTDLP"),url.Text.Trim(),mode.SelectedIndex==1,operation.Token);
                 results.ItemsSource=manifest.Aulas;all.IsEnabled=true;
                 status.Text=$"{manifest.Aulas.Count} vídeo(s) encontrado(s). Selecione os desejados.";
                 if(manifest.Aulas.Count==1)results.SelectedIndex=0;
