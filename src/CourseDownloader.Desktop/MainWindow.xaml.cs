@@ -29,7 +29,7 @@ public sealed class LessonRow(Lesson lesson) : INotifyPropertyChanged
     public string EtaText => eta.HasValue ? eta.Value.ToString(@"hh\:mm\:ss") : "—";
     public double? BytesPerSecond => speed;
     public TimeSpan? Eta => eta;
-    public bool Indeterminate => Status == "Baixando..." && !percent.HasValue;
+    public bool Indeterminate => (Status == "Baixando..." || LiveStreams.IsRecordingStatus(Status) || Status == LiveStreams.SavingStatus) && !percent.HasValue;
     public static string FormatSpeed(double? value) => value is not { } b ? "—" :
         b >= 1048576 ? $"{b / 1048576:0.##} MB/s" : $"{b / 1024:0.##} KB/s";
     public void UpdateTelemetry(DownloadTelemetry sample)
@@ -218,6 +218,8 @@ public partial class MainWindow : Window
     }
     private List<LessonRow> SelectedRows() => LessonGrid.SelectedItems.OfType<LessonRow>()
         .Concat(LessonGrid.SelectedCells.Select(c => c.Item).OfType<LessonRow>()).Distinct().OrderBy(r => r.Ordem).ToList();
+    // Clicar numa célula seleciona só a célula: SelectedItem fica nulo. Usa a linha da célula também.
+    private LessonRow? FocusedRow() => LessonGrid.SelectedItem as LessonRow ?? SelectedRows().FirstOrDefault() ?? LessonGrid.CurrentItem as LessonRow;
     private void SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e) => UpdateSelectionLabel();
     private void CellsChanged(object sender, System.Windows.Controls.SelectedCellsChangedEventArgs e) => UpdateSelectionLabel();
     private void UpdateSelectionLabel()
@@ -881,7 +883,7 @@ public partial class MainWindow : Window
         if (jobs.Any(job => File.Exists(job.Output) || Directory.Exists(job.Output)))
             throw new IOException("Já existe um compilado com o nome previsto. Renomeie ou mova o arquivo existente antes de gerar outro.");
         var ffmpeg = EnginePaths.ResolveFFmpeg();
-        PauseButton.IsEnabled = ResumeButton.IsEnabled = false;
+        PauseButton.IsEnabled = ResumeButton.IsEnabled = StopLiveButton.IsEnabled = false;
         Progress.IsIndeterminate = true;
         try
         {
@@ -998,10 +1000,13 @@ public partial class MainWindow : Window
                             if(FollowDownload.IsChecked==true&&LessonGrid.IsVisible)LessonGrid.ScrollIntoView(row);
                             var progress = new Progress<DownloadTelemetry>(sample =>
                             {
-                                if (currentGeneration == generation && !attempt.IsCancellationRequested && row.Status == "Baixando...")
-                                { row.UpdateTelemetry(sample); RefreshMetrics(); }
+                                if (currentGeneration == generation && !attempt.IsCancellationRequested && (row.Status == "Baixando..." || LiveStreams.IsRecordingStatus(row.Status)))
+                                {
+                                    if (sample.Live) row.Status = LiveStreams.RecordingStatus(sample);
+                                    row.UpdateTelemetry(sample); RefreshMetrics();
+                                }
                             });
-                            row.Status = await engine.DownloadAsync(lesson, manifest.Destination(root, lesson, direct), attempt, progress, maxSpeed, format);
+                            row.Status = await engine.DownloadAsync(lesson, manifest.Destination(root, lesson, direct), attempt, progress, maxSpeed, format, gate.Live);
                             var output = Path.Combine(manifest.Destination(root, lesson, direct), CourseManifest.FileStem(lesson) + OutputFormats.Extension(format));
                             // MP4 keeps the historical behavior; other formats track the real file for renames and compilation.
                             if (format != OutputFormat.Mp4 && ExistingVideos.IsUsable(output)) row.LocalPath = output;
@@ -1013,7 +1018,7 @@ public partial class MainWindow : Window
                         {
                             row.Status = gate.IsPaused ? "Pausado" : "Na fila"; row.ResetTelemetry();
                         }
-                        catch (IOException) when (!global.IsCancellationRequested && !gate.IsPaused && failures < retries)
+                        catch (IOException) when (!global.IsCancellationRequested && !gate.IsPaused && !gate.Live.StopRequested && failures < retries)
                         {
                             failures++;
                             row.Status = $"Nova tentativa {failures}/{retries}"; row.ResetTelemetry();
@@ -1029,7 +1034,13 @@ public partial class MainWindow : Window
                     }
                 }
                 catch (OperationCanceledException) { row.Status = "Cancelado"; row.ResetTelemetry(); }
-                catch (Exception) { row.Status = "Falhou - tente novamente"; row.ResetTelemetry(); }
+                catch (Exception ex)
+                {
+                    // O motivo fica visível na coluna Situação (e no tooltip), não só "falhou".
+                    var reason = ex is IOException or FormatException or FileNotFoundException ? ex.Message.ReplaceLineEndings(" ") : "";
+                    row.Status = reason.Length == 0 ? "Falhou - tente novamente" : "Falhou: " + (reason.Length > 300 ? reason[..300] + "…" : reason);
+                    row.ResetTelemetry();
+                }
                 finally { RefreshMetrics(); }
             }, token);
             var remainingWorkspaces = PruneWorkspaces(manifest, root, direct);
@@ -1065,7 +1076,7 @@ public partial class MainWindow : Window
         int failed = rows.Count(r => r.Status.StartsWith("Falhou"));
         int canceled = rows.Count(r => r.Status == "Cancelado");
         int paused = rows.Count(r => r.Status == "Pausado");
-        var active = rows.Where(r => r.Status == "Baixando...").ToArray();
+        var active = rows.Where(r => r.Status == "Baixando..." || LiveStreams.IsRecordingStatus(r.Status)).ToArray();
         double? speed = active.Any(r => r.BytesPerSecond.HasValue) ? active.Sum(r => r.BytesPerSecond ?? 0) : null;
         var eta = active.Length > 0 && active.All(r => r.Eta.HasValue) ? active.Max(r => r.Eta) : null;
         Progress.Value = done + skipped + failed + canceled;
@@ -1076,19 +1087,33 @@ public partial class MainWindow : Window
     }
     private void PauseClick(object sender, RoutedEventArgs e)
     {
-        if (LessonGrid.SelectedItem is LessonRow row && gates.TryGetValue(row.Ordem, out var gate) &&
+        if (FocusedRow() is LessonRow row && gates.TryGetValue(row.Ordem, out var gate) &&
             (row.Status == "Baixando..." || row.Status == "Na fila" || row.Status.StartsWith("Nova tentativa")))
         { gate.Pause(); row.Status = "Pausado"; row.ResetTelemetry(); RefreshMetrics(); }
     }
+    private void StopLiveClick(object sender, RoutedEventArgs e)
+    {
+        var recording = SelectedRows().Append(FocusedRow()).OfType<LessonRow>().Distinct()
+            .Where(r => gates.TryGetValue(r.Ordem, out var g) && g.Live.IsRecording && LiveStreams.IsRecordingStatus(r.Status)).ToList();
+        // Com nada selecionado e uma única gravação em andamento, para essa.
+        if (recording.Count == 0 && rows.Where(r => LiveStreams.IsRecordingStatus(r.Status)).ToList() is [var only]) recording.Add(only);
+        if (recording.Count == 0)
+        {
+            MessageBox.Show("Selecione uma aula com estado \"Ao vivo\" para parar e salvar.", "Video Downloader Studio", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        foreach (var row in recording) { gates[row.Ordem].Live.RequestStop(); row.Status = LiveStreams.SavingStatus; }
+        RefreshMetrics();
+    }
     private void ResumeClick(object sender, RoutedEventArgs e)
     {
-        if (LessonGrid.SelectedItem is LessonRow row && gates.TryGetValue(row.Ordem, out var gate) && gate.IsPaused)
+        if (FocusedRow() is LessonRow row && gates.TryGetValue(row.Ordem, out var gate) && gate.IsPaused)
         { gate.Resume(); row.Status = "Na fila"; RefreshMetrics(); }
     }
     private void SetBusy(bool busy)
     {
         Options.IsEnabled = !busy; ImportActions.IsEnabled = !busy; CompilationOptions.IsEnabled = !busy; LessonGrid.IsReadOnly = busy;
-        Authorized.IsEnabled = !busy; StartButton.IsEnabled = !busy; CancelButton.IsEnabled = busy; PauseButton.IsEnabled = busy; ResumeButton.IsEnabled = busy;
+        Authorized.IsEnabled = !busy; StartButton.IsEnabled = !busy; CancelButton.IsEnabled = busy; PauseButton.IsEnabled = busy; ResumeButton.IsEnabled = busy; StopLiveButton.IsEnabled = busy;
     }
     private void CancelClick(object sender, RoutedEventArgs e) => cancellation?.Cancel();
     private IEnumerable<UploadRow> GetUploadRows()
