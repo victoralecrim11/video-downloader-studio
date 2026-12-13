@@ -117,17 +117,24 @@ public static class UpdateInstaller
         if(!File.Exists("/bin/bash")||!File.Exists("/usr/bin/sha256sum")||
             ((kind=="arch"||kind=="deb")&&(!File.Exists(tool)||!File.Exists("/usr/bin/sudo"))))
             throw new IOException("Gerenciador de pacotes ou ferramentas indisponíveis.");
-        var terminal=new[]{"/usr/bin/konsole","/usr/bin/gnome-terminal","/usr/bin/xfce4-terminal","/usr/bin/xterm"}
-            .FirstOrDefault(File.Exists)??throw new IOException("Terminal gráfico indisponível; instale manualmente.");
+        var terminal=LinuxTerminals.FirstOrDefault(File.Exists)??throw new IOException("Terminal gráfico indisponível; instale manualmente.");
         var psi=new ProcessStartInfo(terminal){UseShellExecute=false,WorkingDirectory=folder};
-        psi.ArgumentList.Add(terminal.EndsWith("gnome-terminal",StringComparison.Ordinal)?"--":
-            terminal.EndsWith("xfce4-terminal",StringComparison.Ordinal)?"-x":"-e");
+        psi.ArgumentList.Add(TerminalExecFlag(terminal));
         foreach(var arg in new[]{"/bin/bash","-c",LinuxScript,"studio-install",folder,file,update.Sha256,
             update.Size.ToString(System.Globalization.CultureInfo.InvariantCulture),
             Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture),kind,target,"restart"})
             psi.ArgumentList.Add(arg);
         return psi;
     }
+
+    // Konsole (KDE/Kubuntu), GNOME Terminal, Ptyxis (padrão do Fedora 41+ e Ubuntu 25.10+), GNOME Console, Xfce e xterm.
+    internal static readonly string[] LinuxTerminals=["/usr/bin/konsole","/usr/bin/gnome-terminal","/usr/bin/ptyxis","/usr/bin/kgx","/usr/bin/xfce4-terminal","/usr/bin/xterm"];
+    internal static string TerminalExecFlag(string terminal)=>Path.GetFileName(terminal) switch
+    {
+        "gnome-terminal" or "ptyxis" or "kgx" => "--",
+        "xfce4-terminal" => "-x",
+        _ => "-e"
+    };
 
     internal const string LinuxScript="""
 set -euo pipefail

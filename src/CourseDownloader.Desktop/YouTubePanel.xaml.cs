@@ -796,7 +796,7 @@ public partial class YouTubePanel : UserControl
         if(IsBusy||service==null){Status.Text="Conecte a conta antes de gerenciar playlists.";return;}
         var owner=Window.GetWindow(this);
         operation=new();Busy(true);
-        var picker=new ComboBox{MinWidth=320,DisplayMemberPath=nameof(PlaylistChoice.Label),Margin=new Thickness(0,0,8,0)};
+        var picker=new PlaylistSearchBox{MinWidth=320,Margin=new Thickness(0,0,8,0)};
         var info=new TextBlock{TextWrapping=TextWrapping.Wrap,Text="Escolha uma playlist do canal.",Margin=new Thickness(0,8,0,8)};
         var list=new StackPanel();
         var refresh=new Button{Content="Atualizar playlists",Padding=new Thickness(10,6,10,6)};
@@ -1140,6 +1140,12 @@ public partial class YouTubePanel : UserControl
             PlaylistMode.SelectedIndex=3;UpdatePlaylistPicker();
             if(ExistingPlaylists.SelectedValue as string!="PL-test-two"||PlaylistPicker.Visibility!=Visibility.Visible||PlaylistName.Visibility!=Visibility.Collapsed)
                 throw new InvalidOperationException("Existing playlist selector failed.");
+            ExistingPlaylists.Search("test-two");
+            if(ExistingPlaylists.Visible.Count!=1||ExistingPlaylists.Visible[0].Id!="PL-test-two"||ExistingPlaylists.SelectedValue!="PL-test-two")
+                throw new InvalidOperationException("Playlist search must filter by ID without changing the selection.");
+            ExistingPlaylists.Search("mesmo NOME");
+            if(ExistingPlaylists.Visible.Count!=2)throw new InvalidOperationException("Playlist search must ignore case.");
+            ExistingPlaylists.CloseDropDown();
             catalog=[new("PL-test-one","Mesmo nome","private")];UpdatePlaylistPicker();
             if(ExistingPlaylists.SelectedItem!=null||selectedPlaylistId!="PL-test-two")
                 throw new InvalidOperationException("Missing playlist must not silently select another.");

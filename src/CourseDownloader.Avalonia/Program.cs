@@ -8,6 +8,7 @@ using Avalonia.Markup.Xaml.Styling;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Primitives;
 using System.Reflection;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 
@@ -98,6 +99,8 @@ public sealed class StudioApp : Application
             new Setter(Button.MarginProperty,new Thickness(0,0,10,8)),new Setter(Button.CornerRadiusProperty,new CornerRadius(7)),
             new Setter(Button.VerticalContentAlignmentProperty,VerticalAlignment.Center),new Setter(Button.HorizontalContentAlignmentProperty,HorizontalAlignment.Center)}});
         Styles.Add(new Style(s=>s.OfType<ComboBox>()) {Setters={new Setter(ComboBox.MinHeightProperty,38d),new Setter(ComboBox.CornerRadiusProperty,new CornerRadius(6)),new Setter(ComboBox.ForegroundProperty,new DynamicResourceExtension("StudioForeground")),new Setter(ComboBox.VerticalContentAlignmentProperty,VerticalAlignment.Center)}});
+        // A lista do ComboBox abre centralizada por padrão; com itens longos ela ficava deslocada para a esquerda e fora da janela.
+        Styles.Add(new Style(s=>s.OfType<ComboBox>().Template().OfType<Popup>().Name("PART_Popup")) {Setters={new Setter(Popup.PlacementProperty,PlacementMode.BottomEdgeAlignedLeft)}});
         Styles.Add(new Style(s=>s.OfType<TextBox>()) {Setters={new Setter(TextBox.MinHeightProperty,38d),new Setter(TextBox.CornerRadiusProperty,new CornerRadius(6)),new Setter(TextBox.ForegroundProperty,new DynamicResourceExtension("StudioForeground"))}});
         Styles.Add(new Style(s=>s.OfType<CheckBox>()) {Setters={
             new Setter(CheckBox.MinHeightProperty,32d),new Setter(CheckBox.PaddingProperty,new Thickness(10,0,0,0)),

@@ -244,6 +244,7 @@ Check(TableCleanup.QueuePrompt(4,3).Contains("não é publicado de novo")&&Table
 var removedVideos=new HashSet<string>{"v1"};
 Check(PlaylistCleanup.Detaches("pl","v1","pl",removedVideos)&&!PlaylistCleanup.Detaches("pl","v2","pl",removedVideos)&&!PlaylistCleanup.Detaches("other","v1","pl",removedVideos)&&PlaylistCleanup.Detaches("pl",null,"pl",null),"Playlist removal detaches only affected rows");
 Check(PlaylistCleanup.DeletePrompt("Curso",3).Contains("não pode ser recuperada")&&PlaylistCleanup.Explain("insufficientPermissions","x").Contains("Renovar permissões")&&PlaylistCleanup.Explain("other","x")=="x","Playlist delete prompt and permission hint");
+Check(UpdateInstaller.LinuxTerminals.Contains("/usr/bin/ptyxis")&&UpdateInstaller.TerminalExecFlag("/usr/bin/ptyxis")=="--"&&UpdateInstaller.TerminalExecFlag("/usr/bin/kgx")=="--"&&UpdateInstaller.TerminalExecFlag("/usr/bin/konsole")=="-e"&&UpdateInstaller.TerminalExecFlag("/usr/bin/xfce4-terminal")=="-x","Linux updater opens Konsole, GNOME Terminal, Ptyxis, Console, Xfce or xterm");
 using(var configStream=new MemoryStream(System.Text.Encoding.UTF8.GetBytes("""{"installed":{"client_id":"test.apps.googleusercontent.com","client_secret":"fake-desktop"}}""")))
     Check(DesktopOAuthConfig.Parse(configStream).ClientId=="test.apps.googleusercontent.com","Desktop OAuth config accepted");
 using(var webStream=new MemoryStream(System.Text.Encoding.UTF8.GetBytes("""{"web":{"client_id":"test.apps.googleusercontent.com","client_secret":"fake-web"}}""")))
