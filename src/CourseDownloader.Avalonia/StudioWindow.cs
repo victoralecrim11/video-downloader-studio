@@ -842,7 +842,10 @@ public sealed class StudioWindow : Window
         if((limit is null||limit>8)&&!await ConfirmHighConcurrency())return;
         var manifest=Snapshot();var destination=Root();var isDirect=direct.IsChecked==true;
         var kinds=manifest.Aulas.Select(a=>MediaSources.Classify(a.Url,a.Tipo)).ToHashSet();
-        var engine=new DownloadEngine(kinds.Contains(MediaKind.Hls)||kinds.Contains(MediaKind.Unknown)?ToolPaths.Resolve(downloader.Text,"N_m3u8DL-RE"):"",
+        // DASH só precisa do N_m3u8DL-RE se for ao vivo: sem ele, o VOD continua pelo FFmpeg.
+        var downloaderPath=kinds.Contains(MediaKind.Hls)||kinds.Contains(MediaKind.Unknown)?ToolPaths.Resolve(downloader.Text,"N_m3u8DL-RE"):
+            kinds.Contains(MediaKind.Dash)?ToolPaths.TryResolve(downloader.Text,"N_m3u8DL-RE"):"";
+        var engine=new DownloadEngine(downloaderPath,
             ToolPaths.Resolve(ffmpeg.Text,"ffmpeg"),kinds.Contains(MediaKind.YouTube)?ToolPaths.Resolve(null,"yt-dlp"):null);
         var mode=OutputMode;var height=CompilationHeight;var format=DownloadFormat;
         OutputFormats.EnsureCompatible(format,mode,manifest.Aulas.Select(a=>a.Url));

@@ -32,9 +32,14 @@ public sealed class DownloadEngine(string executable, string ffmpeg, string? ytD
         if (ExistingVideos.IsUsable(target)) return "Já existe (ignorado)";
         if (File.Exists(target)) throw new IOException("O arquivo de destino está vazio. Remova-o manualmente antes de tentar novamente.");
         var work = DownloadWorkspace.Create(directory, lesson);
-        if (live != null && kind is MediaKind.Hls or MediaKind.YouTube &&
+        if (live != null && kind is MediaKind.Hls or MediaKind.YouTube or MediaKind.Dash &&
             await LiveStreams.IsLiveAsync(kind, lesson.Url, ytDlp, token, headers).ConfigureAwait(false))
-            return await RecordLiveAsync(kind, motor, lesson, directory, work, stem, target, format, live, token, progress, headers).ConfigureAwait(false);
+        {
+            // DASH VOD usa FFmpeg; a live DASH (MPD dinâmico) é gravada pelo N_m3u8DL-RE, como a HLS.
+            if (kind == MediaKind.Dash && (string.IsNullOrWhiteSpace(executable) || !File.Exists(executable)))
+                throw new FileNotFoundException("Esta aula é uma transmissão ao vivo em DASH (.mpd). Para gravá-la, instale o N_m3u8DL-RE e configure o caminho em Configurações.");
+            return await RecordLiveAsync(kind, kind == MediaKind.Dash ? executable : motor, lesson, directory, work, stem, target, format, live, token, progress, headers).ConfigureAwait(false);
+        }
         // Direct sources are encoded straight to the final format. HLS and YouTube keep the
         // proven MP4 download and are converted afterwards only when another format is chosen.
         var direct = kind is MediaKind.Direct or MediaKind.Dash;
@@ -116,7 +121,7 @@ public sealed class DownloadEngine(string executable, string ffmpeg, string? ytD
             UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = work,
             RedirectStandardOutput = true, RedirectStandardError = true
         };
-        var arguments = kind == MediaKind.Hls
+        var arguments = kind is MediaKind.Hls or MediaKind.Dash
             ? LiveStreams.HlsRecordArguments(lesson.Url, work, stem, ffmpeg, headers)
             : LiveStreams.YouTubeRecordArguments(lesson.Url, Path.Combine(work, stem + ".live.ts"), ffmpeg, headers);
         foreach (var argument in arguments) info.ArgumentList.Add(argument);

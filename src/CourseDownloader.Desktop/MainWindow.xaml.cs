@@ -945,7 +945,10 @@ public partial class MainWindow : Window
                 return;
             }
             var kinds=manifest.Aulas.Select(a=>MediaSources.Classify(a.Url,a.Tipo)).ToHashSet();
-            var engine = new DownloadEngine(kinds.Contains(MediaKind.Hls)||kinds.Contains(MediaKind.Unknown)?EnginePaths.ResolveDownloader():"",
+            // DASH só precisa do N_m3u8DL-RE se for ao vivo: sem ele, o VOD continua pelo FFmpeg.
+            var downloaderPath=kinds.Contains(MediaKind.Hls)||kinds.Contains(MediaKind.Unknown)?EnginePaths.ResolveDownloader():
+                kinds.Contains(MediaKind.Dash)?EnginePaths.TryResolveDownloader():"";
+            var engine = new DownloadEngine(downloaderPath,
                 EnginePaths.ResolveFFmpeg(),kinds.Contains(MediaKind.YouTube)?EnginePaths.ResolveTool("yt-dlp.exe","COURSE_STUDIO_YTDLP"):null);
             var selected = rows.ToDictionary(r => r.Ordem);
             var text = Concurrency.Text.Trim();
