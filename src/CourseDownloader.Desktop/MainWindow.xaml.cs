@@ -759,6 +759,7 @@ public partial class MainWindow : Window
         if(SettingsPanel.ActualHeight<=closedHeight+20)throw new InvalidOperationException("Course settings did not reopen.");
         Console.WriteLine($"PASS: compact course settings {openHeight:0.0} -> {closedHeight:0.0} DIP");
     }
+    private const double SettingsFrameChrome=18;
     private void ResizeLibrarySettings()
     {
         if(LibrarySettingsScroll==null||LibraryToolsScroll==null||LibraryFooterScroll==null||LibraryLayout==null||LibraryViewRow==null||LessonGrid==null||LibraryFooterActions==null)return;
@@ -779,6 +780,8 @@ public partial class MainWindow : Window
         var limit=LessonGrid.Visibility==Visibility.Collapsed
             ?Math.Max(48,height-viewHeight-actionsHeight-LibraryToolsScroll.ActualHeight-LibraryFooterScroll.ActualHeight)
             :remaining;
+        // The rounded settings frame sits outside the scroller (padding + bottom margin).
+        limit=Math.Max(42,limit-SettingsFrameChrome);
         if(Math.Abs(LibrarySettingsScroll.MaxHeight-limit)>0.5||double.IsPositiveInfinity(LibrarySettingsScroll.MaxHeight))LibrarySettingsScroll.MaxHeight=limit;
     }
     private void HideTableClick(object sender,RoutedEventArgs e)

@@ -66,8 +66,8 @@
       <TabItem Header="Biblioteca e Downloads" ToolTip="Importe, organize e baixe aulas autorizadas; acompanhe a fila.">
         <Grid x:Name="LibraryLayout" Margin="0,6,0,0">
           <Grid.RowDefinitions><RowDefinition Height="0"/><RowDefinition x:Name="LibrarySettingsRow" Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition x:Name="LibraryViewRow" Height="Auto"/><RowDefinition x:Name="LibraryTableRow" Height="*"/><RowDefinition Height="Auto"/><RowDefinition x:Name="LibrarySpareRow" Height="0"/></Grid.RowDefinitions>
-    <ScrollViewer Grid.Row="1" x:Name="LibrarySettingsScroll" VerticalAlignment="Top" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><Border x:Name="SettingsPanel" VerticalAlignment="Top" Background="{DynamicResource StudioSurface}" CornerRadius="8" Padding="10,6" Margin="0,0,0,6">
-      <Expander x:Name="SettingsExpander" VerticalAlignment="Top" VerticalContentAlignment="Top" Header="Configurações do curso e download" IsExpanded="True">
+    <Border Grid.Row="1" x:Name="SettingsPanel" VerticalAlignment="Top" Background="{DynamicResource StudioSurface}" CornerRadius="8" Padding="10,6,4,6" Margin="0,0,0,6" ClipToBounds="True"><ScrollViewer x:Name="LibrarySettingsScroll" VerticalAlignment="Top" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+      <Expander x:Name="SettingsExpander" Margin="0,0,6,0" VerticalAlignment="Top" VerticalContentAlignment="Top" Header="Configurações do curso e download" IsExpanded="True">
         <Expander.Template>
           <ControlTemplate TargetType="Expander">
             <Grid VerticalAlignment="Top">
@@ -104,7 +104,7 @@
           <TextBlock Grid.Row="2" Grid.ColumnSpan="3" x:Name="ExistingSummary" Text="Vídeos existentes: selecione uma pasta." TextWrapping="Wrap" Foreground="{DynamicResource StudioMuted}" Margin="0,5,0,0"/>
         </Grid>
       </Expander>
-    </Border></ScrollViewer>
+    </ScrollViewer></Border>
     <ScrollViewer Grid.Row="2" x:Name="LibraryToolsScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel x:Name="LibraryTools" Margin="0,0,0,5">
             <WrapPanel Margin="0,0,0,8" x:Name="CompilationOptions">
         <TextBlock Text="Formato de saída" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource StudioText}"/>

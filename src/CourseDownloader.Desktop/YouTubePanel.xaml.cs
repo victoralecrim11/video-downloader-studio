@@ -137,7 +137,7 @@ public partial class YouTubePanel : UserControl
     {
         var desired=Math.Clamp(height*0.31,76,280);
         // Keep room for the header, actions, status and at least two queue rows.
-        var available=height-QueueHeaderRow.ActualHeight-QueueFooterRow.ActualHeight-Math.Clamp(height*0.19,60,155)-92;
+        var available=height-QueueHeaderRow.ActualHeight-QueueFooterRow.ActualHeight-Math.Clamp(height*0.19,60,155)-92-OptionsFrame.Padding.Top-OptionsFrame.Padding.Bottom-OptionsFrame.Margin.Top-OptionsFrame.Margin.Bottom-2;
         return Math.Max(60,Math.Min(desired,available));
     }
     private void FocusQueueChanged(object sender,RoutedEventArgs e)
@@ -182,6 +182,10 @@ public partial class YouTubePanel : UserControl
             var initialOptionsHeight=OptionsScroll.ActualHeight;
             if(initialHeight<64||OptionsScroll.ActualHeight>OptionsScroll.MaxHeight+1)
                 throw new InvalidOperationException($"Upload queue clipped at {ActualWidth:0}x{ActualHeight:0}: {initialHeight:0}.");
+            var actionsBottom=QueueActions.TranslatePoint(new Point(0,QueueActions.ActualHeight),LayoutRoot).Y;
+            var frameTop=OptionsFrame.TranslatePoint(new Point(0,0),LayoutRoot).Y;
+            if(frameTop+0.5<actionsBottom||OptionsScroll.TranslatePoint(new Point(0,0),OptionsFrame).Y<OptionsFrame.Padding.Top-0.5)
+                throw new InvalidOperationException($"YouTube settings frame overlaps the action buttons: frame={frameTop:0.0}, actions={actionsBottom:0.0}.");
             FocusQueue.IsChecked=true;
             UpdateLayout();
             if(OptionsScroll.Visibility!=Visibility.Collapsed||Queue.ActualHeight<=initialHeight+20||
