@@ -291,8 +291,6 @@ test.txt
 /.impeccable
 
 # Generated from Directory.Build.props on every build — never hand-edit.
-/extension/suite-version.json
-/extension/dist-firefox/
 nilaoda_N_m3u8DL-RE.md
 
 # Runtime settings the app writes next to itself on first run. config.json
@@ -304,7 +302,6 @@ nilaoda_N_m3u8DL-RE.md
 /.claude
 /.serena
 /.playwright-mcp
-/extension/.impeccable
 
 # Portable publish output
 /artifacts/
