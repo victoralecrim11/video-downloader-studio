@@ -31,12 +31,13 @@ internal sealed class LessonRow(Lesson lesson, string? path = null) : INotifyPro
     public void Update(string state, double? percent = null)
     {
         State = state; if (percent.HasValue) Percent = Math.Clamp(percent.Value, 0, 100);
-        if(state!="Baixando"){Speed="—";Remaining="—";}Notify();
+        if(state!="Baixando"&&!LiveStreams.IsRecordingStatus(state)){Speed="—";Remaining="—";}Notify();
     }
     public void Telemetry(DownloadTelemetry p)
     {
         Speed=p.BytesPerSecond is double b?$"{b/1048576:0.00} MiB/s":"—";
         Remaining=p.Eta is TimeSpan t?t.ToString(@"hh\:mm\:ss"):"—";
+        if(p.Live){Update(LiveStreams.RecordingStatus(p));return;}
         Update("Baixando",p.Percent);
     }
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -103,6 +104,7 @@ public sealed class StudioWindow : Window
     private readonly Dictionary<LessonRow,DownloadJobGate> gates=new();
     private readonly Button pause=new(){Content="Pausar aula",IsEnabled=false};
     private readonly Button resume=new(){Content="Retomar aula",IsEnabled=false};
+    private readonly Button stopLive=new(){Content="Parar e salvar",IsEnabled=false};
     private readonly List<Control> locked = [];
     private readonly Button cancel = new() { Content = "Cancelar operação", IsEnabled = false };
     private CancellationTokenSource? operation;
@@ -248,7 +250,12 @@ public sealed class StudioWindow : Window
             Refresh();
         };
         cancel.Click += (_, _) => operation?.Cancel();
-        pause.Click+=(_,_)=>{if(list.SelectedItem is LessonRow row&&gates.TryGetValue(row,out var gate)){gate.Pause();row.Update("Pausado");Refresh();}};
+        pause.Click+=(_,_)=>{if(list.SelectedItem is LessonRow row&&gates.TryGetValue(row,out var gate)&&!gate.Live.IsRecording){gate.Pause();row.Update("Pausado");Refresh();}};
+        stopLive.Click+=(_,_)=>{
+            if(list.SelectedItem is LessonRow row&&gates.TryGetValue(row,out var gate)&&gate.Live.IsRecording&&LiveStreams.IsRecordingStatus(row.State))
+            {gate.Live.RequestStop();row.Update(LiveStreams.SavingStatus);Refresh();}
+            else status.Text="Selecione uma aula com estado \"Gravando ao vivo\" para parar e salvar.";
+        };
         resume.Click+=(_,_)=>{if(list.SelectedItem is LessonRow row&&gates.TryGetValue(row,out var gate)){gate.Resume();row.Update("Aguardando",0);Refresh();}};
         Closing += (_, e) => {
             if(updateOperation!=null){updateOperation.Cancel();e.Cancel=true;return;}
@@ -305,7 +312,7 @@ public sealed class StudioWindow : Window
         }},false);
         settingsScroll=new ScrollViewer{MaxHeight=260,VerticalAlignment=VerticalAlignment.Top,HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,VerticalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
             Content=new StackPanel{Spacing=8,Children={courseSettings,pasteSettings,editSettings,batchSettings}}};
-        focusLibrary.Classes.Add("blue");hideLibrary.Classes.Add("purple");pause.Classes.Add("amber");resume.Classes.Add("green");cancel.Classes.Add("red");
+        focusLibrary.Classes.Add("blue");hideLibrary.Classes.Add("purple");pause.Classes.Add("amber");stopLive.Classes.Add("red");resume.Classes.Add("green");cancel.Classes.Add("red");
         checkUpdate.Classes.Add("blue");downloadUpdate.Classes.Add("blue");installUpdate.Classes.Add("green");cancelUpdate.Classes.Add("red");
         focusLibrary.Click+=(_,_)=>SetLibraryView(settingsScroll.IsVisible?"expanded":"normal");
         hideLibrary.Click+=(_,_)=>SetLibraryView(libraryTableArea?.IsVisible==false?"normal":"hidden");
@@ -329,7 +336,7 @@ public sealed class StudioWindow : Window
         ToolTip.SetTip(selectedOnly,"Restringe a edição em lote às aulas selecionadas.");
         ToolTip.SetTip(renameLocal,"Renomeia ou move também os MP4 existentes sem sobrescrever.");
         ToolTip.SetTip(authorized,"Confirme que você tem autorização antes de iniciar downloads.");
-        ToolTip.SetTip(pause,StudioHelp.Describe("Pausar aula"));ToolTip.SetTip(resume,StudioHelp.Describe("Retomar aula"));
+        ToolTip.SetTip(pause,StudioHelp.Describe("Pausar aula"));ToolTip.SetTip(resume,StudioHelp.Describe("Retomar aula"));ToolTip.SetTip(stopLive,StudioHelp.Describe("Parar e salvar"));
         ToolTip.SetTip(cancel,StudioHelp.Describe("Cancelar operação"));
         ToolTip.SetTip(focusLibrary,StudioHelp.Describe("Expandir tabela"));ToolTip.SetTip(hideLibrary,StudioHelp.Describe("Ocultar tabela"));
         ToolTip.SetTip(followDownload,"Rola até a próxima aula iniciada. Desmarque para navegar livremente pela tabela durante os downloads.");
@@ -340,7 +347,7 @@ public sealed class StudioWindow : Window
         var tools=new StackPanel{Spacing=4,Margin=new Thickness(0,12,0,8),Children={new StackPanel{Spacing=2,Children={compileRow,actionRow}},tableOptions}};
         var bottom = new StackPanel { Spacing = 8, Children = {
             authorized,totalProgress,counters,status,
-            new WrapPanel { Children = { ActionButton("Baixar / tentar novamente", StartDownloads), pause,resume,cancel,ActionButton("Abrir pasta de destino",OpenDestination) } }
+            new WrapPanel { Children = { ActionButton("Baixar / tentar novamente", StartDownloads), pause,resume,stopLive,cancel,ActionButton("Abrir pasta de destino",OpenDestination) } }
         }};
         locked.AddRange([course,module,root,downloader,ffmpeg,direct,paste,editTitle,editModule,authorized,concurrency,customConcurrency,compilation,compilationQuality,downloadFormat,speedLimit,retries,batchTitles,groupPrefix,groupStart,groupSize,renameLocal,selectedOnly]);
         var library = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto,0"), Margin = new Thickness(14) };
@@ -525,7 +532,7 @@ public sealed class StudioWindow : Window
     private static Task RunSync(Action action) { action(); return Task.CompletedTask; }
     private void Refresh()
     {
-        StudioCounters.Render(counters,$"Aulas: {rows.Count} | Selecionadas: {list.SelectedItems.Count} | Ativas: {rows.Count(r=>r.State=="Baixando")} | Concluídas/locais: {rows.Count(r => r.Percent == 100)} | Falhas: {rows.Count(r => r.State == "Falhou")} | Pausadas: {rows.Count(r=>r.State=="Pausado")}");
+        StudioCounters.Render(counters,$"Aulas: {rows.Count} | Selecionadas: {list.SelectedItems.Count} | Ativas: {rows.Count(r=>r.State=="Baixando"||LiveStreams.IsRecordingStatus(r.State))} | Concluídas/locais: {rows.Count(r => r.Percent == 100)} | Falhas: {rows.Count(r => r.State == "Falhou")} | Pausadas: {rows.Count(r=>r.State=="Pausado")}");
         totalProgress.Value = rows.Count == 0 ? 0 : rows.Average(r => r.Percent);
     }
     private string Root() => ExistingVideos.NormalizeRoot(root.Text ?? "");
@@ -786,7 +793,7 @@ public sealed class StudioWindow : Window
         foreach(var control in locked)control.IsEnabled=!value;
         if(inboxAccept!=null)inboxAccept.IsEnabled=!value&&inboxPending!=null;
         if(inboxRemove!=null)inboxRemove.IsEnabled=!value&&inboxMessage!=null;
-        cancel.IsEnabled=value;pause.IsEnabled=value&&gates.Count>0;resume.IsEnabled=value&&gates.Count>0;
+        cancel.IsEnabled=value;pause.IsEnabled=value&&gates.Count>0;resume.IsEnabled=value&&gates.Count>0;stopLive.IsEnabled=value&&gates.Count>0;
     }
     private Task<bool> ConfirmYouTubeImport()
     {
@@ -871,17 +878,17 @@ public sealed class StudioWindow : Window
                             row.LocalPath=null;row.Update("Baixando",0);Refresh();
                             if(followDownload.IsChecked==true&&list.IsVisible&&libraryTableArea?.IsVisible==true)list.ScrollIntoView(row,null);
                             var progress=new Progress<DownloadTelemetry>(p=>{
-                                if(currentGeneration!=generation||attempt.IsCancellationRequested||!row.State.StartsWith("Baixando",StringComparison.Ordinal))return;
+                                if(currentGeneration!=generation||attempt.IsCancellationRequested||!(row.State.StartsWith("Baixando",StringComparison.Ordinal)||LiveStreams.IsRecordingStatus(row.State)))return;
                                 row.Telemetry(p);Refresh();
                             });
                             var folder=manifest.Destination(destination,row.Lesson,isDirect);
-                            var result=await engine.DownloadAsync(row.Lesson,folder,attempt,progress,maxSpeed,format);
+                            var result=await engine.DownloadAsync(row.Lesson,folder,attempt,progress,maxSpeed,format,gate.Live);
                             row.LocalPath=Path.Combine(folder,CourseManifest.FileStem(row.Lesson)+OutputFormats.Extension(format));row.Update(result,100);
                             if(result=="Concluído"&&!history.Save(row.LocalPath,row.Lesson.Url))historyFailures++;
                             break;
                         }
                         catch(OperationCanceledException) when(!token.IsCancellationRequested){row.Update(gate.IsPaused?"Pausado":"Aguardando");}
-                        catch(IOException) when(!token.IsCancellationRequested&&!gate.IsPaused&&failures<retryCount){failures++;row.Update($"Nova tentativa {failures}/{retryCount}",0);}
+                        catch(IOException) when(!token.IsCancellationRequested&&!gate.IsPaused&&!gate.Live.StopRequested&&failures<retryCount){failures++;row.Update($"Nova tentativa {failures}/{retryCount}",0);}
                         finally{generation++;gate.End();slots?.Release();Refresh();}
                         if(row.State.StartsWith("Nova tentativa"))await Task.Delay(TimeSpan.FromSeconds(3*failures),token);
                     }

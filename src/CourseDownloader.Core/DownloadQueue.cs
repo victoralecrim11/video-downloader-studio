@@ -17,6 +17,8 @@ public sealed class DownloadJobGate : IDisposable
     private TaskCompletionSource<bool>? paused;
     private CancellationTokenSource? attempt;
     public bool IsPaused => paused != null;
+    /// <summary>Controle de "parar e salvar" quando a aula é uma transmissão ao vivo.</summary>
+    public LiveRecordingControl Live { get; } = new();
     public CancellationToken Begin(CancellationToken global)
     {
         attempt = CancellationTokenSource.CreateLinkedTokenSource(global);
@@ -40,5 +42,5 @@ public sealed class DownloadJobGate : IDisposable
     {
         while (paused is { } signal) await signal.Task.WaitAsync(token);
     }
-    public void Dispose() { End(); Resume(); }
+    public void Dispose() { End(); Resume(); Live.Dispose(); }
 }

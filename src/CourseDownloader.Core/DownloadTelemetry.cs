@@ -3,8 +3,13 @@ using System.Text.RegularExpressions;
 
 namespace CourseDownloader.Core;
 
-public sealed record DownloadTelemetry(double? Percent, double? BytesPerSecond, TimeSpan? Eta)
+public sealed record DownloadTelemetry(double? Percent, double? BytesPerSecond, TimeSpan? Eta,
+    bool Live = false, long? RecordedBytes = null, TimeSpan? Elapsed = null)
 {
+    /// <summary>Amostra de gravação ao vivo: sem porcentagem nem tempo restante.</summary>
+    public static DownloadTelemetry Recording(long bytes, double? bytesPerSecond, TimeSpan elapsed) =>
+        new(null, bytesPerSecond, null, true, bytes, elapsed);
+
     private static readonly Regex Ansi = new(@"\x1b\[[0-?]*[ -/]*[@-~]", RegexOptions.Compiled);
     private static readonly Regex PercentPattern = new(@"(?<!\d)(\d{1,3}(?:\.\d+)?)%", RegexOptions.Compiled | RegexOptions.RightToLeft);
     private static readonly Regex SpeedPattern = new(@"(\d+(?:\.\d+)?)\s*(B|KB|MB|GB|KiB|MiB|GiB)/s", RegexOptions.Compiled | RegexOptions.IgnoreCase);

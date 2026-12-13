@@ -5,7 +5,8 @@ namespace CourseDownloader.Core;
 public sealed class DownloadEngine(string executable, string ffmpeg, string? ytDlp = null)
 {
     public async Task<string> DownloadAsync(Lesson lesson, string directory, CancellationToken token,
-        IProgress<DownloadTelemetry>? progress = null, string? maxSpeed = null, OutputFormat format = OutputFormat.Mp4)
+        IProgress<DownloadTelemetry>? progress = null, string? maxSpeed = null, OutputFormat format = OutputFormat.Mp4,
+        LiveRecordingControl? live = null)
     {
         token.ThrowIfCancellationRequested();
         var kind=MediaSources.Classify(lesson.Url);
@@ -22,6 +23,9 @@ public sealed class DownloadEngine(string executable, string ffmpeg, string? ytD
         if (ExistingVideos.IsUsable(target)) return "Já existe (ignorado)";
         if (File.Exists(target)) throw new IOException("O arquivo de destino está vazio. Remova-o manualmente antes de tentar novamente.");
         var work = DownloadWorkspace.Create(directory, lesson);
+        if (live != null && kind is MediaKind.Hls or MediaKind.YouTube &&
+            await LiveStreams.IsLiveAsync(kind, lesson.Url, ytDlp, token).ConfigureAwait(false))
+            return await RecordLiveAsync(kind, motor, lesson, directory, work, stem, target, format, live, token, progress).ConfigureAwait(false);
         // Direct sources are encoded straight to the final format. HLS and YouTube keep the
         // proven MP4 download and are converted afterwards only when another format is chosen.
         var direct = kind is MediaKind.Direct or MediaKind.Dash;
@@ -78,6 +82,76 @@ public sealed class DownloadEngine(string executable, string ffmpeg, string? ytD
         File.Move(final, target, overwrite: false);
         DownloadWorkspace.Complete(directory, lesson);
         return "Concluído";
+    }
+
+    // Grava uma transmissão ao vivo até o fim da live, uma falha de rede ou o pedido de "parar e salvar".
+    // O que foi gravado é sempre finalizado; cancelar a fila (token) não salva.
+    private async Task<string> RecordLiveAsync(MediaKind kind, string motor, Lesson lesson, string directory, string work,
+        string stem, string target, OutputFormat format, LiveRecordingControl live, CancellationToken token,
+        IProgress<DownloadTelemetry>? progress)
+    {
+        foreach (var stale in Directory.EnumerateFiles(work, stem + ".live*")) File.Delete(stale);
+        var final = Path.Combine(work, stem + OutputFormats.Extension(format));
+        if (File.Exists(final)) File.Delete(final);
+        var info = new ProcessStartInfo(motor)
+        {
+            UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = work,
+            RedirectStandardOutput = true, RedirectStandardError = true
+        };
+        var arguments = kind == MediaKind.Hls
+            ? LiveStreams.HlsRecordArguments(lesson.Url, work, stem, ffmpeg)
+            : LiveStreams.YouTubeRecordArguments(lesson.Url, Path.Combine(work, stem + ".live.ts"), ffmpeg);
+        foreach (var argument in arguments) info.ArgumentList.Add(argument);
+        using var process = Process.Start(info) ?? throw new InvalidOperationException("Não foi possível iniciar o motor.");
+        live.IsRecording = true;
+        try
+        {
+            static async Task Drain(StreamReader reader) { while (await reader.ReadLineAsync().ConfigureAwait(false) != null) { } }
+            var stdout = Drain(process.StandardOutput);
+            var stderr = Drain(process.StandardError);
+            void Kill() { try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { } catch (System.ComponentModel.Win32Exception) { } }
+            using var cancel = token.Register(Kill);
+            using var stop = live.StopToken.Register(Kill);
+            var started = Stopwatch.StartNew();
+            long last = 0;
+            var exited = process.WaitForExitAsync();
+            while (!exited.IsCompleted)
+            {
+                await Task.WhenAny(exited, Task.Delay(TimeSpan.FromSeconds(2))).ConfigureAwait(false);
+                var size = LiveStreams.RecordedFile(work, stem)?.Length ?? 0;
+                progress?.Report(DownloadTelemetry.Recording(size, size >= last ? (size - last) / 2d : null, started.Elapsed));
+                last = size;
+            }
+            await Task.WhenAll(stdout, stderr).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            var recorded = LiveStreams.RecordedFile(work, stem);
+            if (recorded == null)
+                throw new IOException($"A gravação ao vivo terminou sem dados (código {(live.StopRequested ? "parada manual" : process.ExitCode.ToString())}).");
+            await FinalizeLiveAsync(recorded.FullName, final, format, token).ConfigureAwait(false);
+        }
+        finally { live.IsRecording = false; }
+        File.Move(final, target, overwrite: false);
+        DownloadWorkspace.Complete(directory, lesson);
+        return "Concluído";
+    }
+
+    private async Task FinalizeLiveAsync(string input, string output, OutputFormat format, CancellationToken token)
+    {
+        var info = new ProcessStartInfo(ffmpeg) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (var argument in new[] { "-nostdin", "-hide_banner", "-loglevel", "error", "-fflags", "+genpts+discardcorrupt", "-i", input }
+                     .Concat(LiveStreams.FinalizeArguments(format)).Append("-n").Append(output))
+            info.ArgumentList.Add(argument);
+        using var process = Process.Start(info) ?? throw new IOException("Não foi possível iniciar FFmpeg.");
+        var stderr = process.StandardError.ReadToEndAsync(); var stdout = process.StandardOutput.ReadToEndAsync();
+        using var registration = token.Register(() => { try { if (!process.HasExited) process.Kill(true); } catch (InvalidOperationException) { } catch (System.ComponentModel.Win32Exception) { } });
+        await process.WaitForExitAsync().ConfigureAwait(false);
+        var error = await stderr.ConfigureAwait(false); await stdout.ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
+        if (process.ExitCode != 0 || !File.Exists(output) || new FileInfo(output).Length == 0)
+        {
+            try { if (File.Exists(output)) File.Delete(output); } catch (IOException) { }
+            throw new IOException($"FFmpeg não finalizou a gravação ao vivo (código {process.ExitCode}). A gravação bruta foi mantida em {input}. {error[..Math.Min(error.Length, 300)]}");
+        }
     }
 
     /// <summary>Converte um arquivo local já baixado para o formato final, sem sobrescrever nada.</summary>

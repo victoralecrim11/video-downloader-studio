@@ -1,0 +1,27 @@
+# Gravação de transmissões ao vivo
+
+O Studio grava transmissões ao vivo pela mesma fila de downloads, no Windows (WPF) e no Linux (Avalonia).
+
+## Como funciona
+
+1. Ao iniciar a aula, o motor consulta a fonte:
+   - **HLS (.m3u8)**: baixa a playlist (e a primeira variante, se for master). Sem `#EXT-X-ENDLIST` e sem `#EXT-X-PLAYLIST-TYPE:VOD`, é ao vivo.
+   - **YouTube**: `yt-dlp --print live_status`; `is_live` é ao vivo. Lives agendadas (`is_upcoming`) e lives dentro de playlists continuam ignoradas na importação.
+   - Se a consulta falhar, a aula segue pelo download normal.
+2. A gravação começa do momento atual (não volta ao início da live):
+   - HLS: `N_m3u8DL-RE --live-real-time-merge --live-pipe-mux --live-keep-segments false`, que grava um único TS durante a live.
+   - YouTube: `yt-dlp --hls-use-mpegts --no-part`, também em TS.
+3. A linha mostra **Gravando ao vivo · tempo · MB** e a velocidade medida.
+4. A gravação termina quando:
+   - você seleciona a aula e clica **Parar e salvar**;
+   - a live termina (a playlist ganha `#EXT-X-ENDLIST`);
+   - a conexão cai (o que foi gravado é salvo; não há nova tentativa automática quando nada foi gravado após parar).
+5. O TS é finalizado com FFmpeg no formato escolhido. Em MP4 é um remux sem recodificar (`-c copy`), rápido mesmo para gravações longas. Se o FFmpeg falhar, o TS bruto fica em `.incompletos`.
+
+**Cancelar** a fila descarta a gravação em andamento (o TS fica em `.incompletos`). **Pausar aula** não se aplica a gravações ao vivo.
+
+## Limitações conhecidas
+
+- O processo do motor é encerrado ao parar; os últimos segundos ainda em buffer podem ficar fora do arquivo.
+- O limite de velocidade não é aplicado a gravações ao vivo.
+- Lives do YouTube com DRM, restritas por login ou membros não são suportadas (o Studio não envia cookies).
