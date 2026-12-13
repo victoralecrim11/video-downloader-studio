@@ -1,7 +1,7 @@
 const {test}=require("node:test");
 const assert=require("node:assert/strict");
 const vm=require("node:vm"),fs=require("node:fs"),path=require("node:path");
-const {classifyMedia,mediaLabel,normalizeDownloadFormat,DOWNLOAD_FORMATS}=require("./media-types.js");
+const {classifyMedia,pickForwardedHeaders,headerFromResponse,mediaLabel,normalizeDownloadFormat,DOWNLOAD_FORMATS}=require("./media-types.js");
 const {normalizeOrigin,registerOrigin,unregisterOrigin,loadOrigins,ORIGINS_KEY}=require("./origins.js");
 
 test("classifies playlists from any request and direct files only from media elements",()=>{
@@ -19,6 +19,24 @@ test("classifies playlists from any request and direct files only from media ele
  assert.equal(classifyMedia("https://user:pw@cdn.test/a.m3u8","xmlhttprequest"),null);
  assert.equal(classifyMedia("ftp://cdn.test/a.mp4","media"),null);
  assert.equal(mediaLabel("audio"),"Áudio");assert.equal(mediaLabel(undefined),"HLS");
+});
+test("without a known extension the Content-Type decides, segments never count",()=>{
+ assert.equal(classifyMedia("https://cdn.test/play?id=1","xmlhttprequest","application/vnd.apple.mpegURL; charset=utf-8"),"hls");
+ assert.equal(classifyMedia("https://cdn.test/manifest","fetch","application/dash+xml"),"dash");
+ assert.equal(classifyMedia("https://cdn.test/stream/42","media","video/mp4"),"video");
+ assert.equal(classifyMedia("https://cdn.test/podcast/42","media","audio/mpeg"),"audio");
+ assert.equal(classifyMedia("https://cdn.test/stream/42","xmlhttprequest","video/mp4"),null);
+ assert.equal(classifyMedia("https://cdn.test/seg?n=1","media","video/mp2t"),null);
+ assert.equal(classifyMedia("https://cdn.test/seg-1.ts","xmlhttprequest","application/vnd.apple.mpegurl"),null);
+ assert.equal(classifyMedia("https://cdn.test/page","main_frame","text/html"),null);
+ assert.equal(classifyMedia("https://cdn.test/play.txt","xmlhttprequest","application/x-mpegurl"),"hls");
+ assert.equal(headerFromResponse([{name:"Content-Type",value:"audio/mpeg"}],"content-type"),"audio/mpeg");
+});
+test("keeps only forwarded request headers and drops unsafe values",()=>{
+ assert.deepEqual(pickForwardedHeaders([{name:"referer",value:"https://a.test/"},{name:"COOKIE",value:" a=1 "},{name:"user-agent",value:"UA"},{name:"Origin",value:"https://a.test"},{name:"Authorization",value:"x"}]),
+  {"Referer":"https://a.test/","Cookie":"a=1","User-Agent":"UA","Origin":"https://a.test"});
+ assert.equal(pickForwardedHeaders([{name:"Cookie",value:"a=1\r\nX: y"}]),null);
+ assert.equal(pickForwardedHeaders(undefined),null);
 });
 test("download format defaults to MP4 and only accepts known ids",()=>{
  assert.deepEqual(DOWNLOAD_FORMATS.map(f=>f.id),["mp4","mkv","webm","mp3","m4a","opus"]);

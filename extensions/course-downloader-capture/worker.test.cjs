@@ -8,11 +8,11 @@ const sessionValue={active:true,tabId:17,pageOrigin:"https://example.test",origi
 function fixture(local={},session={session:structuredClone(sessionValue),items:[]}){
  const downloads=[];
  function area(state){return {get:async keys=>Object.fromEntries((Array.isArray(keys)?keys:[keys]).filter(k=>k in state).map(k=>[k,structuredClone(state[k])])),set:async data=>Object.assign(state,structuredClone(data)),remove:async keys=>{for(const k of Array.isArray(keys)?keys:[keys])delete state[k];}};}
- let listener,receive,removed;
- const chrome={webRequest:{onCompleted:{addListener:f=>listener=f}},tabs:{get:async()=>({url:"https://example.test/lesson",title:"Aula teste"}),onRemoved:{addListener:f=>removed=f}},runtime:{id:"test",onMessage:{addListener:f=>receive=f}},storage:{local:area(local),session:area(session)},downloads:{download:async options=>{downloads.push(options);return downloads.length;}},scripting:{executeScript:async()=>[{result:{title:"Introdução à aula",module:"Módulo teste",duration:60}}]}};
+ let listener,receive,removed,sendListener;
+ const chrome={webRequest:{onCompleted:{addListener:f=>listener=f},onSendHeaders:{addListener:f=>sendListener=f},onErrorOccurred:{addListener(){}}},tabs:{get:async()=>({url:"https://example.test/lesson",title:"Aula teste"}),onRemoved:{addListener:f=>removed=f}},runtime:{id:"test",onMessage:{addListener:f=>receive=f}},storage:{local:area(local),session:area(session)},downloads:{download:async options=>{downloads.push(options);return downloads.length;}},scripting:{executeScript:async()=>[{result:{title:"Introdução à aula",module:"Módulo teste",duration:60}}]}};
  const ctx=vm.createContext({chrome,URL,console,TextEncoder,btoa,importScripts:(...files)=>{for(const f of files)vm.runInContext(fs.readFileSync(path.join(__dirname,f),"utf8"),ctx);}});
  vm.runInContext(fs.readFileSync(path.join(__dirname,"worker.js"),"utf8"),ctx);
- return {local,session,downloads,chrome,async emit(url,tabId=17,statusCode=200,initiator="https://example.test"){listener({url,tabId,statusCode,initiator});await vm.runInContext("chain",ctx);},async send(action,fields={}){return new Promise(resolve=>receive({action,...fields},{id:"test"},resolve));},async closeTab(){removed(17);await vm.runInContext("chain",ctx);}};
+ return {local,session,downloads,chrome,async emit(url,tabId=17,statusCode=200,initiator="https://example.test",extra={}){listener({url,tabId,statusCode,initiator,...extra});await vm.runInContext("chain",ctx);},sendHeaders(details){sendListener(details);},async send(action,fields={}){return new Promise(resolve=>receive({action,...fields},{id:"test"},resolve));},async closeTab(){removed(17);await vm.runInContext("chain",ctx);}};
 }
 const first="https://media.example.test/playlist.m3u8";
 const second="https://example.test/other.m3u8";
@@ -85,4 +85,32 @@ test("failed cache write is not counted as recorded; subsequent event can succee
  assert.equal(f.session.networkRows[0].outcome,"Falha ao salvar");
  f.chrome.storage.local.set=set;await f.emit(first);
  assert.equal(f.local[KEY].items.length,1);assert.equal(f.session.networkRows[0].outcome,"Registrada");
+});
+
+test("forwards captured Referer, Origin, User-Agent and Cookie only through the native manifest",async()=>{
+ const f=fixture();
+ f.sendHeaders({requestId:"1",tabId:17,url:first,requestHeaders:[{name:"Referer",value:"https://example.test/lesson"},{name:"Cookie",value:"sessao=1"},{name:"User-Agent",value:"UA/1"},{name:"Authorization",value:"Bearer x"}]});
+ await f.emit(first,17,200,"https://example.test",{requestId:"1"});
+ assert.equal(JSON.stringify(f.local).includes("sessao=1"),false);
+ const m=(await f.send("manifest")).manifest;
+ assert.deepEqual(m.aulas[0].cabecalhos,{"Referer":"https://example.test/lesson","Cookie":"sessao=1","User-Agent":"UA/1"});
+ await f.send("export",{format:"json"});
+ assert.equal(Buffer.from(f.downloads[0].url.split(",")[1],"base64").toString("utf8").includes("sessao"),false);
+ await f.send("remove",{url:first});assert.deepEqual(f.session.capturedHeaders,{});
+});
+test("headers from another request or tab are not attached",async()=>{
+ const f=fixture();
+ f.sendHeaders({requestId:"9",tabId:-1,url:first,requestHeaders:[{name:"Cookie",value:"x=1"}]});
+ await f.emit(first,17,200,"https://example.test",{requestId:"9"});
+ f.sendHeaders({requestId:"2",tabId:17,url:second,requestHeaders:[{name:"Cookie",value:"y=1"}]});
+ await f.emit(second,17,200,"https://example.test",{requestId:"3"});
+ const m=(await f.send("manifest")).manifest;
+ assert.equal(m.aulas.some(a=>a.cabecalhos),false);
+ await f.send("clear");assert.deepEqual(f.session.capturedHeaders,{});
+});
+test("extensionless playlist is captured from its Content-Type",async()=>{
+ const f=fixture();
+ await f.emit("https://media.example.test/stream?id=7",17,200,"https://example.test",{type:"xmlhttprequest",responseHeaders:[{name:"Content-Type",value:"application/vnd.apple.mpegurl"}]});
+ await f.emit("https://media.example.test/seg?id=8",17,200,"https://example.test",{type:"xmlhttprequest",responseHeaders:[{name:"Content-Type",value:"video/mp2t"}]});
+ assert.deepEqual(f.local[KEY].items.map(x=>x.tipo),["hls"]);
 });

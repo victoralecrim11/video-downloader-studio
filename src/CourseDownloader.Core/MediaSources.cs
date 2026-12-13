@@ -4,12 +4,18 @@ using System.Diagnostics;
 
 namespace CourseDownloader.Core;
 
-public enum MediaKind { Hls, Dash, Direct, YouTube }
+/// <summary>Unknown: a extensão não diz o tipo; o motor é escolhido no download lendo o início da resposta.</summary>
+public enum MediaKind { Hls, Dash, Direct, YouTube, Unknown }
 
 public static class MediaSources
 {
     private static readonly HashSet<string> DirectExtensions = new(StringComparer.OrdinalIgnoreCase)
         { ".mp4", ".webm", ".mkv", ".mov", ".avi", ".m4v", ".ts", ".mpeg", ".mpg" };
+    private static readonly HashSet<string> PageExtensions = new(StringComparer.OrdinalIgnoreCase)
+        { ".html", ".htm", ".xhtml" };
+    /// <summary>Dicas de tipo aceitas no manifesto (campo "tipo", vindo do Content-Type visto pela extensão).</summary>
+    public static string? NormalizeHint(string? tipo)
+        => (tipo ?? "").Trim().ToLowerInvariant() is "hls" or "dash" or "video" or "audio" ? tipo!.Trim().ToLowerInvariant() : null;
     private static bool VideoId(string? id) => id != null && Regex.IsMatch(id, @"\A[A-Za-z0-9_-]{11}\z");
     private static bool PlaylistId(string? id) => id != null && Regex.IsMatch(id, @"\A[A-Za-z0-9_-]{2,150}\z");
     private static Uri HttpUri(string url)
@@ -40,7 +46,12 @@ public static class MediaSources
         if(!VideoId(video))throw new FormatException("Informe a URL de um único vídeo do YouTube.");
         return "https://www.youtube.com/watch?v="+video;
     }
-    public static MediaKind Classify(string url)
+    /// <summary>
+    /// Classifica pela extensão da URL; sem extensão conhecida usa a dica do manifesto (Content-Type visto
+    /// pelo navegador) e, sem dica, devolve Unknown para o download detectar pelo conteúdo.
+    /// Páginas HTML continuam recusadas.
+    /// </summary>
+    public static MediaKind Classify(string url, string? tipo = null)
     {
         var uri=HttpUri(url);
         if(uri.Host is "youtube.com" or "www.youtube.com" or "m.youtube.com" or "youtu.be")
@@ -49,7 +60,9 @@ public static class MediaSources
         if(ext.Equals(".m3u8",StringComparison.OrdinalIgnoreCase))return MediaKind.Hls;
         if(ext.Equals(".mpd",StringComparison.OrdinalIgnoreCase))return MediaKind.Dash;
         if(DirectExtensions.Contains(ext)||OutputFormats.IsAudioSourceExtension(ext))return MediaKind.Direct;
-        throw new FormatException("Use HLS (.m3u8), DASH (.mpd), arquivo de vídeo ou áudio HTTP(S) ou URL de um vídeo do YouTube.");
+        if(PageExtensions.Contains(ext))
+            throw new FormatException("Use HLS (.m3u8), DASH (.mpd), arquivo de vídeo ou áudio HTTP(S) ou URL de um vídeo do YouTube.");
+        return NormalizeHint(tipo) switch {"hls"=>MediaKind.Hls,"dash"=>MediaKind.Dash,"video" or "audio"=>MediaKind.Direct,_=>MediaKind.Unknown};
     }
 
     // Only public metadata, no cookies, credentials, config files or playlist downloads.

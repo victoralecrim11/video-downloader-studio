@@ -1,4 +1,4 @@
-# Video Downloader Capture — Chrome, Edge e Chromium (0.2.0)
+# Video Downloader Capture — Chrome, Edge e Chromium (0.3.0)
 
 ## Instalação e atualização
 
@@ -6,10 +6,10 @@ Use somente em dispositivos e navegadores onde a instalação seja autorizada.
 
 1. Prefira o ZIP `video-downloader-capture-chrome-edge.zip` nas [releases oficiais](https://github.com/victoralecrim11/video-downloader-studio/releases); para testes, baixe o artefato `video-downloader-capture-chrome-edge` de uma execução aprovada do [CI](https://github.com/victoralecrim11/video-downloader-studio/actions/workflows/course-studio-ci.yml) ou use a pasta `extensions/course-downloader-capture` do checkout atualizado. Não use a pasta `extension/`, que pertence ao projeto original.
 2. Extraia o ZIP para uma pasta estável, com o manifest.json na raiz. Abra chrome://extensions, edge://extensions ou chromium://extensions. Habilite o modo de desenvolvedor, se permitido, e clique Carregar sem compactação.
-3. Se já instalada, atualize os arquivos na mesma pasta e clique Recarregar na página de extensões. Confirme a versão 0.2.0. A mudança de nome não altera o ID de uma instalação existente se recarregada no mesmo local. Aceite a nova permissão de downloads se o navegador solicitar; ela permite salvar as listas pelo gerenciador de downloads.
+3. Se já instalada, atualize os arquivos na mesma pasta e clique Recarregar na página de extensões. Confirme a versão 0.3.0. A mudança de nome não altera o ID de uma instalação existente se recarregada no mesmo local. Aceite a nova permissão de downloads se o navegador solicitar; ela permite salvar as listas pelo gerenciador de downloads.
 4. Copie o ID de 32 caracteres se quiser usar Native Messaging. Não altere políticas corporativas nem desative proteções.
 
-A versão 0.1.8 mudou apenas a identidade pública da extensão em relação à 0.1.7; mantenha a instalação existente para preservar o cache. A 0.2.0 acrescenta novos tipos de mídia, o formato do download e a página de configurações com origens permitidas (seções abaixo), sem pedir permissões novas no manifest.
+A versão 0.1.8 mudou apenas a identidade pública da extensão em relação à 0.1.7; mantenha a instalação existente para preservar o cache. A 0.2.0 acrescenta novos tipos de mídia, o formato do download e a página de configurações com origens permitidas (seções abaixo), sem pedir permissões novas no manifest. A 0.3.0 reconhece links sem extensão pelo Content-Type e repassa ao Studio os cabeçalhos da requisição (seção abaixo), também sem permissões novas.
 
 ## Tipos de mídia capturados (0.2.0)
 
@@ -21,6 +21,12 @@ A versão 0.1.8 mudou apenas a identidade pública da extensão em relação à 
 | Áudio direto | .mp3, .m4a, .aac, .ogg, .oga, .opus, .wav, .flac, .weba | somente quando carregado por um elemento de mídia |
 
 Segmentos baixados pelo player via script (XHR/fetch), como `.ts`, `.m4s` ou pedaços `.mp4` de HLS/DASH, não entram na lista. Respostas 206 (faixa de bytes) de um vídeo ou áudio contam como uma única aula; repetições aparecem como duplicadas no diagnóstico. Cada item mostra o tipo na lista do popup e o envia no JSON (`tipo`).
+
+Sem extensão conhecida (por exemplo `/play?id=1`), o tipo vem do `Content-Type` da resposta: `application/vnd.apple.mpegurl`/`application/x-mpegurl` vira HLS e `application/dash+xml` vira DASH em qualquer requisição; `video/*` e `audio/*` só contam quando carregados por elemento de mídia. Segmentos (`video/mp2t`, `*/iso.segment`, `.ts`, `.m4s` etc.) continuam fora. No Studio, um link sem extensão e sem `tipo` é identificado no download lendo os primeiros 4 KB da resposta (`#EXTM3U`, XML com `<MPD`, assinaturas MP4/WebM/MP3/Ogg/WAV/FLAC/TS) e, se o conteúdo não for conclusivo, pelo `Content-Type`.
+
+## Cabeçalhos repassados ao Studio (0.3.0)
+
+Para cada item registrado a extensão guarda `Referer`, `Origin`, `User-Agent` e `Cookie` da própria requisição da playlist ou do arquivo (outros cabeçalhos, como `Authorization`, são ignorados). Eles ficam só no armazenamento de sessão da extensão (memória, apagado ao fechar o navegador, ao Limpar lista ou ao remover o item) e seguem apenas no envio por Native Messaging (campo `cabecalhos`), onde a caixa de entrada do Studio é criptografada. Exportar JSON/TXT, na extensão ou no Studio, nunca grava esses cabeçalhos. O Studio repassa os valores ao N_m3u8DL-RE (`-H`), ao yt-dlp (`--add-header`) e ao FFmpeg (`-headers`), e também à leitura inicial que identifica o tipo do link; nessa leitura o cookie não é enviado se o link redirecionar para outro host. Cookies de sessão expiram: se o download falhar com 401/403, capture a aula de novo.
 
 ## Formato do download (0.2.0)
 
@@ -44,7 +50,7 @@ O cadastro fica no armazenamento local da extensão (até 50 origens) e não exp
 
 ## Uso e cache
 
-1. Abra a página de conteúdo autorizado, informe o curso (opcional para exportação), confirme a autorização e clique Iniciar nesta aba. Conceda somente as origens necessárias. A captura observa respostas HTTP(S) normais de playlists .m3u8 apenas na aba e nas origens aprovadas, sem extrair cookies, credenciais ou chaves DRM.
+1. Abra a página de conteúdo autorizado, informe o curso (opcional para exportação), confirme a autorização e clique Iniciar nesta aba. Conceda somente as origens necessárias. A captura observa respostas HTTP(S) normais de playlists e mídias apenas na aba e nas origens aprovadas. Ela guarda os cabeçalhos Referer, Origin, User-Agent e Cookie dessas requisições somente para repassar ao Studio (veja Cabeçalhos repassados ao Studio) e não extrai credenciais nem chaves DRM.
 2. Recarregar a página, navegar entre aulas da mesma origem ou fechar o popup não deve limpar a lista. A extensão não visita aulas automaticamente. O módulo serve para organização, não para filtrar a captura. O título é sugerido pelo h1/título da página; o módulo pelo seletor CSS opcional ou pelo módulo padrão.
 3. A lista, seleção, ordem, títulos e configurações são gravados no armazenamento local da extensão. Sobrevivem ao reinício do service worker, à recarga da extensão e ao reinício do navegador enquanto o cache for válido. A autorização de monitoramento fica separada no armazenamento de sessão: após reiniciar o navegador ou recarregar a extensão, confirme a autorização e clique Iniciar nesta aba novamente. Nenhum monitoramento é reiniciado automaticamente.
 4. Após 24 horas sem alterações no cache, os registros são removidos na próxima utilização; não é uma exclusão agendada. URLs podem conter tokens e o cache da extensão não é criptografado. Use Limpar lista ao terminar ou antes de trocar de curso. Pausar não apaga dados. Desinstalar a extensão, apagar seus dados ou trocar de perfil/ID pode remover o cache. Uma lista antiga que já foi perdida não pode ser recuperada; a versão nova migra os registros antigos somente se ainda estiverem disponíveis.

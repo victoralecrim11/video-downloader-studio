@@ -6,11 +6,20 @@ using N_m3u8DL_RE_GUI.Core;
 
 namespace CourseDownloader.Core;
 
-public sealed record Lesson(int Ordem, string Titulo, string Url, string? Duracao = null, string? Modulo = null);
+public sealed record Lesson(int Ordem, string Titulo, string Url, string? Duracao = null, string? Modulo = null)
+{
+    /// <summary>Dica de tipo (hls, dash, video ou audio) vinda do Content-Type visto pela extensão. Opcional.</summary>
+    public string? Tipo { get; init; }
+    /// <summary>Referer, Origin, User-Agent e Cookie capturados no navegador. Nunca saem em arquivos exportados.</summary>
+    public IReadOnlyDictionary<string, string>? Cabecalhos { get; init; }
+}
 public sealed record CourseManifest(string Curso, string? Modulo, List<Lesson> Aulas)
 {
     /// <summary>Formato sugerido para o download (mp4, mkv, webm, mp3, m4a ou opus). Ausente significa MP4.</summary>
     public string? Formato { get; init; }
+
+    /// <summary>Cópia sem cabeçalhos capturados (cookies), para exportar em arquivo.</summary>
+    public CourseManifest WithoutCapturedHeaders() => this with { Aulas = Aulas.Select(a => a with { Cabecalhos = null }).ToList() };
 
     public static CourseManifest Import(string path, string? currentCourse = null, string? currentModule = null)
     {
@@ -113,13 +122,16 @@ public sealed record CourseManifest(string Curso, string? Modulo, List<Lesson> A
             if (url.Length >= 2 && ((url[0] == '"' && url[^1] == '"') || (url[0] == '\'' && url[^1] == '\'')))
                 url = url[1..^1].Trim();
             if (allowMissingUrls && string.IsNullOrWhiteSpace(url)) { normalized.Add(lesson with { Url = "" }); continue; }
+            var tipo = MediaSources.NormalizeHint(lesson.Tipo);
+            IReadOnlyDictionary<string, string>? headers;
             try
             {
-                if(MediaSources.Classify(url)==MediaKind.YouTube)url=MediaSources.YouTubeUrl(url,false);
+                if(MediaSources.Classify(url,tipo)==MediaKind.YouTube)url=MediaSources.YouTubeUrl(url,false);
+                headers=RequestHeaders.Normalize(lesson.Cabecalhos);
             }
             catch(FormatException ex){throw new FormatException($"Aula {lesson.Ordem}: {ex.Message}");}
             if (!urls.Add(url)) throw new FormatException($"URL repetida na aula {lesson.Ordem}.");
-            normalized.Add(lesson with { Url = url });
+            normalized.Add(lesson with { Url = url, Tipo = tipo, Cabecalhos = headers });
         }
         return manifest with { Aulas = normalized.OrderBy(a => a.Ordem).ToList() };
     }
