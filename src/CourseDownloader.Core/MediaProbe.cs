@@ -55,10 +55,10 @@ public static class MediaProbe
                     while (read < buffer.Length && await stream.ReadAsync(buffer.AsMemory(read), token).ConfigureAwait(false) is > 0 and var n)
                         read += n;
                 var type = response.Content.Headers.ContentType?.MediaType;
+                // Uma página (Vimeo, Twitch, player embutido...) é entregue ao yt-dlp para achar o vídeo nela.
                 return Sniff(buffer.AsSpan(0, read), type)
-                    ?? throw new FormatException(type is "text/html" or "application/xhtml+xml"
-                        ? "O link aponta para uma página, não para o vídeo. Capture a playlist ou o arquivo de mídia."
-                        : $"Não foi possível identificar o tipo do link (Content-Type: {type ?? "ausente"}). Use HLS, DASH, vídeo ou áudio.");
+                    ?? (type is "text/html" or "application/xhtml+xml" ? new(MediaKind.Page, false, "")
+                        : throw new FormatException($"Não foi possível identificar o tipo do link (Content-Type: {type ?? "ausente"}). Use HLS, DASH, vídeo, áudio ou a página do vídeo."));
             }
         }
         catch (HttpRequestException ex) { throw new IOException("Não foi possível acessar o link para identificar o tipo: " + ex.Message, ex); }

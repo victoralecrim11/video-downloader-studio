@@ -69,6 +69,8 @@ public static class LiveStreams
                 MediaKind.Hls => await IsLiveHlsAsync(new Uri(url), headers, token).ConfigureAwait(false),
                 MediaKind.YouTube when !string.IsNullOrWhiteSpace(ytDlp) && File.Exists(ytDlp) =>
                     await YouTubeLiveStatusAsync(ytDlp, url, token, headers).ConfigureAwait(false) == "is_live",
+                MediaKind.Page when !string.IsNullOrWhiteSpace(ytDlp) && File.Exists(ytDlp) =>
+                    await YtDlpLiveStatusAsync(ytDlp, MediaSources.PageUrl(url), token, headers).ConfigureAwait(false) == "is_live",
                 _ => false
             };
         }
@@ -101,12 +103,17 @@ public static class LiveStreams
     }
 
     // Só metadados públicos: sem cookies, sem configuração do usuário.
-    public static async Task<string?> YouTubeLiveStatusAsync(string ytDlp, string url, CancellationToken token,
+    public static Task<string?> YouTubeLiveStatusAsync(string ytDlp, string url, CancellationToken token,
+        IReadOnlyDictionary<string, string>? headers = null)
+        => YtDlpLiveStatusAsync(ytDlp, MediaSources.YouTubeUrl(url, false), token, headers);
+
+    /// <summary>live_status do yt-dlp (is_live, was_live, not_live...) para uma URL já validada.</summary>
+    public static async Task<string?> YtDlpLiveStatusAsync(string ytDlp, string url, CancellationToken token,
         IReadOnlyDictionary<string, string>? headers = null)
     {
         var info = new ProcessStartInfo(ytDlp) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (var a in (string[])["--ignore-config", "--no-plugin-dirs", "--no-cache-dir", "--no-playlist", "--skip-download",
-                     "--socket-timeout", "20", .. RequestHeaders.YtDlpArguments(headers), "--print", "live_status", "--", MediaSources.YouTubeUrl(url, false)])
+                     "--socket-timeout", "20", .. RequestHeaders.YtDlpArguments(headers), "--print", "live_status", "--", url])
             info.ArgumentList.Add(a);
         using var p = Process.Start(info) ?? throw new IOException("Não foi possível iniciar yt-dlp.");
         var stdout = p.StandardOutput.ReadToEndAsync(); var stderr = p.StandardError.ReadToEndAsync();
@@ -133,11 +140,16 @@ public static class LiveStreams
 
     internal static string[] YouTubeRecordArguments(string url, string output, string ffmpeg,
         IReadOnlyDictionary<string, string>? headers = null) =>
+        YtDlpRecordArguments(MediaSources.YouTubeUrl(url, false), output, ffmpeg, headers);
+
+    /// <summary>Gravação ao vivo pelo yt-dlp (YouTube ou página de outro site, como Twitch) num TS.</summary>
+    internal static string[] YtDlpRecordArguments(string url, string output, string ffmpeg,
+        IReadOnlyDictionary<string, string>? headers = null) =>
     [
         "--ignore-config", "--no-plugin-dirs", "--no-playlist", "--no-cache-dir", "--ffmpeg-location", ffmpeg,
         .. RequestHeaders.YtDlpArguments(headers),
         "--newline", "--no-part", "--hls-use-mpegts", "-f", "b/bv*+ba",
-        "-o", output.Replace("%", "%%"), "--", MediaSources.YouTubeUrl(url, false)
+        "-o", output.Replace("%", "%%"), "--", url
     ];
 
     /// <summary>Argumentos FFmpeg para finalizar a gravação (TS) no formato escolhido.</summary>

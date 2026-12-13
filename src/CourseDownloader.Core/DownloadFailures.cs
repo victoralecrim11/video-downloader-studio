@@ -20,7 +20,7 @@ public sealed class DownloadFailedException(string message, int? status, bool pe
 /// </summary>
 public sealed class DownloadFailures
 {
-    private enum Cause { None, Http, YouTubeLogin, YouTubeUnavailable, Connection }
+    private enum Cause { None, Http, YouTubeLogin, YouTubeUnavailable, Connection, UnsupportedPage, Drm }
 
     // FFmpeg: "Server returned 403 Forbidden (access denied)", "HTTP error 410 Gone", "Server returned 5XX Server Error reply".
     // yt-dlp: "HTTP Error 403: Forbidden". N_m3u8DL-RE (.NET): "Response status code does not indicate success: 403 (Forbidden)."
@@ -49,7 +49,10 @@ public sealed class DownloadFailures
             tail.Enqueue(text.Length > 200 ? text[..200] : text);
             while (tail.Count > 6) tail.Dequeue();
             // Login/indisponível do YouTube explica melhor que o HTTP que vem junto; não é sobrescrito.
-            if (cause is Cause.YouTubeLogin or Cause.YouTubeUnavailable) return;
+            if (cause is Cause.YouTubeLogin or Cause.YouTubeUnavailable or Cause.Drm) return;
+            // yt-dlp: "ERROR: Unsupported URL: ..." e "This video is DRM protected" (páginas de outros sites).
+            if (text.Contains("DRM protected", StringComparison.OrdinalIgnoreCase)) { cause = Cause.Drm; return; }
+            if (text.Contains("Unsupported URL", StringComparison.OrdinalIgnoreCase)) { cause = Cause.UnsupportedPage; return; }
             if (Contains(text, YouTubeLogin)) { cause = Cause.YouTubeLogin; return; }
             if (Contains(text, YouTubeUnavailable)) { cause = Cause.YouTubeUnavailable; return; }
             var match = HttpStatus.Match(text);
@@ -78,6 +81,8 @@ public sealed class DownloadFailures
             Cause.Http => ForStatus(status!.Value, statusText!, sentHeaders),
             Cause.YouTubeLogin => new("O YouTube exige login para este vídeo (restrito por idade, só para membros ou verificação anti-robô). Ele não pode ser baixado sem sessão.", null, true),
             Cause.YouTubeUnavailable => new("O vídeo do YouTube é privado, foi removido ou está indisponível.", null, true),
+            Cause.UnsupportedPage => new("O yt-dlp não encontrou vídeo nesta página. Se for uma aula de curso, abra-a no navegador, dê play e capture o link com a extensão.", null, true),
+            Cause.Drm => new("O vídeo é protegido por DRM e não pode ser baixado.", null, true),
             Cause.Connection => new("Não foi possível conectar ao servidor do vídeo. Confira a internet, VPN ou proxy e tente de novo.", null, false),
             _ => null
         };

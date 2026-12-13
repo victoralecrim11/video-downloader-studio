@@ -166,7 +166,7 @@
         <TextBlock Text="O tema segue a preferência do botão no cabeçalho. A limpeza de temporários e o histórico protegido de downloads continuam ativos." Foreground="{DynamicResource StudioMuted}" TextWrapping="Wrap" Margin="0,12"/>
         </StackPanel></ScrollViewer>
       </TabItem>
-      <TabItem x:Name="YouTubeDownloadsTab" Header="Downloads YouTube" ToolTip="Consulte vídeos e playlists públicas e importe a seleção autorizada."/>
+      <TabItem x:Name="YouTubeDownloadsTab" Header="YouTube e sites" ToolTip="Consulte vídeos e playlists públicas do YouTube ou páginas de outros sites e importe a seleção autorizada."/>
     </TabControl>
   </Grid>
 </Window>

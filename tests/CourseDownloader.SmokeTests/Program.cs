@@ -41,7 +41,7 @@ try {
     Invalid(() => CourseManifest.ApplyTitles(preserved.Aulas, "Unico"), "Title count mismatch");
     Check(MediaSources.Classify("https://example.com/video.mp4?token=x")==MediaKind.Direct,"Direct MP4 supported");
     Check(MediaSources.Classify("https://example.com/manifest.mpd")==MediaKind.Dash,"DASH supported");
-    Invalid(() => CourseManifest.FromText("https://example.com/index.html", "C"), "Reject arbitrary page");
+    Check(CourseManifest.FromText("https://example.com/index.html", "C").Aulas.Count == 1, "Page link accepted for yt-dlp");
     var oldFile = Path.Combine(metaDir, CourseManifest.FileStem(preserved.Aulas[0]) + ".mp4");
     var newFile = Path.Combine(metaDir, CourseManifest.FileStem(titles[0]) + ".mp4");
     File.WriteAllText(oldFile, "original");
@@ -339,6 +339,7 @@ await OutputFormatTests.RunAsync(Check);
 await LiveStreamTests.RunAsync(Check);
 await HeaderProbeTests.RunAsync(Check);
 DownloadFailureTests.Run(Check);
+await PageSourceTests.RunAsync(Check);
 Console.WriteLine($"{count} testes passaram.");
 sealed class SyntheticUpdateHandler(byte[] data):System.Net.Http.HttpMessageHandler
 {

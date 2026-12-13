@@ -945,8 +945,12 @@ public partial class MainWindow : Window
                 return;
             }
             var kinds=manifest.Aulas.Select(a=>MediaSources.Classify(a.Url,a.Tipo)).ToHashSet();
+            // yt-dlp: obrigatório para YouTube e páginas; opcional para links sem extensão (só se o link for uma página).
+            string? ytDlp=null;
+            if(kinds.Overlaps([MediaKind.YouTube,MediaKind.Page]))ytDlp=EnginePaths.ResolveTool("yt-dlp.exe","COURSE_STUDIO_YTDLP");
+            else if(kinds.Contains(MediaKind.Unknown))try{ytDlp=EnginePaths.ResolveTool("yt-dlp.exe","COURSE_STUDIO_YTDLP");}catch(FileNotFoundException){}
             var engine = new DownloadEngine(kinds.Contains(MediaKind.Hls)||kinds.Contains(MediaKind.Unknown)?EnginePaths.ResolveDownloader():"",
-                EnginePaths.ResolveFFmpeg(),kinds.Contains(MediaKind.YouTube)?EnginePaths.ResolveTool("yt-dlp.exe","COURSE_STUDIO_YTDLP"):null);
+                EnginePaths.ResolveFFmpeg(),ytDlp);
             var selected = rows.ToDictionary(r => r.Ordem);
             var text = Concurrency.Text.Trim();
             int? limit = null;

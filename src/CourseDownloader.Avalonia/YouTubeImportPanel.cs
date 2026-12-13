@@ -12,7 +12,7 @@ namespace CourseDownloader.AvaloniaDesktop;
 // Read-only metadata search. Downloads use the existing library queue and permission checkbox.
 internal sealed class YouTubeImportPanel : Grid
 {
-    private readonly TextBox url=new(){Watermark="https://www.youtube.com/watch?v=... ou playlist?list=..."};
+    private readonly TextBox url=new(){Watermark="Link do YouTube ou da página do vídeo (Vimeo, Twitch, Dailymotion...)"};
     private readonly ComboBox mode=new(){ItemsSource=new[]{"Vídeo único","Playlist"},SelectedIndex=0};
     private readonly DataGrid results=new(){AutoGenerateColumns=false,IsReadOnly=true,CanUserSortColumns=false,
         CanUserReorderColumns=false,CanUserResizeColumns=true,SelectionMode=DataGridSelectionMode.Extended,
@@ -29,8 +29,8 @@ internal sealed class YouTubeImportPanel : Grid
     public YouTubeImportPanel(Window owner,Func<CourseManifest,Task<bool>> import)
     {
         Margin=new Thickness(14);RowDefinitions=new("Auto,Auto,*,Auto");
-        var top=new StackPanel{Spacing=8,Children={new TextBlock{Text="Downloads do YouTube",FontSize=20,FontWeight=FontWeight.SemiBold},
-            new TextBlock{Text="Consulte uma playlist pública ou vídeo único. Selecione apenas os vídeos que deseja baixar; eles serão enviados à fila da biblioteca, sem alterar seus arquivos existentes.",TextWrapping=TextWrapping.Wrap},
+        var top=new StackPanel{Spacing=8,Children={new TextBlock{Text="Downloads do YouTube e de outros sites",FontSize=20,FontWeight=FontWeight.SemiBold},
+            new TextBlock{Text="Consulte um vídeo ou playlist pública do YouTube ou a página do vídeo em outro site (Vimeo, Twitch, Dailymotion e outros suportados pelo yt-dlp). Selecione apenas os vídeos que deseja baixar; eles serão enviados à fila da biblioteca, sem alterar seus arquivos existentes.",TextWrapping=TextWrapping.Wrap},
             url,new WrapPanel{Children={mode,query,cancel}}}};
         foreach(var c in new Control[]{mode,query,cancel,all,add})c.Margin=new Thickness(0,0,10,8);
         Children.Add(top);
@@ -55,7 +55,7 @@ internal sealed class YouTubeImportPanel : Grid
             operation=new CancellationTokenSource(TimeSpan.FromMinutes(2));query.IsEnabled=url.IsEnabled=mode.IsEnabled=false;cancel.IsEnabled=true;
             status.Text="Consultando metadados públicos...";
             try{
-                manifest=await MediaSources.InspectYouTubeAsync(ToolPaths.Resolve(null,"yt-dlp"),url.Text?.Trim()??"",mode.SelectedIndex==1,operation.Token);
+                manifest=await MediaSources.InspectAsync(ToolPaths.Resolve(null,"yt-dlp"),url.Text?.Trim()??"",mode.SelectedIndex==1,operation.Token);
                 results.ItemsSource=manifest.Aulas.Select(l=>new Choice(l)).ToArray();
                 all.IsEnabled=true;status.Text=$"{manifest.Aulas.Count} vídeo(s) encontrado(s). Selecione os desejados.";
                 if(manifest.Aulas.Count==1)results.SelectedIndex=0;
