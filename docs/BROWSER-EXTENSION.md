@@ -4,7 +4,7 @@
 
 Use somente em dispositivos e navegadores onde a instalação seja autorizada.
 
-1. Prefira o ZIP `video-downloader-capture-chrome-edge.zip` nas [releases oficiais](https://github.com/victoralecrim11/video-downloader-studio/releases); para testes, baixe o artefato `video-downloader-capture-chrome-edge` de uma execução aprovada do [CI](https://github.com/victoralecrim11/video-downloader-studio/actions/workflows/course-studio-ci.yml) ou use a pasta `extensions/course-downloader-capture` do checkout atualizado. Não use a pasta `extension/`, que pertence ao projeto original.
+1. Prefira o ZIP `video-downloader-capture-chrome-edge.zip` nas [releases oficiais](https://github.com/victoralecrim11/video-downloader-studio/releases); para testes, baixe o artefato `video-downloader-capture-chrome-edge` de uma execução aprovada do [CI](https://github.com/victoralecrim11/video-downloader-studio/actions/workflows/course-studio-ci.yml) ou use a pasta `extensions/course-downloader-capture` do checkout atualizado.
 2. Extraia o ZIP para uma pasta estável, com o manifest.json na raiz. Abra chrome://extensions, edge://extensions ou chromium://extensions. Habilite o modo de desenvolvedor, se permitido, e clique Carregar sem compactação.
 3. Se já instalada, atualize os arquivos na mesma pasta e clique Recarregar na página de extensões. Confirme a versão 0.3.0. A mudança de nome não altera o ID de uma instalação existente se recarregada no mesmo local. Aceite a nova permissão de downloads se o navegador solicitar; ela permite salvar as listas pelo gerenciador de downloads.
 4. Copie o ID de 32 caracteres se quiser usar Native Messaging. Não altere políticas corporativas nem desative proteções.
