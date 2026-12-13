@@ -101,7 +101,7 @@ public sealed class DownloadEngine(string executable, string ffmpeg, string? ytD
         }
         File.Move(final, target, overwrite: false);
         DownloadWorkspace.Complete(directory, lesson);
-        return "Concluído";
+        return DownloadStatus.Completed;
     }
 
     // Grava uma transmissão ao vivo até o fim da live, uma falha de rede ou o pedido de "parar e salvar".
@@ -127,6 +127,7 @@ public sealed class DownloadEngine(string executable, string ffmpeg, string? ytD
         foreach (var argument in arguments) info.ArgumentList.Add(argument);
         using var process = Process.Start(info) ?? throw new InvalidOperationException("Não foi possível iniciar o motor.");
         live.IsRecording = true;
+        string? interrupted = null;
         try
         {
             // Guarda as últimas linhas do motor para explicar uma falha (403, 404, formato).
@@ -172,11 +173,14 @@ public sealed class DownloadEngine(string executable, string ffmpeg, string? ytD
             }
             await FinalizeLiveAsync(source, final, format, token).ConfigureAwait(false);
             if (Directory.Exists(tmp)) try { Directory.Delete(tmp, recursive: true); } catch (IOException) { }
+            // O N_m3u8DL-RE sai com código 0 quando a playlist passa a dar 403/404: o trecho é salvo,
+            // mas a situação precisa dizer que a live não foi gravada até o fim.
+            if (!live.StopRequested && failures.LiveInterruption() is { } cause) interrupted = cause;
         }
         finally { live.IsRecording = false; }
         File.Move(final, target, overwrite: false);
         DownloadWorkspace.Complete(directory, lesson);
-        return "Concluído";
+        return interrupted == null ? DownloadStatus.Completed : DownloadStatus.LiveInterrupted(interrupted);
     }
 
     private Task FinalizeLiveAsync(string input, string output, OutputFormat format, CancellationToken token) =>

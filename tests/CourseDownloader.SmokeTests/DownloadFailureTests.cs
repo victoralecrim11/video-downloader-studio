@@ -33,5 +33,23 @@ internal static class DownloadFailureTests
         check(Explain(false, "Opening 'x' for reading", "Invalid data found when processing input") == null, "Saída sem motivo conhecido não inventa explicação");
         check(Explain(false, "  0.00% 1.2MB/s status code 200") == null, "Status 2xx ignorado");
         check(DownloadFailures.ForStatus(403, false).Message.Length < 300, "Mensagem cabe na coluna Situação");
+
+        // Live HLS cujo link expira no meio: saída real do N_m3u8DL-RE 0.5.1, que sai com código 0 depois de 5 tentativas.
+        string? Live(params string[] lines)
+        {
+            var failures = new DownloadFailures();
+            foreach (var line in lines) failures.Observe(line);
+            return failures.LiveInterruption();
+        }
+        var expired = Live("16:05:44.040 WARN : Reading media info...",
+            "16:05:57.856 WARN : Response status code does not indicate success: 403 (Forbidden). (1/5)",
+            "16:06:02.871 ERROR: System.Exception: Failed to execute action after 5 retries.---> System.Net.Http.HttpRequestException: Response status code does not",
+            "16:06:02.900 INFO : Done");
+        check(expired != null && expired.Contains("HTTP 403") && expired.Contains("expirou") && expired.Contains("salvo"), "Live interrompida por 403 explicada");
+        check(Live("WARN : Response status code does not indicate success: 404 (Not Found). (5/5)") is { } gone && gone.Contains("acabado"), "Live com playlist 404 sugere fim da live");
+        check(Live("16:05:43.836 WARN : Live stream found", "16:06:30.000 INFO : Done") == null, "Live que termina normalmente não ganha aviso");
+        var interrupted = DownloadStatus.LiveInterrupted(expired ?? "x");
+        check(DownloadStatus.IsCompleted(DownloadStatus.Completed) && DownloadStatus.IsCompleted(interrupted) && interrupted.Length < 300
+            && !DownloadStatus.IsCompleted("Concluídos") && !DownloadStatus.IsCompleted("Falhou: Concluído"), "Live interrompida conta como concluída");
     }
 }
