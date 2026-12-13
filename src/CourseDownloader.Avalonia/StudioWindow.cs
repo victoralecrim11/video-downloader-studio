@@ -326,6 +326,7 @@ public sealed class StudioWindow : Window
             ActionButton("Edição em lote",()=>RunSync(()=>OpenSection(batchSettings))),
             ActionButton("Exportar JSON", ExportFile),
             ActionButton("Remover selecionadas",()=>RunSync(RemoveSelected)),
+            ActionButton("Limpar tabela",ClearTableConfirmed),
             ActionButton("Selecionar todas",()=>RunSync(()=>{list.SelectedItems.Clear();foreach(var r in rows)list.SelectedItems.Add(r);Refresh();})),
             focusLibrary,hideLibrary
         }};
@@ -519,7 +520,7 @@ public sealed class StudioWindow : Window
     {
         var b = new Button { Content = label, Margin = new Thickness(0,0,10,8) };
         ToolTip.SetTip(b,CourseDownloader.Core.StudioHelp.Describe(label));
-        b.Classes.Add(label.StartsWith("Baixar")?"green":label.StartsWith("Unir")?"purple":"blue");
+        b.Classes.Add(label.StartsWith("Baixar")?"green":label.StartsWith("Unir")?"purple":label.StartsWith("Limpar")?"red":"blue");
         b.Click += async (_, _) =>
         {
             if (operation != null) return;
@@ -650,6 +651,24 @@ public sealed class StudioWindow : Window
         foreach(var row in selected)rows.Remove(row);
         if(rows.Count==0){suppressAutoDiscovery=true;try{lastLocalFolder=LocalLibrary.Discover(Root(),course.Text,direct.IsChecked==true).Folder;}catch(FormatException){}}
         Refresh();status.Text=$"{selected.Length} aula(s) removida(s) da lista. MP4 originais preservados.";
+    }
+    private async Task ClearTableConfirmed()
+    {
+        var active=rows.Count(r=>r.State=="Baixando"||r.State=="Pausado"||LiveStreams.IsRecordingStatus(r.State));
+        if(TableCleanup.LibraryBlocker(operation!=null,active) is string blocker){status.Text=blocker;return;}
+        if(rows.Count==0){status.Text="A tabela já está vazia.";return;}
+        if(!await ConfirmAction("Limpar tabela",TableCleanup.LibraryPrompt(rows.Count,rows.Count(r=>r.Percent<100))))return;
+        ClearTable();
+    }
+    private void ClearTable()
+    {
+        if(operation!=null)return;
+        var total=rows.Count;
+        list.SelectedItems.Clear();rows.Clear();localLibraryLoaded=false;
+        // Mantém a tabela vazia: a descoberta automática da pasta não repõe os MP4 até o usuário pedir.
+        suppressAutoDiscovery=true;try{lastLocalFolder=LocalLibrary.Discover(Root(),course.Text,direct.IsChecked==true).Folder;}catch(FormatException){}
+        existingSummary.Text="Lista vazia; use Carregar MP4 da pasta para recuperar os arquivos.";
+        Refresh();status.Text=TableCleanup.LibraryDone(total);
     }
     private async Task OpenDestination()
     {
@@ -982,12 +1001,19 @@ public sealed class StudioWindow : Window
             compilation.SelectedIndex=0;
             list.SelectedItems.Clear();list.SelectedItems.Add(rows[0]);RemoveSelected();ScanDestination();
             if(rows.Count!=0||!File.Exists(Path.Combine(localTest,"001 - Introdução.MP4")))throw new InvalidOperationException("Remove selected restored or deleted MP4.");
+            ScanDestination(force:true);
+            if(rows.Count!=1)throw new InvalidOperationException("Local library reload before clear failed.");
+            ClearTable();ScanDestination();
+            if(rows.Count!=0||!File.Exists(Path.Combine(localTest,"001 - Introdução.MP4")))throw new InvalidOperationException("Clear table restored rows or deleted MP4.");
+            ScanDestination(force:true);
+            if(rows.Count!=1)throw new InvalidOperationException("Load after clear table failed.");
+            ClearTable();
             suppressAutoDiscovery=false;
             rows.Clear();localLibraryLoaded=false;lastLocalFolder=null;course.Text="";
             root.Text=Path.Combine(localTest,"missing");direct.IsChecked=false;
         }
         finally{Directory.Delete(localTest,true);}
-        Console.WriteLine("PASS: automatic MP4 discovery, output modes, quality, removal without file deletion");
+        Console.WriteLine("PASS: automatic MP4 discovery, output modes, quality, removal and clear table without file deletion");
         if(libraryTools is not StackPanel toolStack||toolStack.Children.Count!=2||toolStack.Margin.Top<10||showUrl.Margin.Right<12||showTelemetry.Margin.Right<12||focusLibrary.MinHeight<36||focusLibrary.CornerRadius.TopLeft<6)throw new InvalidOperationException("Library toolbar spacing/style regression.");
         if(paste.Height<180||list.VerticalScrollBarVisibility!=Avalonia.Controls.Primitives.ScrollBarVisibility.Visible)throw new InvalidOperationException("Import editor or scroll regression.");
         if(list.Columns.Count!=8||urlColumn?.IsVisible!=false||batchSettings?.IsExpanded!=false||courseSettings?.HorizontalContentAlignment!=HorizontalAlignment.Stretch)throw new InvalidOperationException("Library layout regression.");
@@ -1068,7 +1094,7 @@ public sealed class StudioWindow : Window
             UpdateLayout();
         }
         Console.WriteLine("PASS: rounded selected tabs without underline in light/dark themes, spaced controls");
-        youtube.VerifyPersistence();youtube.VerifyPlaylistUi();youtube.VerifyUploadUi();
+        youtube.VerifyPersistence();youtube.VerifyCleanupUi();youtube.VerifyPlaylistUi();youtube.VerifyUploadUi();
         Console.WriteLine("PASS: Avalonia UI import, progress, theme, encrypted persistence and upload states");
     }
 }
