@@ -122,6 +122,7 @@ public sealed class StudioWindow : Window
     private readonly Button installUpdate=new(){Content="Instalar atualização",IsEnabled=false};
     private readonly Button cancelUpdate=new(){Content="Cancelar transferência",IsEnabled=false};
     private readonly Button updatesHeader=new(){Content="Atualizações"};
+    private readonly Button copyUpdateCommand=new(){Content="Copiar comando de atualização"};
     private Version InstalledVersion=>Program.AppVersion;
     private Control UpdateSettings()
     {
@@ -132,6 +133,14 @@ public sealed class StudioWindow : Window
         cancelUpdate.Click+=(_,_)=>updateOperation?.Cancel();
         var releases=new Button{Content="Abrir GitHub Releases"};ToolTip.SetTip(releases,StudioHelp.Describe("Abrir GitHub Releases"));
         releases.Click+=(_,_)=>{try{System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(ReleaseUpdater.ReleasesPage){UseShellExecute=true});}catch{updateStatus.Text=ReleaseUpdater.ReleasesPage;}};
+        var manager=ReleaseUpdater.InstalledPackageManager();
+        copyUpdateCommand.IsVisible=manager!=null;ToolTip.SetTip(copyUpdateCommand,StudioHelp.Describe("Copiar comando de atualização"));
+        copyUpdateCommand.Click+=async (_,_)=>{
+            if(manager is not LinuxPackageManager m)return;
+            var command=ReleaseUpdater.TerminalUpdateCommand(m);
+            try{if(Clipboard is { } clipboard){await clipboard.SetTextAsync(command);updateStatus.Text="Comando copiado. Feche o Studio e cole no terminal: "+command;}else updateStatus.Text=command;}
+            catch{updateStatus.Text=command;}
+        };
         var notices=new Button{Content="Salvar avisos de licenças"};ToolTip.SetTip(notices,StudioHelp.Describe("Salvar avisos de licenças"));
         notices.Click+=async (_,_)=>{
             try
@@ -146,8 +155,8 @@ public sealed class StudioWindow : Window
         return new ScrollViewer{Content=new StackPanel{Margin=new Thickness(18),Spacing=12,Children={
             new TextBlock{Text="Atualizações e preferências",FontSize=22,FontWeight=Avalonia.Media.FontWeight.SemiBold},
             Help("Verifique, baixe e instale versões estáveis do GitHub. Passe o mouse nos controles para saber o que cada opção faz."),
-            updateStatus,updateProgress,new WrapPanel{Children={checkUpdate,downloadUpdate,installUpdate,cancelUpdate,releases,notices}},
-            new TextBlock{Text="Somente versões estáveis oficiais. O pacote é baixado do GitHub e verificado automaticamente no cache local. Arquivos portáteis ZIP/TAR.GZ exigem um destino de instalação separado. Ao clicar em Instalar atualização, guarde alterações da biblioteca: nos formatos não portáteis, o aplicativo fechará e abrirá o instalador. Pacotes Arch/DEB substituem a versão instalada, removendo os arquivos obsoletos, e pedem confirmação e senha pelo gerenciador do sistema. Executável único e AppImage mantêm backup. TAR.GZ instala em uma nova pasta ao lado do pacote baixado, preservando a edição atual.",TextWrapping=Avalonia.Media.TextWrapping.Wrap}
+            updateStatus,updateProgress,new WrapPanel{Children={checkUpdate,downloadUpdate,installUpdate,cancelUpdate,copyUpdateCommand,releases,notices}},
+            new TextBlock{Text="Somente versões estáveis oficiais. O pacote é baixado do GitHub e verificado automaticamente no cache local. Arquivos portáteis ZIP/TAR.GZ exigem um destino de instalação separado. Ao clicar em Instalar atualização, guarde alterações da biblioteca: nos formatos não portáteis, o aplicativo fechará e abrirá o instalador. Pacotes Arch/DEB substituem a versão instalada, removendo os arquivos obsoletos, e pedem confirmação e senha pelo gerenciador do sistema. Com o repositório assinado configurado, a instalação nativa também atualiza pelo terminal: sudo pacman -Syu (Arch/CachyOS), sudo apt update && sudo apt full-upgrade (Debian, Ubuntu, Kubuntu, Mint) ou sudo dnf upgrade --refresh video-downloader-studio (Fedora); feche o Studio antes. Executável único e AppImage mantêm backup. TAR.GZ instala em uma nova pasta ao lado do pacote baixado, preservando a edição atual.",TextWrapping=Avalonia.Media.TextWrapping.Wrap}
         }}};
     }
     private async Task CheckUpdatesAsync()
@@ -155,16 +164,24 @@ public sealed class StudioWindow : Window
         if(updateOperation!=null)return;
         ReleaseUpdater.PruneAutomaticCache(InstalledVersion);
         var asset=ReleaseUpdater.CurrentAsset();
-        if(asset==null){updateStatus.Text=File.Exists("/etc/fedora-release")&&AppContext.BaseDirectory.StartsWith("/opt/course-downloader-studio/",StringComparison.Ordinal)?"Pacote RPM: feche o Studio e use sudo dnf upgrade course-downloader-studio após configurar o repositório assinado.":"Formato de instalação não reconhecido.";return;}
+        var manager=ReleaseUpdater.InstalledPackageManager();
+        // RPM (Fedora) is updated only by DNF; the check still tells whether a newer stable version exists.
+        var terminalOnly=asset==null&&manager is LinuxPackageManager.Dnf or LinuxPackageManager.Rpm;
+        if(asset==null&&!terminalOnly){updateStatus.Text="Formato de instalação não reconhecido.";return;}
+        asset??="video-downloader-studio-linux-x64.tar.gz";
         updateOperation=new CancellationTokenSource(TimeSpan.FromSeconds(25));
         checkUpdate.IsEnabled=downloadUpdate.IsEnabled=installUpdate.IsEnabled=false;
         downloadedUpdate=null;downloadedUpdatePath=null;
         try
         {
             var result=await ReleaseUpdater.CheckAsync(InstalledVersion,asset,updateOperation.Token);
-            availableUpdate=result.Update;
+            availableUpdate=terminalOnly?null:result.Update;
             updateStatus.Text=result.Message(InstalledVersion);
-            updatesHeader.Content=availableUpdate==null?"Atualizações":"Atualização disponível";
+            if(manager is LinuxPackageManager m&&result.State is ReleaseCheckState.Available or ReleaseCheckState.NoCompatibleUpdate)
+                updateStatus.Text+=terminalOnly
+                    ?(result.State==ReleaseCheckState.Available?" Instalação RPM: feche o Studio e atualize pelo terminal: ":" Instalação RPM: as próximas versões chegam pelo terminal: ")+ReleaseUpdater.TerminalUpdateCommand(m)
+                    :(result.State==ReleaseCheckState.Available?" Com o repositório assinado configurado, também dá para atualizar pelo terminal: "+ReleaseUpdater.TerminalUpdateCommand(m):"");
+            updatesHeader.Content=availableUpdate==null&&!(terminalOnly&&result.State==ReleaseCheckState.Available)?"Atualizações":"Atualização disponível";
         }
         catch{availableUpdate=null;updatesHeader.Content="Atualizações";updateStatus.Text="Não foi possível validar a consulta de atualizações. Nenhum pacote será baixado.";}
         finally{updateOperation.Dispose();updateOperation=null;checkUpdate.IsEnabled=true;downloadUpdate.IsEnabled=availableUpdate!=null;}

@@ -30,7 +30,8 @@ Após baixar, o botão **Instalar atualização** fica habilitado nos formatos s
 | --- | --- |
 | Windows EXE único | Substituição pelo PowerShell e backup do executável anterior na mesma pasta, usando File.Replace. |
 | Arch/CachyOS | Terminal gráfico com sudo pacman -U; exige consentimento e autenticação normais do sistema. |
-| Debian/Ubuntu | Terminal gráfico com sudo apt install; exige consentimento e autenticação normais do sistema. |
+| Debian/Ubuntu/Kubuntu | Terminal gráfico com sudo apt install; exige consentimento e autenticação normais do sistema. |
+| Fedora (RPM) | Não instala: a consulta informa se há versão nova e mostra o comando `sudo dnf upgrade --refresh video-downloader-studio`. |
 | AppImage | Substituição do arquivo e backup ao lado do original, sem sudo. |
 | Windows ZIP / Linux TAR.GZ | Extração em uma pasta nova `CourseDownloaderStudio-VERSÃO` ao lado do pacote baixado; preserva a instalação anterior. O Studio exibe o caminho do novo executável. |
 
@@ -60,7 +61,7 @@ No Linux portátil, a distribuição single-file usa o asset `video-downloader-s
 
 ## Atualizações pelos gerenciadores Linux
 
-Os canais Pacman, APT e DNF usam pacotes assinados e são separados do atualizador interno. Consulte [Repositórios Linux](LINUX-REPOSITORIES.md) para configuração, chave e ativação pelo mantenedor. A edição RPM do Fedora deve ser atualizada pelo DNF.
+Os canais Pacman, APT e DNF estão publicados desde a v1.1.25 e usam pacotes assinados, separados do atualizador interno. Com o repositório configurado, a instalação nativa atualiza pelo terminal: `sudo pacman -Syu` (Arch/CachyOS), `sudo apt update && sudo apt full-upgrade` (Debian, Ubuntu, Kubuntu, Mint) ou `sudo dnf upgrade --refresh video-downloader-studio` (Fedora). Em instalações por pacote, Configurações > **Copiar comando de atualização** copia o comando certo. A edição RPM do Fedora só é atualizada pelo DNF. Consulte [Repositórios Linux](LINUX-REPOSITORIES.md) para configuração, fingerprint da chave e versões suportadas.
 
 ## Interface da biblioteca
 

@@ -22,26 +22,26 @@ Aplicação desktop em **C# / .NET 10 / WPF (Windows) e Avalonia (Linux)** para 
 | Compilação | MP4 por aula, um MP4 por módulo ou um MP4 do curso; junção de arquivos existentes com FFmpeg, preservando os originais. |
 | Formatos | Arquivo por aula em MP4 (padrão), MKV, WebM ou só áudio em MP3, M4A e Opus, com a mesma regra no Windows e no Linux. |
 | Extensão | Video Downloader Capture 0.3.0 para Chrome/Edge; identificação de playlists HLS/DASH e arquivos de vídeo e áudio autorizados (também por Content-Type, sem depender da extensão do link), repasse de Referer, Origin, User-Agent e Cookie ao Studio, escolha do formato do download (MP4, MKV, WebM, MP3, M4A, Opus), cadastro manual de origens permitidas nas configurações, diagnóstico de frames, cache local de 24h de inatividade, exportação TXT/JSON e envio ao Studio via Native Messaging. |
-| YouTube | OAuth 2.0, upload em lote, progresso e estados de processamento, playlists (criar, ordenar, remover vídeos e excluir playlist), fila persistente com **Limpar tabela**, validação de duração e retomada manual após limites. |
+| YouTube | OAuth 2.0, upload em lote, progresso e estados de processamento, playlists (criar, ordenar, remover vídeos e excluir playlist), seleção de playlist com busca (digite parte do nome ou do ID), fila persistente com **Limpar tabela**, validação de duração e retomada manual após limites. |
 | Persistência | Sessão Google, histórico de URLs e fila de uploads protegidos por DPAPI no Windows ou Secret Service/AES-GCM no Linux; preferência de tema salva localmente. |
 
 ## Instalação rápida
 
-Para Windows, o Studio é portátil x64 e não exige Python nem instalação separada do runtime .NET.
+A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (v1.1.25 em 13/12/2026). Cada release traz:
 
-1. Abra o [GitHub Actions](https://github.com/victoralecrim11/video-downloader-studio/actions/workflows/course-studio-ci.yml) e selecione uma execução bem-sucedida da branch `main`.
-2. Baixe um dos artefatos abaixo (o GitHub pode solicitar login).
-3. Extraia o ZIP e execute `video-downloader-studio-win-x64-single.exe` (single-file) ou `CourseDownloaderStudio.exe` (multi-file).
-
-| Pacote | Formato |
+| Asset | Para quem |
 | --- | --- |
-| `video-downloader-studio-single-file-win-x64` | Executável único (recomendado). |
-| `video-downloader-studio-multi-file-win-x64` | Executável e dependências em uma pasta; mantenha os arquivos juntos. |
-| `video-downloader-capture-chrome-edge` | Extensão para instalação local autorizada. |
+| `video-downloader-studio-win-x64-single.exe` | Windows x64, executável único (recomendado). |
+| `video-downloader-studio-win-x64-multi.zip` | Windows x64, executável e dependências numa pasta. |
+| `video-downloader-studio-linux-x64.pkg.tar.zst` | Arch/CachyOS e derivados. |
+| `video-downloader-studio-linux-amd64.deb` | Debian, Ubuntu, Kubuntu, Linux Mint. |
+| `video-downloader-studio-linux-x64-single` / `.tar.gz` | Qualquer Linux x86_64, portátil. |
+| `video-downloader-capture-chrome-edge.zip` | Extensão para Chrome/Edge/Chromium. |
+| `THIRD-PARTY-NOTICES.zip`, `SHA256SUMS.txt` | Avisos de licenças e hashes. |
 
-No Windows, instale os motores externos FFmpeg e N_m3u8DL-RE conforme [PORTABLE.md](docs/PORTABLE.md). O Studio não inclui mais os binários herdados. Para Linux, consulte o [guia CachyOS/Linux](docs/LINUX.md). Para instalações estáveis, utilize [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases) ou o atualizador interno; os artefatos do Actions expiram.
+Não há asset RPM na release: no Fedora, instale pelo repositório DNF abaixo. No Linux, o jeito mais simples de instalar **e atualizar por comando** é o repositório assinado (seção seguinte). No Windows e no Linux portátil, o botão **Verificar atualizações** (aba Configurações) baixa e aplica a nova versão.
 
-Consulte o [guia de publicação portátil](docs/PORTABLE.md) para requisitos, atualização e limitações de redistribuição.
+Os motores externos FFmpeg e N_m3u8DL-RE (e o yt-dlp para YouTube e outros sites) não vêm no pacote: veja [PORTABLE.md](docs/PORTABLE.md) no Windows e [LINUX.md](docs/LINUX.md) no Linux. Builds de desenvolvimento ficam nos artefatos do [GitHub Actions](https://github.com/victoralecrim11/video-downloader-studio/actions/workflows/course-studio-ci.yml) e expiram; para uso normal, prefira as releases.
 
 ## Visualização das tabelas
 
@@ -61,13 +61,27 @@ Exemplo de lista TXT (URLs ilustrativas):
 002 - Fundamentos | https://example.com/b.m3u8
 ```
 
-## Repositórios de pacotes Linux
+## Instalar e atualizar por comando no Linux
 
-O projeto prepara canais assinados Pacman (Arch/CachyOS), APT (Debian/Ubuntu) e DNF (Fedora x86_64). Consulte [Repositórios Linux](docs/LINUX-REPOSITORIES.md) para ativação, instalação e limites de compatibilidade. A publicação depende da configuração da chave e do GitHub Pages.
+Os repositórios assinados Pacman, APT e DNF estão publicados em https://victoralecrim11.github.io/video-downloader-studio/ e recebem cada release estável automaticamente. Configure uma vez (como usuário normal, não root) com o fingerprint da chave `A082E68B63055EDF5AAA062957FFA837E15AB2FA`:
 
-## Linux (prévia em migração)
+```bash
+curl -fsSLO https://raw.githubusercontent.com/victoralecrim11/video-downloader-studio/main/scripts/configure-linux-repository.sh
+less configure-linux-repository.sh   # revise antes de rodar
+bash configure-linux-repository.sh A082E68B63055EDF5AAA062957FFA837E15AB2FA
+```
 
-O projeto Avalonia compartilha o núcleo .NET 10 e mantém a edição WPF para Windows. Consulte o [guia Linux/CachyOS](docs/LINUX.md) para o pacote experimental, dependências e funcionalidades ainda pendentes. A prévia inclui download, compilação, Native Messaging, histórico protegido e painel YouTube portado; a versão 1.1.0 foi testada no CachyOS com mídia sintética, navegador e host nativo; Google/YouTube e paridade visual foram confirmados pelo mantenedor. A release 1.1.3 foi publicada automaticamente e passou nos testes do binário em CachyOS; a homologação completa do atualizador entre releases ainda está pendente.
+| Distribuição | Instalar | Atualizar depois |
+| --- | --- | --- |
+| Arch, CachyOS, Manjaro | `sudo pacman -Syu video-downloader-studio` | `sudo pacman -Syu` |
+| Ubuntu 24.04+, Kubuntu, Debian 13, Linux Mint 22 | `sudo apt update && sudo apt install video-downloader-studio` | `sudo apt update && sudo apt full-upgrade` |
+| Fedora 44 | `sudo dnf install video-downloader-studio` | `sudo dnf upgrade --refresh video-downloader-studio` |
+
+Feche o Studio antes de atualizar pelo terminal. O CI instala o pacote pelos repositórios em contêineres Arch, Debian 13, Ubuntu 24.04 e Fedora 44 a cada publicação. Detalhes, versões suportadas e remoção em [Repositórios Linux](docs/LINUX-REPOSITORIES.md).
+
+## Linux (Avalonia)
+
+O projeto Avalonia compartilha o núcleo .NET 10 com a edição WPF do Windows. A versão Linux é usada no dia a dia em CachyOS (KDE) e tem download, gravação ao vivo, compilação, extensão via Native Messaging, histórico protegido e o painel YouTube completo. Consulte o [guia Linux/CachyOS](docs/LINUX.md) para dependências, motores externos e limitações conhecidas.
 
 ## Desenvolvimento local
 
@@ -112,9 +126,11 @@ video-downloader-studio/
 | [Studio](docs/COURSE-STUDIO.md) | Importação, downloads, módulos, edição e compilação. |
 | [Extensão](docs/BROWSER-EXTENSION.md) | Instalação, permissões, Native Messaging e diagnóstico. |
 | [YouTube Studio](docs/YOUTUBE-INTEGRATION.md) | OAuth, fila persistente, playlists, limites e recuperação. |
-| [Linux / CachyOS](docs/LINUX.md) | Prévia Avalonia, instalação e limitações. |
+| [Linux / CachyOS](docs/LINUX.md) | Edição Avalonia, dependências e limitações. |
+| [Repositórios Linux](docs/LINUX-REPOSITORIES.md) | Instalar e atualizar por pacman, apt ou dnf. |
+| [Gravação ao vivo](docs/LIVE-RECORDING.md) | Lives HLS, DASH e YouTube. |
 | [Pacotes portáteis](docs/PORTABLE.md) | Download, compilação e atualização dos executáveis. |
-| [Atualizações e OAuth](docs/UPDATES.md) | Login Google reutilizável e releases. |
+| [Atualizações e OAuth](docs/UPDATES.md) | Atualizador interno, login Google reutilizável e releases. |
 | [Componentes de terceiros](docs/THIRD-PARTY.md) | Procedência, licenças e obrigações de redistribuição. |
 
 ## Origem e licença
@@ -125,6 +141,6 @@ O Video Downloader Studio possui uma solução própria, desenvolvida a partir d
 
 ### Atualizações e login Google
 
-O login reutiliza a configuração OAuth protegida; o atualizador consulta as versões oficiais e baixa o pacote compatível após confirmação. Consulte [Atualizações e OAuth](docs/UPDATES.md) para configuração inicial e publicação de releases.
+O login reutiliza a configuração OAuth protegida; o atualizador consulta as versões oficiais e baixa o pacote compatível após confirmação. Em instalações por pacote no Linux, o botão **Copiar comando de atualização** copia o comando do terminal (pacman, apt ou dnf). Consulte [Atualizações e OAuth](docs/UPDATES.md) para configuração inicial e publicação de releases.
 
 Para Linux portátil, prefira o artefato `video-downloader-studio-single-file-linux-x64` (um binário ELF x64). Consulte [LINUX.md](docs/LINUX.md) para permissões de execução, motores externos e integração do navegador.

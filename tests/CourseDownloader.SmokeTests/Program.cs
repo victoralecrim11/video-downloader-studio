@@ -356,6 +356,7 @@ await OutputFormatTests.RunAsync(Check);
 await LiveStreamTests.RunAsync(Check);
 await HeaderProbeTests.RunAsync(Check);
 DownloadFailureTests.Run(Check);
+SearchAndPackageTests.Run(Check);
 await PageSourceTests.RunAsync(Check);
 Console.WriteLine($"{count} testes passaram.");
 sealed class SyntheticUpdateHandler(byte[] data):System.Net.Http.HttpMessageHandler

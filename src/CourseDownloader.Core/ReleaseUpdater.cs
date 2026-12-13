@@ -23,6 +23,7 @@ public sealed record ReleaseCheckResult(ReleaseCheckState State,StudioUpdate? Up
         _=>"A resposta de atualização não pôde ser validada. Nenhum pacote será baixado."
     };
 }
+public enum LinuxPackageManager { Pacman, Apt, Dnf, Rpm }
 public static class ReleaseUpdater
 {
     public const string Repository="victoralecrim11/video-downloader-studio";
@@ -57,6 +58,26 @@ public static class ReleaseUpdater
         }
         return string.IsNullOrEmpty(System.Reflection.Assembly.GetEntryAssembly()?.Location) ? "video-downloader-studio-linux-x64-single" : "video-downloader-studio-linux-x64.tar.gz";
     }
+    /// <summary>Formato instalado pelo gerenciador de pacotes em /opt (null no portátil, Windows ou AppImage).</summary>
+    public static LinuxPackageManager? InstalledPackageManager()
+    {
+        if(!OperatingSystem.IsLinux()||!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("APPIMAGE"))||
+            !AppContext.BaseDirectory.StartsWith("/opt/course-downloader-studio/",StringComparison.Ordinal))return null;
+        return DetectPackageManager(File.Exists);
+    }
+    internal static LinuxPackageManager? DetectPackageManager(Func<string,bool> exists)=>
+        exists("/etc/arch-release")?LinuxPackageManager.Pacman:
+        exists("/etc/debian_version")?LinuxPackageManager.Apt:
+        exists("/usr/bin/dnf")||exists("/usr/bin/dnf5")||exists("/etc/fedora-release")?LinuxPackageManager.Dnf:
+        exists("/usr/bin/rpm")?LinuxPackageManager.Rpm:null;
+    /// <summary>Comando de terminal que atualiza a instalação nativa pelo repositório assinado.</summary>
+    public static string TerminalUpdateCommand(LinuxPackageManager manager)=>manager switch
+    {
+        LinuxPackageManager.Pacman=>"sudo pacman -Syu",
+        LinuxPackageManager.Apt=>"sudo apt update && sudo apt full-upgrade",
+        LinuxPackageManager.Dnf=>"sudo dnf upgrade --refresh video-downloader-studio",
+        _=>"use o gerenciador de pacotes RPM da sua distribuição (o repositório assinado oficial cobre Fedora)"
+    };
     private static HttpClient Client()
     {
         var client=new HttpClient{Timeout=TimeSpan.FromMinutes(10)};
