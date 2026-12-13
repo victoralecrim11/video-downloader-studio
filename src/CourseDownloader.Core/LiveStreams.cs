@@ -19,11 +19,11 @@ public sealed class LiveRecordingControl : IDisposable
 
 public static class LiveStreams
 {
-    public const string RecordingPrefix = "Gravando ao vivo";
+    public const string RecordingPrefix = "● Ao vivo";
     public const string SavingStatus = "Salvando gravação...";
     public static bool IsRecordingStatus(string? status) => status?.StartsWith(RecordingPrefix, StringComparison.Ordinal) == true;
     public static string RecordingStatus(DownloadTelemetry sample) =>
-        $"{RecordingPrefix} · {(sample.Elapsed ?? TimeSpan.Zero):hh\\:mm\\:ss} · {(sample.RecordedBytes ?? 0) / 1048576d:0.0} MB";
+        $"{RecordingPrefix} {(sample.Elapsed ?? TimeSpan.Zero):hh\\:mm\\:ss} · {(sample.RecordedBytes ?? 0) / 1048576d:0.0} MB";
 
     private static readonly HttpClient Http = new(new SocketsHttpHandler { AllowAutoRedirect = true, MaxAutomaticRedirections = 5 })
         { Timeout = TimeSpan.FromSeconds(15) };
@@ -113,6 +113,8 @@ public static class LiveStreams
     [
         url, "--save-dir", work, "--tmp-dir", Path.Combine(work, "tmp"), "--save-name", stem + ".live",
         "--auto-select", "--ffmpeg-binary-path", ffmpeg,
+        // Começa perto da borda ao vivo (padrão do motor: 16 segmentos já publicados).
+        "--live-take-count", "3",
         // Mux em tempo real para um único TS: o arquivo é utilizável mesmo se o processo for encerrado.
         "--live-real-time-merge", "--live-pipe-mux", "--live-keep-segments", "false",
         "--no-ansi-color", "--thread-count", "4"
@@ -135,6 +137,21 @@ public static class LiveStreams
 
     private static readonly HashSet<string> RecordedExtensions = new(StringComparer.OrdinalIgnoreCase)
         { ".ts", ".mp4", ".mkv", ".m4a", ".aac", ".part", ".webm" };
+
+    /// <summary>
+    /// Tamanho atual de um arquivo que o motor ainda está gravando. No Windows, o tamanho vindo da
+    /// enumeração do diretório fica defasado enquanto o arquivo está aberto; o handle lê o valor real.
+    /// </summary>
+    public static long CurrentLength(FileInfo? file)
+    {
+        if (file == null) return 0;
+        try
+        {
+            using var stream = new FileStream(file.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            return stream.Length;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { file.Refresh(); return file.Exists ? file.Length : 0; }
+    }
 
     /// <summary>Maior arquivo gravado na pasta de trabalho (fora de tmp), ou null.</summary>
     public static FileInfo? RecordedFile(string work, string stem)

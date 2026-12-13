@@ -136,7 +136,7 @@
         <DataGridTextColumn Header="Ordem" Binding="{Binding Ordem, UpdateSourceTrigger=PropertyChanged}" Width="64"/>
         <DataGridTextColumn Header="Nome da aula" Binding="{Binding Titulo, UpdateSourceTrigger=PropertyChanged}" Width="3*" MinWidth="190"/>
         <DataGridTextColumn Header="Módulo da aula" Binding="{Binding Modulo, UpdateSourceTrigger=PropertyChanged}" Width="*" MinWidth="100"/><DataGridTextColumn x:Name="UrlColumn" Header="URL" Visibility="Collapsed" Binding="{Binding Url, UpdateSourceTrigger=PropertyChanged}" Width="*"/>
-        <DataGridTextColumn Header="Situação" Binding="{Binding Status, Mode=OneWay}" Width="140" IsReadOnly="True"/>
+        <DataGridTextColumn Header="Situação" Binding="{Binding Status, Mode=OneWay}" Width="190" IsReadOnly="True"/>
         <DataGridTemplateColumn Header="Progresso" Width="115" IsReadOnly="True">
           <DataGridTemplateColumn.CellTemplate><DataTemplate>
             <Grid Margin="5,3"><ProgressBar Minimum="0" Maximum="100" Value="{Binding PercentValue, Mode=OneWay}" IsIndeterminate="{Binding Indeterminate, Mode=OneWay}" Height="17" VerticalAlignment="Center"/><Border Background="{DynamicResource StudioSurface}" CornerRadius="3" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="4,0"><TextBlock Text="{Binding PercentText, Mode=OneWay}" FontSize="11"/></Border></Grid>

@@ -106,7 +106,13 @@ public sealed class DownloadEngine(string executable, string ffmpeg, string? ytD
         live.IsRecording = true;
         try
         {
-            static async Task Drain(StreamReader reader) { while (await reader.ReadLineAsync().ConfigureAwait(false) != null) { } }
+            // Guarda as últimas linhas do motor para explicar uma falha (403, 404, formato).
+            var tail = new Queue<string>();
+            async Task Drain(StreamReader reader)
+            {
+                while (await reader.ReadLineAsync().ConfigureAwait(false) is { } line)
+                    if (!string.IsNullOrWhiteSpace(line)) lock (tail) { tail.Enqueue(line.Trim()); while (tail.Count > 6) tail.Dequeue(); }
+            }
             var stdout = Drain(process.StandardOutput);
             var stderr = Drain(process.StandardError);
             void Kill() { try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { } catch (System.ComponentModel.Win32Exception) { } }
@@ -118,15 +124,21 @@ public sealed class DownloadEngine(string executable, string ffmpeg, string? ytD
             while (!exited.IsCompleted)
             {
                 await Task.WhenAny(exited, Task.Delay(TimeSpan.FromSeconds(2))).ConfigureAwait(false);
-                var size = LiveStreams.RecordedFile(work, stem)?.Length ?? 0;
-                progress?.Report(DownloadTelemetry.Recording(size, size >= last ? (size - last) / 2d : null, started.Elapsed));
-                last = size;
+                var size = LiveStreams.CurrentLength(LiveStreams.RecordedFile(work, stem));
+                var now = started.Elapsed;
+                // Média desde o início: segmentos chegam em rajadas, então a taxa por intervalo oscila até zero.
+                double? speed = size > 0 && now.TotalSeconds >= 1 ? size / now.TotalSeconds : null;
+                if (size > last) last = size;
+                progress?.Report(DownloadTelemetry.Recording(last, speed, now));
             }
             await Task.WhenAll(stdout, stderr).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             var recorded = LiveStreams.RecordedFile(work, stem);
             if (recorded == null)
-                throw new IOException($"A gravação ao vivo terminou sem dados (código {(live.StopRequested ? "parada manual" : process.ExitCode.ToString())}).");
+            {
+                string detail; lock (tail) detail = string.Join(" | ", tail);
+                throw new IOException($"A gravação ao vivo terminou sem dados ({(live.StopRequested ? "parada manual" : "código " + process.ExitCode)}). {detail}".Trim());
+            }
             await FinalizeLiveAsync(recorded.FullName, final, format, token).ConfigureAwait(false);
         }
         finally { live.IsRecording = false; }

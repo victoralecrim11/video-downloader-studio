@@ -9,9 +9,9 @@ O Studio grava transmissões ao vivo pela mesma fila de downloads, no Windows (W
    - **YouTube**: `yt-dlp --print live_status`; `is_live` é ao vivo. Lives agendadas (`is_upcoming`) e lives dentro de playlists continuam ignoradas na importação.
    - Se a consulta falhar, a aula segue pelo download normal.
 2. A gravação começa do momento atual (não volta ao início da live):
-   - HLS: `N_m3u8DL-RE --live-real-time-merge --live-pipe-mux --live-keep-segments false`, que grava um único TS durante a live.
+   - HLS: `N_m3u8DL-RE --live-take-count 3 --live-real-time-merge --live-pipe-mux --live-keep-segments false`, que começa perto da borda ao vivo e grava um único TS durante a live.
    - YouTube: `yt-dlp --hls-use-mpegts --no-part`, também em TS.
-3. A linha mostra **Gravando ao vivo · tempo · MB** e a velocidade medida.
+3. A linha mostra **● Ao vivo tempo · MB** e a velocidade média da gravação. No Windows, **Parar e salvar** funciona com a linha ou uma célula selecionada; com uma única gravação em andamento, não é preciso selecionar.
 4. A gravação termina quando:
    - você seleciona a aula e clica **Parar e salvar**;
    - a live termina (a playlist ganha `#EXT-X-ENDLIST`);
@@ -23,5 +23,7 @@ O Studio grava transmissões ao vivo pela mesma fila de downloads, no Windows (W
 ## Limitações conhecidas
 
 - O processo do motor é encerrado ao parar; os últimos segundos ainda em buffer podem ficar fora do arquivo.
+- Uma falha da live (403, 404) sem nada gravado mostra as últimas linhas do motor no erro.
+- A consulta do YouTube (`live_status`) leva alguns segundos antes de a gravação começar.
 - O limite de velocidade não é aplicado a gravações ao vivo.
 - Lives do YouTube com DRM, restritas por login ou membros não são suportadas (o Studio não envia cookies).

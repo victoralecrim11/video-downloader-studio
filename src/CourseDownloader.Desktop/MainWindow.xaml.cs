@@ -216,6 +216,8 @@ public partial class MainWindow : Window
     }
     private List<LessonRow> SelectedRows() => LessonGrid.SelectedItems.OfType<LessonRow>()
         .Concat(LessonGrid.SelectedCells.Select(c => c.Item).OfType<LessonRow>()).Distinct().OrderBy(r => r.Ordem).ToList();
+    // Clicar numa célula seleciona só a célula: SelectedItem fica nulo. Usa a linha da célula também.
+    private LessonRow? FocusedRow() => LessonGrid.SelectedItem as LessonRow ?? SelectedRows().FirstOrDefault() ?? LessonGrid.CurrentItem as LessonRow;
     private void SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e) => UpdateSelectionLabel();
     private void CellsChanged(object sender, System.Windows.Controls.SelectedCellsChangedEventArgs e) => UpdateSelectionLabel();
     private void UpdateSelectionLabel()
@@ -1074,19 +1076,27 @@ public partial class MainWindow : Window
     }
     private void PauseClick(object sender, RoutedEventArgs e)
     {
-        if (LessonGrid.SelectedItem is LessonRow row && gates.TryGetValue(row.Ordem, out var gate) &&
+        if (FocusedRow() is LessonRow row && gates.TryGetValue(row.Ordem, out var gate) &&
             (row.Status == "Baixando..." || row.Status == "Na fila" || row.Status.StartsWith("Nova tentativa")))
         { gate.Pause(); row.Status = "Pausado"; row.ResetTelemetry(); RefreshMetrics(); }
     }
     private void StopLiveClick(object sender, RoutedEventArgs e)
     {
-        if (LessonGrid.SelectedItem is LessonRow row && gates.TryGetValue(row.Ordem, out var gate) && gate.Live.IsRecording && LiveStreams.IsRecordingStatus(row.Status))
-        { gate.Live.RequestStop(); row.Status = LiveStreams.SavingStatus; RefreshMetrics(); }
-        else Summary.Text = "Selecione uma aula com estado \"Gravando ao vivo\" para parar e salvar.";
+        var recording = SelectedRows().Append(FocusedRow()).OfType<LessonRow>().Distinct()
+            .Where(r => gates.TryGetValue(r.Ordem, out var g) && g.Live.IsRecording && LiveStreams.IsRecordingStatus(r.Status)).ToList();
+        // Com nada selecionado e uma única gravação em andamento, para essa.
+        if (recording.Count == 0 && rows.Where(r => LiveStreams.IsRecordingStatus(r.Status)).ToList() is [var only]) recording.Add(only);
+        if (recording.Count == 0)
+        {
+            MessageBox.Show("Selecione uma aula com estado \"Ao vivo\" para parar e salvar.", "Video Downloader Studio", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        foreach (var row in recording) { gates[row.Ordem].Live.RequestStop(); row.Status = LiveStreams.SavingStatus; }
+        RefreshMetrics();
     }
     private void ResumeClick(object sender, RoutedEventArgs e)
     {
-        if (LessonGrid.SelectedItem is LessonRow row && gates.TryGetValue(row.Ordem, out var gate) && gate.IsPaused)
+        if (FocusedRow() is LessonRow row && gates.TryGetValue(row.Ordem, out var gate) && gate.IsPaused)
         { gate.Resume(); row.Status = "Na fila"; RefreshMetrics(); }
     }
     private void SetBusy(bool busy)

@@ -254,7 +254,7 @@ public sealed class StudioWindow : Window
         stopLive.Click+=(_,_)=>{
             if(list.SelectedItem is LessonRow row&&gates.TryGetValue(row,out var gate)&&gate.Live.IsRecording&&LiveStreams.IsRecordingStatus(row.State))
             {gate.Live.RequestStop();row.Update(LiveStreams.SavingStatus);Refresh();}
-            else status.Text="Selecione uma aula com estado \"Gravando ao vivo\" para parar e salvar.";
+            else status.Text="Selecione uma aula com estado \"Ao vivo\" para parar e salvar.";
         };
         resume.Click+=(_,_)=>{if(list.SelectedItem is LessonRow row&&gates.TryGetValue(row,out var gate)){gate.Resume();row.Update("Aguardando",0);Refresh();}};
         Closing += (_, e) => {
@@ -480,7 +480,7 @@ public sealed class StudioWindow : Window
         Text("Nome da aula",nameof(LessonRow.Title),3,true);
         Text("Módulo da aula",nameof(LessonRow.Module),1.3,true);
         urlColumn=Text("URL",nameof(LessonRow.Url),2,true);urlColumn.IsVisible=false;
-        Text("Situação",nameof(LessonRow.State),126);
+        Text("Situação",nameof(LessonRow.State),190);
         list.Columns.Add(new DataGridTemplateColumn{Header="Progresso",Width=new DataGridLength(120),MinWidth=120,IsReadOnly=true,
             CellTemplate=new FuncDataTemplate<LessonRow>((_,_)=>{
                 var bar=new ProgressBar{Minimum=0,Maximum=100,Height=16,VerticalAlignment=VerticalAlignment.Center};
