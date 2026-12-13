@@ -1029,7 +1029,13 @@ public partial class MainWindow : Window
                     }
                 }
                 catch (OperationCanceledException) { row.Status = "Cancelado"; row.ResetTelemetry(); }
-                catch (Exception) { row.Status = "Falhou - tente novamente"; row.ResetTelemetry(); }
+                catch (Exception ex)
+                {
+                    // O motivo fica visível na coluna Situação (e no tooltip), não só "falhou".
+                    var reason = ex is IOException or FormatException or FileNotFoundException ? ex.Message.ReplaceLineEndings(" ") : "";
+                    row.Status = reason.Length == 0 ? "Falhou - tente novamente" : "Falhou: " + (reason.Length > 300 ? reason[..300] + "…" : reason);
+                    row.ResetTelemetry();
+                }
                 finally { RefreshMetrics(); }
             }, token);
             var remainingWorkspaces = PruneWorkspaces(manifest, root, direct);

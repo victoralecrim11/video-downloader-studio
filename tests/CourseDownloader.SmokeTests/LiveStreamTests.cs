@@ -27,6 +27,19 @@ internal static class LiveStreamTests
         gate.Live.RequestStop();
         check(gate.Live.StopRequested && gate.Live.StopToken.IsCancellationRequested, "Parar e salvar sinaliza o motor");
         check(LiveStreams.FinalizeArguments(OutputFormat.Mp4).Contains("copy"), "MP4 ao vivo é remux sem recodificar");
+        var join = LiveStreams.JoinTracksArguments(["a.live.ts", "a.live.pt.m4a"], "a.joined.mkv");
+        check(join.Count(x => x == "-i") == 2 && join.Contains("1:a:0?") && join.Contains("0:v:0?") && join[^1] == "a.joined.mkv", "Faixas separadas são juntadas sem recodificar");
+        check(!LiveStreams.HlsRecordArguments("https://x/l.m3u8", "w", "a", "ffmpeg").Contains("--live-pipe-mux"), "HLS ao vivo sem pipe mux");
+        var dir = Directory.CreateTempSubdirectory("live-files-").FullName;
+        try
+        {
+            File.WriteAllBytes(Path.Combine(dir, "a.live.pt.m4a"), new byte[50]);
+            File.WriteAllBytes(Path.Combine(dir, "a.live.ts"), new byte[10]);
+            File.WriteAllBytes(Path.Combine(dir, "a.live.pt.vtt"), new byte[10]);
+            var files = LiveStreams.RecordedFiles(dir, "a");
+            check(files.Count == 2 && files[0].Name == "a.live.ts" && LiveStreams.RecordedLength(dir, "a") == 60, "Faixas gravadas: vídeo primeiro, legenda ignorada");
+        }
+        finally { Directory.Delete(dir, true); }
         return Task.CompletedTask;
     }
 }

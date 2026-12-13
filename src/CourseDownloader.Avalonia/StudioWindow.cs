@@ -532,7 +532,7 @@ public sealed class StudioWindow : Window
     private static Task RunSync(Action action) { action(); return Task.CompletedTask; }
     private void Refresh()
     {
-        StudioCounters.Render(counters,$"Aulas: {rows.Count} | Selecionadas: {list.SelectedItems.Count} | Ativas: {rows.Count(r=>r.State=="Baixando"||LiveStreams.IsRecordingStatus(r.State))} | Concluídas/locais: {rows.Count(r => r.Percent == 100)} | Falhas: {rows.Count(r => r.State == "Falhou")} | Pausadas: {rows.Count(r=>r.State=="Pausado")}");
+        StudioCounters.Render(counters,$"Aulas: {rows.Count} | Selecionadas: {list.SelectedItems.Count} | Ativas: {rows.Count(r=>r.State=="Baixando"||LiveStreams.IsRecordingStatus(r.State))} | Concluídas/locais: {rows.Count(r => r.Percent == 100)} | Falhas: {rows.Count(r => r.State.StartsWith("Falhou",StringComparison.Ordinal))} | Pausadas: {rows.Count(r=>r.State=="Pausado")}");
         totalProgress.Value = rows.Count == 0 ? 0 : rows.Average(r => r.Percent);
     }
     private string Root() => ExistingVideos.NormalizeRoot(root.Text ?? "");
@@ -894,7 +894,11 @@ public sealed class StudioWindow : Window
                     }
                 }
                 catch(OperationCanceledException){row.Update("Cancelado");}
-                catch(Exception){row.Update("Falhou");}
+                catch(Exception ex)
+                {
+                    var reason=ex is IOException or FormatException?ex.Message.ReplaceLineEndings(" "):"";
+                    row.Update(reason.Length==0?"Falhou":"Falhou: "+(reason.Length>300?reason[..300]+"…":reason));
+                }
                 finally{gates.Remove(row);gate.Dispose();Refresh();}
             }
             await DownloadQueue.RunAsync(pending,limit,Work,token);

@@ -115,8 +115,10 @@ public static class LiveStreams
         "--auto-select", "--ffmpeg-binary-path", ffmpeg,
         // Começa perto da borda ao vivo (padrão do motor: 16 segmentos já publicados).
         "--live-take-count", "3",
-        // Mux em tempo real para um único TS: o arquivo é utilizável mesmo se o processo for encerrado.
-        "--live-real-time-merge", "--live-pipe-mux", "--live-keep-segments", "false",
+        // Junta cada faixa em tempo real no seu arquivo (utilizável mesmo se o processo for encerrado).
+        // Sem --live-pipe-mux: com faixas separadas, o pipe só cria o TS quando todas chegam, e no teste
+        // real o arquivo às vezes não apareceu em 60 s. O mux das faixas é feito na finalização.
+        "--live-real-time-merge", "--live-keep-segments", "false",
         "--no-ansi-color", "--thread-count", "4"
     ];
 
@@ -153,12 +155,30 @@ public static class LiveStreams
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { file.Refresh(); return file.Exists ? file.Length : 0; }
     }
 
-    /// <summary>Maior arquivo gravado na pasta de trabalho (fora de tmp), ou null.</summary>
-    public static FileInfo? RecordedFile(string work, string stem)
+    private static readonly HashSet<string> AudioExtensions = new(StringComparer.OrdinalIgnoreCase) { ".m4a", ".aac" };
+
+    /// <summary>
+    /// Faixas gravadas na pasta de trabalho (fora de tmp), vídeo primeiro e depois por tamanho.
+    /// O motor grava uma faixa por arquivo (ex.: aula.live.ts e aula.live.pt.m4a).
+    /// </summary>
+    public static IReadOnlyList<FileInfo> RecordedFiles(string work, string stem)
     {
-        if (!Directory.Exists(work)) return null;
+        if (!Directory.Exists(work)) return [];
         return new DirectoryInfo(work).EnumerateFiles(stem + ".live*", SearchOption.TopDirectoryOnly)
-            .Where(f => RecordedExtensions.Contains(f.Extension) && f.Length > 0)
-            .OrderByDescending(f => f.Length).FirstOrDefault();
+            .Where(f => RecordedExtensions.Contains(f.Extension) && CurrentLength(f) > 0)
+            .OrderBy(f => AudioExtensions.Contains(f.Extension)).ThenByDescending(CurrentLength).ToList();
+    }
+
+    public static long RecordedLength(string work, string stem) => RecordedFiles(work, stem).Sum(CurrentLength);
+
+    /// <summary>Junta as faixas gravadas num MKV sem recodificar (vídeo da primeira, áudio de todas).</summary>
+    internal static string[] JoinTracksArguments(IReadOnlyList<string> inputs, string output)
+    {
+        var args = new List<string> { "-nostdin", "-hide_banner", "-loglevel", "error" };
+        foreach (var input in inputs) args.AddRange(["-fflags", "+genpts+discardcorrupt", "-i", input]);
+        args.AddRange(["-map", "0:v:0?", "-map", "0:a:0?"]);
+        for (var i = 1; i < inputs.Count; i++) args.AddRange(["-map", $"{i}:a:0?"]);
+        args.AddRange(["-c", "copy", "-n", output]);
+        return args.ToArray();
     }
 }

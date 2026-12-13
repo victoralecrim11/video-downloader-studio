@@ -91,6 +91,9 @@ public sealed class DownloadEngine(string executable, string ffmpeg, string? ytD
         IProgress<DownloadTelemetry>? progress)
     {
         foreach (var stale in Directory.EnumerateFiles(work, stem + ".live*")) File.Delete(stale);
+        // Segmentos de uma tentativa anterior não servem para a gravação nova e só ocupam espaço.
+        var tmp = Path.Combine(work, "tmp");
+        if (Directory.Exists(tmp)) Directory.Delete(tmp, recursive: true);
         var final = Path.Combine(work, stem + OutputFormats.Extension(format));
         if (File.Exists(final)) File.Delete(final);
         var info = new ProcessStartInfo(motor)
@@ -124,7 +127,7 @@ public sealed class DownloadEngine(string executable, string ffmpeg, string? ytD
             while (!exited.IsCompleted)
             {
                 await Task.WhenAny(exited, Task.Delay(TimeSpan.FromSeconds(2))).ConfigureAwait(false);
-                var size = LiveStreams.CurrentLength(LiveStreams.RecordedFile(work, stem));
+                var size = LiveStreams.RecordedLength(work, stem);
                 var now = started.Elapsed;
                 // Média desde o início: segmentos chegam em rajadas, então a taxa por intervalo oscila até zero.
                 double? speed = size > 0 && now.TotalSeconds >= 1 ? size / now.TotalSeconds : null;
@@ -133,13 +136,22 @@ public sealed class DownloadEngine(string executable, string ffmpeg, string? ytD
             }
             await Task.WhenAll(stdout, stderr).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
-            var recorded = LiveStreams.RecordedFile(work, stem);
-            if (recorded == null)
+            var recorded = LiveStreams.RecordedFiles(work, stem);
+            if (recorded.Count == 0)
             {
                 string detail; lock (tail) detail = string.Join(" | ", tail);
                 throw new IOException($"A gravação ao vivo terminou sem dados ({(live.StopRequested ? "parada manual" : "código " + process.ExitCode)}). {detail}".Trim());
             }
-            await FinalizeLiveAsync(recorded.FullName, final, format, token).ConfigureAwait(false);
+            var source = recorded[0].FullName;
+            if (recorded.Count > 1)
+            {
+                source = Path.Combine(work, stem + ".joined.mkv");
+                if (File.Exists(source)) File.Delete(source);
+                await RunFfmpegAsync(LiveStreams.JoinTracksArguments(recorded.Select(f => f.FullName).ToList(), source), source,
+                    "FFmpeg não juntou as faixas da gravação ao vivo", token).ConfigureAwait(false);
+            }
+            await FinalizeLiveAsync(source, final, format, token).ConfigureAwait(false);
+            if (Directory.Exists(tmp)) try { Directory.Delete(tmp, recursive: true); } catch (IOException) { }
         }
         finally { live.IsRecording = false; }
         File.Move(final, target, overwrite: false);
@@ -147,12 +159,15 @@ public sealed class DownloadEngine(string executable, string ffmpeg, string? ytD
         return "Concluído";
     }
 
-    private async Task FinalizeLiveAsync(string input, string output, OutputFormat format, CancellationToken token)
+    private Task FinalizeLiveAsync(string input, string output, OutputFormat format, CancellationToken token) =>
+        RunFfmpegAsync(new[] { "-nostdin", "-hide_banner", "-loglevel", "error", "-fflags", "+genpts+discardcorrupt", "-i", input }
+            .Concat(LiveStreams.FinalizeArguments(format)).Append("-n").Append(output).ToArray(), output,
+            $"FFmpeg não finalizou a gravação ao vivo. A gravação bruta foi mantida em {input}", token);
+
+    private async Task RunFfmpegAsync(string[] arguments, string output, string failure, CancellationToken token)
     {
         var info = new ProcessStartInfo(ffmpeg) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
-        foreach (var argument in new[] { "-nostdin", "-hide_banner", "-loglevel", "error", "-fflags", "+genpts+discardcorrupt", "-i", input }
-                     .Concat(LiveStreams.FinalizeArguments(format)).Append("-n").Append(output))
-            info.ArgumentList.Add(argument);
+        foreach (var argument in arguments) info.ArgumentList.Add(argument);
         using var process = Process.Start(info) ?? throw new IOException("Não foi possível iniciar FFmpeg.");
         var stderr = process.StandardError.ReadToEndAsync(); var stdout = process.StandardOutput.ReadToEndAsync();
         using var registration = token.Register(() => { try { if (!process.HasExited) process.Kill(true); } catch (InvalidOperationException) { } catch (System.ComponentModel.Win32Exception) { } });
@@ -162,7 +177,7 @@ public sealed class DownloadEngine(string executable, string ffmpeg, string? ytD
         if (process.ExitCode != 0 || !File.Exists(output) || new FileInfo(output).Length == 0)
         {
             try { if (File.Exists(output)) File.Delete(output); } catch (IOException) { }
-            throw new IOException($"FFmpeg não finalizou a gravação ao vivo (código {process.ExitCode}). A gravação bruta foi mantida em {input}. {error[..Math.Min(error.Length, 300)]}");
+            throw new IOException($"{failure} (código {process.ExitCode}). {error[..Math.Min(error.Length, 300)]}");
         }
     }
 
