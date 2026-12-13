@@ -119,6 +119,17 @@ Invalid(()=>MediaSources.YouTubeUrl("https://youtube.com.evil.test/watch?v=abcde
 Invalid(()=>CourseManifest.FromText("https://www.youtube.com/playlist?list=PLtest","C"),"Playlist requires selective import");
 var ytFixture=MediaSources.ParseYouTubeMetadata("""{"title":"Playlist","entries":[{"id":"abcdefghijk","title":"First"},{"id":"lmnopqrstuv","title":"Second"},{"id":"abcdefghijk","title":"Duplicate"},{"id":"12345678901","title":"Private","availability":"private"}]}""",true);
 Check(ytFixture.Aulas.Count==2&&ytFixture.Aulas[1].Ordem==2,"Selective playlist metadata filters duplicates and private videos");
+// Playlists grandes (ex.: uploads da Lofi Girl, 523 vídeos) não são mais recusadas; acima do limite lista os primeiros.
+static string YtId(int i)=>"v"+i.ToString("D10",System.Globalization.CultureInfo.InvariantCulture);
+static string YtList(int n)=>"{\"title\":\"Grande\",\"entries\":["+string.Join(",",Enumerable.Range(1,n).Select(i=>$"{{\"id\":\"{YtId(i)}\",\"title\":\"V{i}\"}}"))+"]}";
+var yt523=MediaSources.ParseYouTubeMetadata(YtList(523),true);
+Check(yt523.Aulas.Count==523&&!yt523.ConsultaLimitada&&MediaSources.InspectSummary(yt523).StartsWith("523 vídeo(s)"),"YouTube playlist with 523 videos is accepted");
+var ytOver=MediaSources.ParseYouTubeMetadata(YtList(MediaSources.MaxPlaylistVideos+1),true);
+Check(ytOver.Aulas.Count==MediaSources.MaxPlaylistVideos&&ytOver.ConsultaLimitada&&ytOver.Aulas[^1].Url.EndsWith(YtId(MediaSources.MaxPlaylistVideos))
+    &&MediaSources.InspectSummary(ytOver).Contains("primeiros "+MediaSources.MaxPlaylistVideos),"Playlist above the limit lists the first videos and warns");
+Check(!System.Text.Json.JsonSerializer.Serialize(ytOver).Contains("ConsultaLimitada"),"Limit flag is not saved in exported manifests");
+var pageOver=MediaSources.ParsePageMetadata("{\"_type\":\"playlist\",\"title\":\"Canal\",\"entries\":["+string.Join(",",Enumerable.Range(1,MediaSources.MaxPlaylistVideos+1).Select(i=>$"{{\"url\":\"https://vimeo.com/{i}\",\"title\":\"A{i}\"}}"))+"]}","https://vimeo.com/canal",true);
+Check(pageOver.Aulas.Count==MediaSources.MaxPlaylistVideos&&pageOver.ConsultaLimitada,"Page playlist above the limit lists the first videos");
 var localOnly = new CourseManifest("Curso", null, new List<Lesson> { new(1, "Aula", ""), new(2, "Outra", "invalid") });
 Check(CourseManifest.Validate(localOnly, organizeOnly: true).Aulas.Count == 2, "Organization ignores URL validation");
 Invalid(() => CourseManifest.Validate(localOnly), "Network still requires valid URLs");

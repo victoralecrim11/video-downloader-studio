@@ -18,6 +18,10 @@ public sealed record CourseManifest(string Curso, string? Modulo, List<Lesson> A
     /// <summary>Formato sugerido para o download (mp4, mkv, webm, mp3, m4a ou opus). Ausente significa MP4.</summary>
     public string? Formato { get; init; }
 
+    /// <summary>A consulta ao yt-dlp parou no limite de vídeos por playlist; só os primeiros foram listados. Não é salvo.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool ConsultaLimitada { get; init; }
+
     /// <summary>Cópia sem cabeçalhos capturados (cookies), para exportar em arquivo.</summary>
     public CourseManifest WithoutCapturedHeaders() => this with { Aulas = Aulas.Select(a => a with { Cabecalhos = null }).ToList() };
 

@@ -21,6 +21,11 @@ public static class MediaSources
         => (tipo ?? "").Trim().ToLowerInvariant() is "hls" or "dash" or "video" or "audio" or "pagina" ? tipo!.Trim().ToLowerInvariant() : null;
     /// <summary>Dica gravada nas aulas que vieram da consulta de uma página: o download vai direto ao yt-dlp.</summary>
     public const string PageHint = "pagina";
+    /// <summary>
+    /// Máximo de vídeos lidos de uma playlist ou canal. Acima disso a consulta traz os primeiros
+    /// e marca o resultado com <see cref="CourseManifest.ConsultaLimitada"/>, em vez de recusar a lista inteira.
+    /// </summary>
+    public const int MaxPlaylistVideos = 5000;
     public static bool IsYouTube(string url)
         => Uri.TryCreate(url, UriKind.Absolute, out var uri) && IsYouTubeHost(uri.Host);
     private static bool IsYouTubeHost(string host) => host is "youtube.com" or "www.youtube.com" or "m.youtube.com" or "youtu.be";
@@ -117,7 +122,7 @@ public static class MediaSources
             RedirectStandardOutput=true,RedirectStandardError=true};
         foreach(var arg in new[]{"--ignore-config","--no-plugin-dirs","--skip-download","--dump-single-json",
             "--no-cache-dir","--socket-timeout","20","--retries","1","--flat-playlist",
-            playlist?"--yes-playlist":"--no-playlist","--playlist-end","501","--",url})
+            playlist?"--yes-playlist":"--no-playlist","--playlist-end",(MaxPlaylistVideos+1).ToString(System.Globalization.CultureInfo.InvariantCulture),"--",url})
             info.ArgumentList.Add(arg);
         using var p=Process.Start(info)??throw new IOException("Não foi possível iniciar yt-dlp.");
         var stdout=p.StandardOutput.ReadToEndAsync();var stderr=p.StandardError.ReadToEndAsync();
@@ -142,7 +147,8 @@ public static class MediaSources
         if(isList&&!playlist)
             throw new FormatException("Este link é uma playlist ou canal. Escolha \"Playlist\" para listar os vídeos.");
         var items=isList?root.GetProperty("entries").EnumerateArray().ToArray():new[]{root};
-        if(items.Length>500)throw new FormatException("A consulta suporta até 500 vídeos por playlist.");
+        var limited=items.Length>MaxPlaylistVideos;
+        if(limited)items=items[..MaxPlaylistVideos];
         var seen=new HashSet<string>(StringComparer.Ordinal);
         var lessons=new List<Lesson>();
         foreach(var e in items)
@@ -163,8 +169,14 @@ public static class MediaSources
         if(lessons.Count==0)throw new FormatException("Nenhum vídeo disponível na consulta.");
         var name=Field(root,"title");
         if(string.IsNullOrWhiteSpace(name))name=Field(root,"extractor_key")??new Uri(pageUrl).Host;
-        return CourseManifest.Validate(new(name.Trim(),null,lessons));
+        return CourseManifest.Validate(new(name.Trim(),null,lessons){ConsultaLimitada=limited});
     }
+
+    /// <summary>Texto de status após a consulta, avisando quando a lista foi cortada no limite.</summary>
+    public static string InspectSummary(CourseManifest manifest)
+        => manifest.ConsultaLimitada
+            ? $"{manifest.Aulas.Count} vídeo(s) encontrado(s) nos primeiros {MaxPlaylistVideos} da playlist (o restante não foi listado). Selecione os desejados."
+            : $"{manifest.Aulas.Count} vídeo(s) encontrado(s). Selecione os desejados.";
 
     public static CourseManifest ParseYouTubeMetadata(string json,bool playlist)
     {
@@ -172,7 +184,8 @@ public static class MediaSources
         var root=doc.RootElement;
         static string? Field(JsonElement e,string name)=>e.ValueKind==JsonValueKind.Object&&e.TryGetProperty(name,out var v)&&v.ValueKind==JsonValueKind.String?v.GetString():null;
         var items=playlist?root.GetProperty("entries").EnumerateArray().ToArray():new[]{root};
-        if(items.Length>500)throw new FormatException("A consulta suporta até 500 vídeos por playlist.");
+        var limited=items.Length>MaxPlaylistVideos;
+        if(limited)items=items[..MaxPlaylistVideos];
         var seen=new HashSet<string>(StringComparer.Ordinal);
         var lessons=new List<Lesson>();
         foreach(var e in items)
@@ -186,6 +199,6 @@ public static class MediaSources
             lessons.Add(new(lessons.Count+1,title,"https://www.youtube.com/watch?v="+id));
         }
         if(lessons.Count==0)throw new FormatException("Nenhum vídeo disponível na consulta.");
-        return CourseManifest.Validate(new(Field(root,"title")??"YouTube",null,lessons));
+        return CourseManifest.Validate(new(Field(root,"title")??"YouTube",null,lessons){ConsultaLimitada=limited});
     }
 }
