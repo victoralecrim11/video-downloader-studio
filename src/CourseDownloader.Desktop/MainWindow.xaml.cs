@@ -988,10 +988,12 @@ public partial class MainWindow : Window
                         global.ThrowIfCancellationRequested();
                         await gate.WaitAsync(global);
                         row.Status = "Na fila"; RefreshMetrics();
-                        var acquired = false;
+                        QueueSlot? slot = null;
                         try
                         {
-                            if (slots != null) { await slots.WaitAsync(global); acquired = true; }
+                            slot = await QueueSlot.AcquireAsync(slots, global);
+                            // Live em gravação devolve a vaga: os outros vídeos da playlist seguem baixando.
+                            gate.Live.RecordingStarted = slot.Release;
                             if (gate.IsPaused) continue;
                             var attempt = gate.Begin(global);
                             var currentGeneration = ++generation;
@@ -1027,7 +1029,8 @@ public partial class MainWindow : Window
                         {
                             generation++;
                             gate.End();
-                            if (acquired) slots!.Release();
+                            gate.Live.RecordingStarted = null;
+                            slot?.Release();
                             RefreshMetrics();
                         }
                         if (row.Status.StartsWith("Nova tentativa")) await Task.Delay(TimeSpan.FromSeconds(3 * failures), global);

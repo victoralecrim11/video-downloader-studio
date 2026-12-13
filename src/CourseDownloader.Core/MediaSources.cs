@@ -99,9 +99,8 @@ public static class MediaSources
             var id=Field(e,"id");var title=Field(e,"title");
             if(!VideoId(id)||string.IsNullOrWhiteSpace(title)||!seen.Add(id!))continue;
             if(Field(e,"availability") is "private" or "premium_only" or "subscriber_only" or "needs_auth")continue;
-            // Lives em andamento entram só na consulta de um vídeo (gravação em tempo real); em playlists e agendadas, não.
-            var liveStatus=Field(e,"live_status");
-            if(liveStatus=="is_upcoming"||(playlist&&liveStatus=="is_live"))continue;
+            // Lives em andamento entram (são gravadas em tempo real, também dentro de playlists); agendadas, não.
+            if(Field(e,"live_status")=="is_upcoming")continue;
             if(title is "[Private video]" or "[Deleted video]")continue;
             lessons.Add(new(lessons.Count+1,title,"https://www.youtube.com/watch?v="+id));
         }

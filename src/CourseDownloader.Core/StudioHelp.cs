@@ -41,7 +41,7 @@ public static class StudioHelp
         "Ocultar tabela" => "Recolhe a tabela para dar espaço às configurações.",
         "Baixar / tentar novamente" => "Inicia downloads autorizados ou tenta novamente os que falharam.",
         "Unir vídeos existentes" => "Gera compilados dos MP4 existentes, preservando os originais.",
-        "Parar e salvar" => "Encerra a gravação ao vivo selecionada e salva o que já foi gravado.",
+        "Parar e salvar" => "Encerra a gravação ao vivo selecionada: grava o trecho que ainda está chegando (até 20 s) e salva o arquivo.",
         "Pausar aula" => "Pausa o download selecionado.",
         "Retomar aula" => "Retoma o download selecionado.",
         "Cancelar operação" => "Cancela a operação ativa.",

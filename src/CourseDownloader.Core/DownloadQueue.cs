@@ -12,6 +12,24 @@ public static class DownloadQueue
     }
 }
 
+/// <summary>
+/// Vaga ocupada na fila. Pode ser devolvida antes do fim (uma live em gravação libera a vaga
+/// para os outros vídeos); devolver de novo não faz nada.
+/// </summary>
+public sealed class QueueSlot
+{
+    private readonly SemaphoreSlim? slots;
+    private int held;
+    private QueueSlot(SemaphoreSlim? slots) { this.slots = slots; held = slots == null ? 0 : 1; }
+    public static async Task<QueueSlot> AcquireAsync(SemaphoreSlim? slots, CancellationToken token)
+    {
+        if (slots != null) await slots.WaitAsync(token).ConfigureAwait(false);
+        return new QueueSlot(slots);
+    }
+    public bool Held => Volatile.Read(ref held) == 1;
+    public void Release() { if (Interlocked.Exchange(ref held, 0) == 1) slots!.Release(); }
+}
+
 public sealed class DownloadJobGate : IDisposable
 {
     private TaskCompletionSource<bool>? paused;

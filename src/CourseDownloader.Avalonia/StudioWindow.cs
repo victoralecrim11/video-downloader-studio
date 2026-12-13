@@ -870,7 +870,9 @@ public sealed class StudioWindow : Window
                     while(true)
                     {
                         await gate.WaitAsync(token);
-                        if(slots!=null)await slots.WaitAsync(token);
+                        var slot=await QueueSlot.AcquireAsync(slots,token);
+                        // Live em gravação devolve a vaga: os outros vídeos da playlist seguem baixando.
+                        gate.Live.RecordingStarted=slot.Release;
                         try
                         {
                             if(gate.IsPaused)continue;
@@ -889,7 +891,7 @@ public sealed class StudioWindow : Window
                         }
                         catch(OperationCanceledException) when(!token.IsCancellationRequested){row.Update(gate.IsPaused?"Pausado":"Aguardando");}
                         catch(IOException ex) when(ex is not DownloadFailedException{Permanent:true}&&!token.IsCancellationRequested&&!gate.IsPaused&&!gate.Live.StopRequested&&failures<retryCount){failures++;row.Update($"Nova tentativa {failures}/{retryCount}",0);}
-                        finally{generation++;gate.End();slots?.Release();Refresh();}
+                        finally{generation++;gate.End();gate.Live.RecordingStarted=null;slot.Release();Refresh();}
                         if(row.State.StartsWith("Nova tentativa"))await Task.Delay(TimeSpan.FromSeconds(3*failures),token);
                     }
                 }

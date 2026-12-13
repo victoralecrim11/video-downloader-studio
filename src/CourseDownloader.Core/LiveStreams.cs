@@ -4,7 +4,7 @@ namespace CourseDownloader.Core;
 
 /// <summary>
 /// Controle de uma gravação ao vivo: a interface pede "parar e salvar" e o motor
-/// encerra o processo e finaliza o arquivo com o que já foi gravado.
+/// grava o trecho que ainda está chegando, encerra o processo e finaliza o arquivo.
 /// </summary>
 public sealed class LiveRecordingControl : IDisposable
 {
@@ -12,7 +12,14 @@ public sealed class LiveRecordingControl : IDisposable
     public CancellationToken StopToken => stop.Token;
     public bool StopRequested => stop.IsCancellationRequested;
     /// <summary>Verdadeiro enquanto o motor estiver gravando uma transmissão ao vivo.</summary>
-    public bool IsRecording { get; internal set; }
+    public bool IsRecording { get; private set; }
+    /// <summary>
+    /// Chamado quando a gravação começa. A fila usa para liberar a vaga de download: uma live pode
+    /// durar horas e não deve segurar os outros vídeos da playlist.
+    /// </summary>
+    public Action? RecordingStarted { get; set; }
+    internal void Started() { IsRecording = true; RecordingStarted?.Invoke(); }
+    internal void Finished() => IsRecording = false;
     public void RequestStop() { try { stop.Cancel(); } catch (ObjectDisposedException) { } }
     public void Dispose() => stop.Dispose();
 }
@@ -24,6 +31,21 @@ public static class LiveStreams
     public static bool IsRecordingStatus(string? status) => status?.StartsWith(RecordingPrefix, StringComparison.Ordinal) == true;
     public static string RecordingStatus(DownloadTelemetry sample) =>
         $"{RecordingPrefix} {(sample.Elapsed ?? TimeSpan.Zero):hh\\:mm\\:ss} · {(sample.RecordedBytes ?? 0) / 1048576d:0.0} MB";
+
+    /// <summary>Tempo máximo gravando depois do clique em "Parar e salvar", à espera do último trecho.</summary>
+    public static readonly TimeSpan StopGraceLimit = TimeSpan.FromSeconds(20);
+    /// <summary>Tempo para o motor fechar o arquivo depois do Ctrl+C, antes de ser encerrado à força.</summary>
+    public static readonly TimeSpan InterruptTimeout = TimeSpan.FromSeconds(15);
+
+    /// <summary>
+    /// Depois do pedido de parada, a gravação continua até o trecho em andamento chegar ao arquivo.
+    /// HLS: o N_m3u8DL-RE só acrescenta segmentos inteiros, então basta o arquivo crescer uma vez.
+    /// YouTube: o FFmpeg escreve continuamente; espera alguns segundos para o trecho do clique
+    /// (a gravação fica alguns segundos atrás do que o player mostra) e então pede Ctrl+C.
+    /// </summary>
+    public static bool StopGraceOver(MediaKind kind, TimeSpan sinceStop, bool grewSinceStop) =>
+        sinceStop >= StopGraceLimit ||
+        grewSinceStop && sinceStop >= (kind == MediaKind.YouTube ? TimeSpan.FromSeconds(6) : TimeSpan.Zero);
 
     private static readonly HttpClient Http = new(new SocketsHttpHandler { AllowAutoRedirect = true, MaxAutomaticRedirections = 5 })
         { Timeout = TimeSpan.FromSeconds(15) };
