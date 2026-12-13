@@ -12,6 +12,8 @@ namespace CourseDownloader.Desktop;
 
 public sealed class LessonRow(Lesson lesson) : INotifyPropertyChanged
 {
+    // Keeps the type hint and captured headers that the grid does not show.
+    private readonly Lesson source = lesson;
     public int Ordem { get; set; } = lesson.Ordem;
     public string Titulo { get; set; } = lesson.Titulo;
     public string Url { get; set; } = lesson.Url;
@@ -49,7 +51,7 @@ public sealed class LessonRow(Lesson lesson) : INotifyPropertyChanged
     private string status = "Na fila";
     public string Status { get => status; set { status = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Status))); NotifyTelemetry(); } }
     public event PropertyChangedEventHandler? PropertyChanged;
-    public Lesson ToLesson() => new(Ordem, Titulo, Url, Duracao, Modulo);
+    public Lesson ToLesson() => source with { Ordem = Ordem, Titulo = Titulo, Url = Url, Duracao = Duracao, Modulo = Modulo };
 }
 public partial class MainWindow : Window
 {
@@ -845,7 +847,7 @@ public partial class MainWindow : Window
             var manifest = Current();
             var dialog = new SaveFileDialog { Filter = "JSON|*.json", FileName = "curso.json" };
             if (dialog.ShowDialog() == true)
-                File.WriteAllText(dialog.FileName, JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase }));
+                File.WriteAllText(dialog.FileName, JsonSerializer.Serialize(manifest.WithoutCapturedHeaders(), new JsonSerializerOptions { WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase }));
         });
     }
     private void RemoveClick(object sender, RoutedEventArgs e)
@@ -939,8 +941,8 @@ public partial class MainWindow : Window
                 }
                 return;
             }
-            var kinds=manifest.Aulas.Select(a=>MediaSources.Classify(a.Url)).ToHashSet();
-            var engine = new DownloadEngine(kinds.Contains(MediaKind.Hls)?EnginePaths.ResolveDownloader():"",
+            var kinds=manifest.Aulas.Select(a=>MediaSources.Classify(a.Url,a.Tipo)).ToHashSet();
+            var engine = new DownloadEngine(kinds.Contains(MediaKind.Hls)||kinds.Contains(MediaKind.Unknown)?EnginePaths.ResolveDownloader():"",
                 EnginePaths.ResolveFFmpeg(),kinds.Contains(MediaKind.YouTube)?EnginePaths.ResolveTool("yt-dlp.exe","COURSE_STUDIO_YTDLP"):null);
             var selected = rows.ToDictionary(r => r.Ordem);
             var text = Concurrency.Text.Trim();

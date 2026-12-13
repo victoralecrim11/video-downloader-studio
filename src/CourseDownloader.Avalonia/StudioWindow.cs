@@ -577,7 +577,7 @@ public sealed class StudioWindow : Window
         var file=await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions { Title="Exportar manifesto", SuggestedFileName="curso.json", DefaultExtension="json", FileTypeChoices=[new FilePickerFileType("JSON"){Patterns=["*.json"]}] });
         if(file==null)return;
         await using var stream=await file.OpenWriteAsync();stream.SetLength(0);
-        await JsonSerializer.SerializeAsync(stream,manifest,new JsonSerializerOptions{WriteIndented=true});
+        await JsonSerializer.SerializeAsync(stream,manifest.WithoutCapturedHeaders(),new JsonSerializerOptions{WriteIndented=true});
         status.Text="JSON exportado. Pode conter URLs privadas; guarde com cuidado.";
     }
     private void SaveDestination()
@@ -841,8 +841,8 @@ public sealed class StudioWindow : Window
         var limit=DownloadLimit();
         if((limit is null||limit>8)&&!await ConfirmHighConcurrency())return;
         var manifest=Snapshot();var destination=Root();var isDirect=direct.IsChecked==true;
-        var kinds=manifest.Aulas.Select(a=>MediaSources.Classify(a.Url)).ToHashSet();
-        var engine=new DownloadEngine(kinds.Contains(MediaKind.Hls)?ToolPaths.Resolve(downloader.Text,"N_m3u8DL-RE"):"",
+        var kinds=manifest.Aulas.Select(a=>MediaSources.Classify(a.Url,a.Tipo)).ToHashSet();
+        var engine=new DownloadEngine(kinds.Contains(MediaKind.Hls)||kinds.Contains(MediaKind.Unknown)?ToolPaths.Resolve(downloader.Text,"N_m3u8DL-RE"):"",
             ToolPaths.Resolve(ffmpeg.Text,"ffmpeg"),kinds.Contains(MediaKind.YouTube)?ToolPaths.Resolve(null,"yt-dlp"):null);
         var mode=OutputMode;var height=CompilationHeight;var format=DownloadFormat;
         OutputFormats.EnsureCompatible(format,mode,manifest.Aulas.Select(a=>a.Url));

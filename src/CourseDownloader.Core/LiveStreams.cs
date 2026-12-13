@@ -59,15 +59,16 @@ public static class LiveStreams
     /// Consulta a fonte e informa se é uma transmissão ao vivo. Falhas de rede retornam false
     /// para manter o caminho de download normal (o motor reporta o erro real).
     /// </summary>
-    public static async Task<bool> IsLiveAsync(MediaKind kind, string url, string? ytDlp, CancellationToken token)
+    public static async Task<bool> IsLiveAsync(MediaKind kind, string url, string? ytDlp, CancellationToken token,
+        IReadOnlyDictionary<string, string>? headers = null)
     {
         try
         {
             return kind switch
             {
-                MediaKind.Hls => await IsLiveHlsAsync(new Uri(url), token).ConfigureAwait(false),
+                MediaKind.Hls => await IsLiveHlsAsync(new Uri(url), headers, token).ConfigureAwait(false),
                 MediaKind.YouTube when !string.IsNullOrWhiteSpace(ytDlp) && File.Exists(ytDlp) =>
-                    await YouTubeLiveStatusAsync(ytDlp, url, token).ConfigureAwait(false) == "is_live",
+                    await YouTubeLiveStatusAsync(ytDlp, url, token, headers).ConfigureAwait(false) == "is_live",
                 _ => false
             };
         }
@@ -76,11 +77,17 @@ public static class LiveStreams
         { return false; }
     }
 
-    private static async Task<bool> IsLiveHlsAsync(Uri uri, CancellationToken token)
+    private static async Task<bool> IsLiveHlsAsync(Uri uri, IReadOnlyDictionary<string, string>? headers, CancellationToken token)
     {
         for (var depth = 0; depth < 2; depth++)
         {
-            var text = await Http.GetStringAsync(uri, token).ConfigureAwait(false);
+            using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+            // Os mesmos cabeçalhos capturados que o motor recebe (Referer, Cookie...).
+            foreach (var (name, value) in RequestHeaders.Normalize(headers) ?? new Dictionary<string, string>())
+                request.Headers.TryAddWithoutValidation(name, value);
+            using var response = await Http.SendAsync(request, token).ConfigureAwait(false);
+            response.EnsureSuccessStatusCode();
+            var text = await response.Content.ReadAsStringAsync(token).ConfigureAwait(false);
             if (text.Length > 4_000_000) return false;
             switch (IsLiveMediaPlaylist(text))
             {
@@ -94,11 +101,12 @@ public static class LiveStreams
     }
 
     // Só metadados públicos: sem cookies, sem configuração do usuário.
-    public static async Task<string?> YouTubeLiveStatusAsync(string ytDlp, string url, CancellationToken token)
+    public static async Task<string?> YouTubeLiveStatusAsync(string ytDlp, string url, CancellationToken token,
+        IReadOnlyDictionary<string, string>? headers = null)
     {
         var info = new ProcessStartInfo(ytDlp) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
-        foreach (var a in new[] { "--ignore-config", "--no-plugin-dirs", "--no-cache-dir", "--no-playlist", "--skip-download",
-                     "--socket-timeout", "20", "--print", "live_status", "--", MediaSources.YouTubeUrl(url, false) })
+        foreach (var a in (string[])["--ignore-config", "--no-plugin-dirs", "--no-cache-dir", "--no-playlist", "--skip-download",
+                     "--socket-timeout", "20", .. RequestHeaders.YtDlpArguments(headers), "--print", "live_status", "--", MediaSources.YouTubeUrl(url, false)])
             info.ArgumentList.Add(a);
         using var p = Process.Start(info) ?? throw new IOException("Não foi possível iniciar yt-dlp.");
         var stdout = p.StandardOutput.ReadToEndAsync(); var stderr = p.StandardError.ReadToEndAsync();
@@ -109,9 +117,10 @@ public static class LiveStreams
         return p.ExitCode == 0 ? output.Trim().Split('\n').LastOrDefault()?.Trim() : null;
     }
 
-    internal static string[] HlsRecordArguments(string url, string work, string stem, string ffmpeg) =>
+    internal static string[] HlsRecordArguments(string url, string work, string stem, string ffmpeg,
+        IReadOnlyDictionary<string, string>? headers = null) =>
     [
-        url, "--save-dir", work, "--tmp-dir", Path.Combine(work, "tmp"), "--save-name", stem + ".live",
+        url, .. RequestHeaders.HlsArguments(headers), "--save-dir", work, "--tmp-dir", Path.Combine(work, "tmp"), "--save-name", stem + ".live",
         "--auto-select", "--ffmpeg-binary-path", ffmpeg,
         // Começa perto da borda ao vivo (padrão do motor: 16 segmentos já publicados).
         "--live-take-count", "3",
@@ -122,9 +131,11 @@ public static class LiveStreams
         "--no-ansi-color", "--thread-count", "4"
     ];
 
-    internal static string[] YouTubeRecordArguments(string url, string output, string ffmpeg) =>
+    internal static string[] YouTubeRecordArguments(string url, string output, string ffmpeg,
+        IReadOnlyDictionary<string, string>? headers = null) =>
     [
         "--ignore-config", "--no-plugin-dirs", "--no-playlist", "--no-cache-dir", "--ffmpeg-location", ffmpeg,
+        .. RequestHeaders.YtDlpArguments(headers),
         "--newline", "--no-part", "--hls-use-mpegts", "-f", "b/bv*+ba",
         "-o", output.Replace("%", "%%"), "--", MediaSources.YouTubeUrl(url, false)
     ];

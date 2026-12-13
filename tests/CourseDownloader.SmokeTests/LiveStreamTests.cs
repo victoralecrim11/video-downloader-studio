@@ -40,6 +40,10 @@ internal static class LiveStreamTests
             check(files.Count == 2 && files[0].Name == "a.live.ts" && LiveStreams.RecordedLength(dir, "a") == 60, "Faixas gravadas: vídeo primeiro, legenda ignorada");
         }
         finally { Directory.Delete(dir, true); }
+        var captured = new Dictionary<string, string> { ["Referer"] = "https://site.example/aula" };
+        var hlsArgs = LiveStreams.HlsRecordArguments("https://x/l.m3u8", "w", "a", "ffmpeg", captured);
+        var ytArgs = LiveStreams.YouTubeRecordArguments("https://www.youtube.com/watch?v=abcdefghijk", "o.ts", "ffmpeg", captured);
+        check(hlsArgs.Contains("Referer: https://site.example/aula") && ytArgs.Contains("Referer:https://site.example/aula"), "Gravação ao vivo repassa cabeçalhos capturados");
         return Task.CompletedTask;
     }
 }
