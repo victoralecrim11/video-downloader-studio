@@ -49,7 +49,7 @@ public static class MediaProbe
                     current = next; continue;
                 }
                 if (!response.IsSuccessStatusCode)
-                    throw new IOException($"O servidor respondeu {(int)response.StatusCode} ao identificar o tipo do link. Confira a validade, a permissão e os cabeçalhos capturados.");
+                    throw DownloadFailures.ForStatus((int)response.StatusCode, sent is { Count: > 0 });
                 var buffer = new byte[SniffBytes]; int read = 0;
                 await using (var stream = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false))
                     while (read < buffer.Length && await stream.ReadAsync(buffer.AsMemory(read), token).ConfigureAwait(false) is > 0 and var n)

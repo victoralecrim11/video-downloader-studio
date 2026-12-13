@@ -69,11 +69,16 @@ public sealed class DownloadEngine(string executable, string ffmpeg, string? ytD
         else if(!string.IsNullOrWhiteSpace(maxSpeed)&&kind!=MediaKind.Hls)
             throw new FormatException("O limite de velocidade desta fila é suportado apenas para HLS.");
         using var process = Process.Start(info) ?? throw new InvalidOperationException("Não foi possível iniciar o motor.");
+        // Guarda o motivo reconhecido (403, 404, YouTube privado...) para explicar uma falha.
+        var failures = new DownloadFailures();
         async Task ReadAsync(StreamReader reader)
         {
             // Spectre may redraw progress with CR rather than LF; ReadLineAsync handles both.
             while (await reader.ReadLineAsync().ConfigureAwait(false) is { } line)
+            {
                 if (DownloadTelemetry.Parse(line) is { } sample) progress?.Report(sample);
+                else failures.Observe(line);
+            }
         }
         var stdout = ReadAsync(process.StandardOutput);
         var stderr = ReadAsync(process.StandardError);
@@ -82,7 +87,8 @@ public sealed class DownloadEngine(string executable, string ffmpeg, string? ytD
         await Task.WhenAll(stdout, stderr).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
         if (process.ExitCode != 0 || !File.Exists(output) || new FileInfo(output).Length == 0)
-            throw new IOException($"Motor retornou código {process.ExitCode} ou não produziu o arquivo. Confira a validade e a permissão do link.");
+            throw failures.Explain(headers != null) ?? new IOException(
+                $"Motor retornou código {process.ExitCode} ou não produziu o arquivo. Confira a validade e a permissão do link. {failures.Tail}".Trim());
         if (output != final)
         {
             await ConvertAsync(ffmpeg, output, final, format, token).ConfigureAwait(false);
@@ -119,11 +125,10 @@ public sealed class DownloadEngine(string executable, string ffmpeg, string? ytD
         try
         {
             // Guarda as últimas linhas do motor para explicar uma falha (403, 404, formato).
-            var tail = new Queue<string>();
+            var failures = new DownloadFailures();
             async Task Drain(StreamReader reader)
             {
-                while (await reader.ReadLineAsync().ConfigureAwait(false) is { } line)
-                    if (!string.IsNullOrWhiteSpace(line)) lock (tail) { tail.Enqueue(line.Trim()); while (tail.Count > 6) tail.Dequeue(); }
+                while (await reader.ReadLineAsync().ConfigureAwait(false) is { } line) failures.Observe(line);
             }
             var stdout = Drain(process.StandardOutput);
             var stderr = Drain(process.StandardError);
@@ -148,8 +153,9 @@ public sealed class DownloadEngine(string executable, string ffmpeg, string? ytD
             var recorded = LiveStreams.RecordedFiles(work, stem);
             if (recorded.Count == 0)
             {
-                string detail; lock (tail) detail = string.Join(" | ", tail);
-                throw new IOException($"A gravação ao vivo terminou sem dados ({(live.StopRequested ? "parada manual" : "código " + process.ExitCode)}). {detail}".Trim());
+                if (!live.StopRequested && failures.Explain(headers != null) is { } reason)
+                    throw new DownloadFailedException("A gravação ao vivo não começou. " + reason.Message, reason.Status, reason.Permanent);
+                throw new IOException($"A gravação ao vivo terminou sem dados ({(live.StopRequested ? "parada manual" : "código " + process.ExitCode)}). {failures.Tail}".Trim());
             }
             var source = recorded[0].FullName;
             if (recorded.Count > 1)

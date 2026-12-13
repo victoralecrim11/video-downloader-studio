@@ -75,6 +75,9 @@ internal static class OutputFormatTests
                     try { ctx = await http.GetContextAsync(); } catch (Exception) { break; }
                     var route = ctx.Request.Url!.AbsolutePath;
                     // Extensionless link that only answers with the headers captured by the browser.
+                    // Links expirados: o FFmpeg recebe 403/404 direto, sem passar pela detecção de tipo.
+                    if (route is "/expirado.mp4" or "/sumiu.mp4")
+                    { ctx.Response.StatusCode = route == "/sumiu.mp4" ? 404 : 403; ctx.Response.Close(); continue; }
                     var guarded = route == "/protegido";
                     if (guarded && (ctx.Request.Headers["Referer"] != "https://curso.test/aula" || ctx.Request.Headers["Cookie"] != "sessao=1"
                         || ctx.Request.UserAgent != "Navegador/1.0"))
@@ -118,6 +121,19 @@ internal static class OutputFormatTests
                     && await engine.DownloadAsync(guardedLesson, guardedFolder, CancellationToken.None) == "Concluído"
                     && await Has(Path.Combine(guardedFolder, "003 - Protegida.mp4"), "v") == 0,
                     "Link sem extensão detectado pelo conteúdo e baixado pelo FFmpeg com Referer, Cookie e User-Agent");
+
+                async Task Expired(Lesson lesson, int status, string expected, string label)
+                {
+                    try { await engine.DownloadAsync(lesson, Path.Combine(root, "expirado"), CancellationToken.None); check(false, label); }
+                    catch (DownloadFailedException ex) { check(ex.Status == status && ex.Permanent && ex.Message.Contains(expected), label + ": " + ex.Message); }
+                }
+                await Expired(new Lesson(4, "Expirada", $"http://127.0.0.1:{port}/expirado.mp4"), 403, "Referer/cookies",
+                    "FFmpeg com 403 vira mensagem clara de link expirado");
+                await Expired(new Lesson(5, "Expirada com cabeçalhos", $"http://127.0.0.1:{port}/expirado.mp4") { Cabecalhos = guardedLesson.Cabecalhos }, 403,
+                    "mesmo com os cabeçalhos", "FFmpeg com 403 e cabeçalhos capturados sugere recapturar");
+                await Expired(new Lesson(6, "Sumiu", $"http://127.0.0.1:{port}/sumiu.mp4"), 404, "não encontrou", "FFmpeg com 404 vira mensagem clara");
+                await Expired(guardedLesson with { Cabecalhos = new Dictionary<string, string> { ["Cookie"] = "sessao=velha" } }, 403, "mesmo com os cabeçalhos",
+                    "Detecção de tipo com 403 usa a mesma mensagem");
 
                 // HLS and YouTube are converted after the MP4 download; exercise that step directly.
                 foreach (var format in new[] { OutputFormat.Mkv, OutputFormat.Opus })
