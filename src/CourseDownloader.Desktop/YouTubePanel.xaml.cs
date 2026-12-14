@@ -112,7 +112,10 @@ public partial class YouTubePanel : UserControl
     internal bool IsBusy => operation != null;
     public YouTubePanel()
     {
-        InitializeComponent(); QueueActions.SizeChanged+=(_,_)=>ResizeOptions(); LoginBrowser.ItemsSource=GoogleLogin.Browsers;LoginBrowser.SelectedIndex=0; Queue.ItemsSource=rows; RefreshCounters();
+        InitializeComponent(); QueueActions.SizeChanged+=(_,_)=>ResizeOptions();
+        AccountSettingsExpander.Expanded+=(_,_)=>{OptionsScroll.Visibility=Visibility.Visible;ResizeOptions();};
+        AccountSettingsExpander.Collapsed+=(_,_)=>{OptionsScroll.Visibility=Visibility.Collapsed;ResizeOptions();};
+        LayoutUpdated+=(_,_)=>ResizeOptions(); LoginBrowser.ItemsSource=GoogleLogin.Browsers;LoginBrowser.SelectedIndex=0; Queue.ItemsSource=rows; RefreshCounters();
         refreshTimer.Tick+=async (_,_)=>{if(IsVisible&&!IsBusy&&service!=null&&rows.Any(r=>r.VideoId!=null&&r.State==UploadState.Received))await QueryStatus(false);};
         Queue.CellEditEnding+=(_,_)=>Dispatcher.BeginInvoke(new Action(SaveQuietly),DispatcherPriority.Background);
         Privacy.SelectionChanged+=(_,_)=>SaveQuietly();PlaylistMode.SelectionChanged+=(_,_)=>{UpdatePlaylistPicker();SaveQuietly();};
@@ -137,19 +140,27 @@ public partial class YouTubePanel : UserControl
     }
     private double OptionsHeight(double height)
     {
+        // Reserve at least two queue rows, plus margins and DPI rounding headroom.
         var desired=Math.Clamp(height*0.31,76,280);
-        // Keep room for the header, actions, status and at least two queue rows.
-        // The rounded frame sits outside the scroller; keep its total footprint within the same budget.
-        var chrome=OptionsFrame.Padding.Top+OptionsFrame.Padding.Bottom+OptionsFrame.Margin.Top+OptionsFrame.Margin.Bottom+OptionsFrame.BorderThickness.Top+OptionsFrame.BorderThickness.Bottom;
-        var available=height-QueueHeaderRow.ActualHeight-QueueFooterRow.ActualHeight-Math.Clamp(height*0.19,60,155)-92;
-        return Math.Max(0,Math.Min(desired,available)-chrome-48);
+        var frameChrome=OptionsFrame.Padding.Top+OptionsFrame.Padding.Bottom+OptionsFrame.Margin.Top+OptionsFrame.Margin.Bottom+OptionsFrame.BorderThickness.Top+OptionsFrame.BorderThickness.Bottom;
+        // Use actual measured header and expander chrome, not a fixed guess.
+        // When the content is hidden its previous ActualHeight may be stale.
+        var expanderChrome=AccountSettingsExpander.IsExpanded&&OptionsScroll.IsVisible
+            ? Math.Max(0,AccountSettingsExpander.ActualHeight-OptionsScroll.ActualHeight)
+            : AccountSettingsExpander.ActualHeight;
+        expanderChrome=Math.Max(36,expanderChrome);
+        var statusBudget=Math.Clamp(height*0.19,60,155)+StatusScroll.Margin.Top+StatusScroll.Margin.Bottom;
+        var available=height-QueueHeaderRow.ActualHeight-QueueFooterRow.ActualHeight-statusBudget-100;
+        return Math.Max(0,Math.Floor(Math.Min(desired,available)-frameChrome-expanderChrome));
     }
     private void FocusQueueChanged(object sender,RoutedEventArgs e)
     {
         if(FocusQueue==null||OptionsScroll==null)return;
         var expanded=FocusQueue.IsChecked==true;
         if(expanded)SetTableHidden(false);
-        OptionsScroll.Visibility=expanded?Visibility.Collapsed:Visibility.Visible;
+        OptionsFrame.Visibility=expanded?Visibility.Collapsed:Visibility.Visible;
+        OptionsScroll.Visibility=expanded||!AccountSettingsExpander.IsExpanded?Visibility.Collapsed:Visibility.Visible;
+        ResizeOptions();
         FocusQueue.Content=expanded?"Restaurar configurações":"Expandir tabela";
     }
     private void SetTableHidden(bool hidden)
@@ -160,6 +171,7 @@ public partial class YouTubePanel : UserControl
         QueueSettingsRow.Height=hidden?new GridLength(1,GridUnitType.Star):GridLength.Auto;
         if(hidden)AccountSettingsExpander.IsExpanded=true;
         OptionsScroll.MaxHeight=hidden?double.PositiveInfinity:OptionsHeight(LayoutRoot.ActualHeight);
+        ResizeOptions();
         HideQueue.Content=hidden?"Mostrar tabela":"Ocultar tabela";
     }
     private void HideQueueClick(object sender,RoutedEventArgs e)
@@ -191,15 +203,15 @@ public partial class YouTubePanel : UserControl
                 throw new InvalidOperationException($"Upload queue clipped at {ActualWidth:0}x{ActualHeight:0}: {initialHeight:0}.");
             var actionsBottom=QueueActions.TranslatePoint(new Point(0,QueueActions.ActualHeight),LayoutRoot).Y;
             var frameTop=OptionsFrame.TranslatePoint(new Point(0,0),LayoutRoot).Y;
-            if(frameTop+0.5<actionsBottom||OptionsScroll.TranslatePoint(new Point(0,0),OptionsFrame).Y<OptionsFrame.Padding.Top-0.5)
+            if(frameTop+0.5<actionsBottom||AccountSettingsExpander.TranslatePoint(new Point(0,0),OptionsFrame).Y<OptionsFrame.Padding.Top-0.5)
                 throw new InvalidOperationException($"YouTube settings frame overlaps the action buttons: frame={frameTop:0.0}, actions={actionsBottom:0.0}.");
             AccountSettingsExpander.IsExpanded=false;
             UpdateLayout();
-            if(Queue.ActualHeight+1<initialHeight||OptionsFrame.ActualHeight>90||PlaylistName.Text!="Playlist de teste")
-                throw new InvalidOperationException("Collapsed YouTube settings did not release space or preserve data.");
+            if(Queue.ActualHeight+1<initialHeight||OptionsFrame.ActualHeight>90||PlaylistName.Text!="Playlist de teste"||OptionsScroll.IsVisible)
+                throw new InvalidOperationException($"Collapsed YouTube settings: queue={Queue.ActualHeight}, initial={initialHeight}, frame={OptionsFrame.ActualHeight}, visible={OptionsScroll.IsVisible}, expanded={AccountSettingsExpander.IsExpanded}, data={PlaylistName.Text}");
             AccountSettingsExpander.IsExpanded=true;
             UpdateLayout();
-            if(OptionsScroll.ActualHeight>OptionsScroll.MaxHeight+1||!OptionsScroll.IsVisible)
+            if(OptionsScroll.ActualHeight>OptionsScroll.MaxHeight+1||!OptionsScroll.IsVisible||OptionsScroll.VerticalScrollBarVisibility!=ScrollBarVisibility.Auto)
                 throw new InvalidOperationException("Reopened YouTube settings lost scrolling.");
             FocusQueue.IsChecked=true;
             UpdateLayout();
