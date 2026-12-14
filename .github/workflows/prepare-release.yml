@@ -175,8 +175,23 @@ jobs:
           fingerprint="$(python3 scripts/release-license-fingerprint.py "$work/win/Studio-license-evidence-windows" "$work/linux/Studio-license-evidence-linux")"
           echo "Dependency review fingerprint: $fingerprint"
           printf '%s\n' "$fingerprint" > "$work/notices/REVIEW-FINGERPRINT.txt"
-          if [[ "$AUTO" == true && "$APPROVED_FINGERPRINT" == "$fingerprint" ]]; then
-            PREPARE_ONLY=false; LICENSES_REVIEWED=true
+          if [[ "$AUTO" == true ]]; then
+            if [[ "$APPROVED_FINGERPRINT" == "$fingerprint" ]]; then
+              PREPARE_ONLY=false; LICENSES_REVIEWED=true
+              echo "License fingerprint matches maintainer approval."
+            else
+              echo "::warning title=Release awaiting license review::The dependency or distribution-policy fingerprint changed. Review the evidence artifact and update STUDIO_RELEASE_APPROVED_FINGERPRINT before publication."
+              {
+                echo '## Publication blocked: license review required'
+                echo ''
+                echo "Candidate version: v$RELEASE_VERSION"
+                echo "Candidate fingerprint: `$fingerprint`"
+                echo "Approved fingerprint: `${APPROVED_FINGERPRINT:-not configured}`"
+                echo ''
+                echo 'Review the Windows and Linux inventories, upstream notices and distribution policy. Only after approval, update the repository Actions variable STUDIO_RELEASE_APPROVED_FINGERPRINT and rerun this workflow.'
+                echo 'No tag or official release will be created by this run.'
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
           fi
           (cd "$work/notices"; zip -qr "$work/release/THIRD-PARTY-NOTICES.zip" .)
           (cd "$work/release"; sha256sum video-downloader-studio-* video-downloader-capture-chrome-edge.zip THIRD-PARTY-NOTICES.zip > SHA256SUMS.txt)
