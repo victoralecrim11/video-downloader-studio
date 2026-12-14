@@ -2,6 +2,16 @@ using CourseDownloader.Core;
 int count = 0;
 void Check(bool ok, string label) { if (!ok) throw new Exception(label); Console.WriteLine("PASS: " + label); count++; }
 void Invalid(Action a, string label) { try { a(); } catch (FormatException) { Check(true, label); return; } throw new Exception(label); }
+Check(DependencyInstaller.Missing(_=>true).Length==0,"Dependency state derives from current availability");
+Check(DependencyInstaller.Missing(_=>false).Length==4,"Missing dependencies detected after new launch");
+Check(DependencyInstaller.Missing(n=>!n.StartsWith("ffprobe",StringComparison.Ordinal)).Length==1,"Missing FFprobe resets dependency state");
+var digestFixture="sha256:"+new string('a',64);
+const string ffAsset="ffmpeg-master-latest-win64-gpl.zip";
+Check(DependencyInstaller.IsTrustedAsset("BtbN/FFmpeg-Builds","https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/"+ffAsset,digestFixture,ffAsset),"FFmpeg canonical upstream accepted");
+Check(DependencyInstaller.IsTrustedAsset("BtbN/FFmpeg-Builds","https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/"+ffAsset,digestFixture,ffAsset),"FFmpeg original upstream accepted");
+Check(!DependencyInstaller.IsTrustedAsset("BtbN/FFmpeg-Builds","https://github.com/evil/FFmpeg-Builds/releases/download/latest/"+ffAsset,digestFixture,ffAsset),"Unexpected FFmpeg owner rejected");
+Check(!DependencyInstaller.IsTrustedAsset("BtbN/FFmpeg-Builds","https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/"+ffAsset,"sha256:"+new string('z',64),ffAsset),"Invalid SHA256 rejected");
+Check(!DependencyInstaller.IsTrustedAsset("BtbN/FFmpeg-Builds","https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/"+ffAsset,"",ffAsset),"Missing SHA256 rejected");
 var course = CourseManifest.FromText("Introdução | https://example.com/a.m3u8\nVariáveis,https://example.com/b.m3u8\nhttps://example.com/c.m3u8", "Curso");
 Check(course.Aulas.Count == 3, "TXT: três aulas");
 Check(CourseManifest.FileStem(course.Aulas[0]) == "001 - Introdução", "nome e ordem");

@@ -150,21 +150,58 @@ public partial class MainWindow : Window
             source.CopyTo(output);
         });
     }
+    private bool dependencyInstalling;
+    private static bool DependencyAvailable(string name)
+    {
+        var variable=name=="ffmpeg.exe"?"COURSE_STUDIO_FFMPEG":name=="N_m3u8DL-RE.exe"?"COURSE_STUDIO_DOWNLOADER":name=="yt-dlp.exe"?"COURSE_STUDIO_YTDLP":"COURSE_STUDIO_FFPROBE";
+        try{EnginePaths.ResolveTool(name,variable);return true;}catch(FileNotFoundException){return false;}
+    }
+    private bool RefreshDependencyButton()
+    {
+        var ready=DependencyInstaller.Missing(DependencyAvailable).Length==0;
+        InstallDependencies.Content=ready?"Baixar novamente":"Instalar dependências";
+        InstallDependencies.ToolTip=ready?DependencyInstaller.ReinstallTooltip:DependencyInstaller.Tooltip;
+        return ready;
+    }
+    private bool ConfirmDependencyInstall(bool reinstall)
+    {
+        var dialog=new Window { Title="Confirmar instalação de dependências", Owner=this,
+            WindowStartupLocation=WindowStartupLocation.CenterOwner, SizeToContent=SizeToContent.Height,
+            Width=520, ResizeMode=ResizeMode.NoResize, ShowInTaskbar=false };
+        dialog.SetResourceReference(Window.BackgroundProperty,"StudioBackground");
+        dialog.SetResourceReference(Window.ForegroundProperty,"StudioText");
+        var panel=new System.Windows.Controls.StackPanel{Margin=new Thickness(20)};
+        var heading=new System.Windows.Controls.TextBlock{Text=reinstall?"Baixar novamente as dependências?":"Instalar dependências ausentes?",FontSize=20,FontWeight=FontWeights.SemiBold,TextWrapping=TextWrapping.Wrap};
+        panel.Children.Add(heading);
+        panel.Children.Add(new System.Windows.Controls.TextBlock{Text=(reinstall?DependencyInstaller.ReinstallTooltip:DependencyInstaller.Tooltip)+"\n\nOs arquivos serão obtidos das fontes oficiais e verificados por SHA-256. Nenhuma instalação começa antes da confirmação.",TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,12,0,16)});
+        var buttons=new System.Windows.Controls.WrapPanel{HorizontalAlignment=HorizontalAlignment.Right};
+        var cancel=new System.Windows.Controls.Button{Content="Cancelar",IsCancel=true,IsDefault=true,MinHeight=40,MinWidth=112,Padding=new Thickness(16,8,16,8),Margin=new Thickness(0,0,10,0),ToolTip="Fecha a janela sem instalar dependências."};
+        var install=new System.Windows.Controls.Button{Content="Confirmar instalação",MinHeight=40,MinWidth=170,Padding=new Thickness(16,8,16,8),Margin=new Thickness(0),FontWeight=FontWeights.SemiBold,ToolTip=DependencyInstaller.Tooltip};
+        cancel.SetResourceReference(System.Windows.Controls.Control.BackgroundProperty,"StudioActionRed");
+        install.SetResourceReference(System.Windows.Controls.Control.BackgroundProperty,"StudioActionGreen");
+        foreach(var b in new[]{cancel,install})b.Foreground=System.Windows.Media.Brushes.White;
+        install.Click+=(_,_)=>dialog.DialogResult=true;
+        buttons.Children.Add(cancel);buttons.Children.Add(install);panel.Children.Add(buttons);
+        dialog.Content=panel;
+        return dialog.ShowDialog()==true;
+    }
     private async void InstallDependenciesClick(object sender,RoutedEventArgs e)
     {
-        if(cancellation!=null||PublicationPanel.IsBusy||updateOperation!=null)return;
-        if(MessageBox.Show(this,DependencyInstaller.Tooltip+"\nContinuar com a instalação pelas fontes oficiais?","Instalar dependências",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+        if(dependencyInstalling||cancellation!=null||PublicationPanel.IsBusy||updateOperation!=null)return;
+        var reinstall=RefreshDependencyButton();
+        if(!ConfirmDependencyInstall(reinstall))return;
+        dependencyInstalling=true;
         InstallDependencies.IsEnabled=false;
+        InstallDependencies.Content="Instalando...";
         try
         {
             using var timeout=new CancellationTokenSource(TimeSpan.FromMinutes(30));
-            await DependencyInstaller.InstallAsync(name=>{
-                var variable=name=="ffmpeg.exe"?"COURSE_STUDIO_FFMPEG":name=="N_m3u8DL-RE.exe"?"COURSE_STUDIO_DOWNLOADER":name=="yt-dlp.exe"?"COURSE_STUDIO_YTDLP":"COURSE_STUDIO_FFPROBE";
-                try{EnginePaths.ResolveTool(name,variable);return true;}catch(FileNotFoundException){return false;}
-            },new Progress<string>(s=>DependencyStatus.Text=s),timeout.Token);
+            await DependencyInstaller.InstallAsync(DependencyAvailable,new Progress<string>(s=>DependencyStatus.Text=s),timeout.Token,reinstall);
+            RefreshDependencyButton();
+            MessageBox.Show(this,"Todas as dependências necessárias foram encontradas. Você já pode iniciar downloads autorizados.","Instalação concluída",MessageBoxButton.OK,MessageBoxImage.Information);
         }
         catch(Exception ex){DependencyStatus.Text="Instalação não concluída: "+ex.Message;}
-        finally{InstallDependencies.IsEnabled=true;}
+        finally{dependencyInstalling=false;InstallDependencies.IsEnabled=true;RefreshDependencyButton();}
     }
     private void OpenReleasesClick(object sender,RoutedEventArgs e)
     {
@@ -173,6 +210,8 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        RefreshDependencyButton();
+        Activated+=(_,_)=>{if(!dependencyInstalling)RefreshDependencyButton();};
         LibraryLayout.SizeChanged+=(_,_)=>ResizeLibrarySettings();
         LibraryTools.SizeChanged+=(_,_)=>ResizeLibrarySettings();
         LibraryFooter.SizeChanged+=(_,_)=>ResizeLibrarySettings();
