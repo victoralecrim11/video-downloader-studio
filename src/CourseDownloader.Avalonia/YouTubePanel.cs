@@ -135,13 +135,13 @@ public partial class YouTubePanel : UserControl
     private readonly TextBlock EmptyQueue=new(){Text="Nenhum vídeo na fila. Conecte sua conta e carregue a biblioteca ou adicione MP4.",TextWrapping=Avalonia.Media.TextWrapping.Wrap,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(18,40,18,12),IsHitTestVisible=false};
     private readonly ComboBox LoginBrowser=new(){ItemsSource=GoogleLogin.Browsers,SelectedIndex=0,MinWidth=200};
     private readonly ComboBox SavedAccounts=new(){MinWidth=270,SelectedValueBinding=new Binding(nameof(AccountChoice.Id))};
-    private readonly PlaylistSearchBox ExistingPlaylists=new(){MinWidth=420};
+    private readonly PlaylistSearchBox ExistingPlaylists=new(){MinWidth=160,HorizontalAlignment=HorizontalAlignment.Stretch};
     private readonly ComboBox Privacy=new(){ItemsSource=new[]{new ComboBoxItem{Content="Privado",Tag="private"},new ComboBoxItem{Content="Não listado",Tag="unlisted"},new ComboBoxItem{Content="Público",Tag="public"}},SelectedIndex=0};
     private readonly ComboBox PlaylistMode=new(){ItemsSource=new[]{"Sem playlist","Nova por curso","Nova por módulo","Selecionar existente"},SelectedIndex=0};
     private readonly ComboBox Audience=new(){ItemsSource=new[]{"Selecione público infantil","Sim","Não"},SelectedIndex=0};
     private readonly TextBox PlaylistName=new(){Watermark="Nome da nova playlist"};
     private readonly TextBox ExistingVideoId=new(){Watermark="Ex.: identificador de 11 caracteres",MinWidth=180};
-    private readonly WrapPanel PlaylistPicker=new(){Orientation=Orientation.Horizontal};
+    private readonly Grid PlaylistPicker=new(){ColumnDefinitions=new ColumnDefinitions("*,Auto"),ColumnSpacing=10};
     private readonly TextBlock PlaylistNotice=new(){TextWrapping=Avalonia.Media.TextWrapping.Wrap};
     private readonly TextBlock Channel=new(){Text="Nenhuma conta conectada"};
     private readonly WrapPanel Counters=new();
@@ -178,7 +178,10 @@ public partial class YouTubePanel : UserControl
         {Grid.SetColumn(field,index++);fields.Children.Add(field);}
         Options.Children.Add(fields);
         Options.Children.Add(PlaylistName);
-        PlaylistPicker.Children.Add(ExistingPlaylists);PlaylistPicker.Children.Add(Btn("Atualizar playlists",RefreshPlaylistsClick));
+        PlaylistPicker.Children.Add(ExistingPlaylists);
+        var refreshPlaylists=Btn("Atualizar playlists",RefreshPlaylistsClick);
+        refreshPlaylists.Margin=new Thickness(0);refreshPlaylists.VerticalAlignment=VerticalAlignment.Stretch;
+        Grid.SetColumn(refreshPlaylists,1);PlaylistPicker.Children.Add(refreshPlaylists);
         Options.Children.Add(PlaylistPicker);Options.Children.Add(PlaylistNotice);
         Options.Children.Add(new WrapPanel{Children={Btn("Organizar playlist",OrderPlaylistClick),Btn("Regularizar pendências",RepairPlaylistClick),Btn("Gerenciar playlists",ManagePlaylistsClick)}});
         var linkRow=new Grid{ColumnDefinitions=new ColumnDefinitions("*,Auto"),ColumnSpacing=12};
@@ -896,18 +899,24 @@ public partial class YouTubePanel : UserControl
         }
         SaveQuietly();RefreshCounters();
     }
+    private void ReconcileDeletedPlaylist(string id,PlaylistSearchBox picker,Action clearItems)
+    {
+        clearItems();
+        DetachRows(id,null,"Playlist excluída pelo Studio.");
+        picker.ItemsSource=catalog;picker.SelectedItem=null;
+    }
     private async void ManagePlaylistsClick(object sender,RoutedEventArgs e)
     {
         if(IsBusy||service==null){Status.Text="Conecte a conta antes de gerenciar playlists.";return;}
         if(TopLevel.GetTopLevel(this) is not Window owner)return;
         operation=new();Busy(true);
         var entries=new ObservableCollection<PlaylistEntry>();
-        var picker=new PlaylistSearchBox{MinWidth=320,HorizontalAlignment=HorizontalAlignment.Stretch};
+        var picker=new PlaylistSearchBox{MinWidth=160,HorizontalAlignment=HorizontalAlignment.Stretch};
         var info=new TextBlock{TextWrapping=Avalonia.Media.TextWrapping.Wrap,Text="Escolha uma playlist do canal."};
         var items=new ListBox{ItemsSource=entries,Height=320,ItemTemplate=new FuncDataTemplate<PlaylistEntry>((_,_)=>{
             var check=new CheckBox();check.Bind(ToggleButton.IsCheckedProperty,new Binding(nameof(PlaylistEntry.Marked)){Mode=BindingMode.TwoWay});
             check.Bind(ContentControl.ContentProperty,new Binding(nameof(PlaylistEntry.Label)));return check;})};
-        var refresh=new Button{Content="Atualizar playlists"};refresh.Classes.Add("blue");
+        var refresh=new Button{Content="Atualizar playlists",Margin=new Thickness(0),VerticalAlignment=VerticalAlignment.Stretch};refresh.Classes.Add("blue");
         var all=new Button{Content="Marcar todos"};all.Classes.Add("blue");
         var remove=new Button{Content="Remover da playlist"};remove.Classes.Add("red");ToolTip.SetTip(remove,"Tira os vídeos marcados desta playlist. Os vídeos continuam no canal.");
         var delete=new Button{Content="Excluir playlist"};delete.Classes.Add("red");ToolTip.SetTip(delete,"Apaga a playlist inteira no YouTube. Os vídeos continuam no canal.");
@@ -922,7 +931,7 @@ public partial class YouTubePanel : UserControl
         foreach(var b in new[]{all,remove,delete,close})b.Margin=new Thickness(0,0,10,0);
         bool working=false;
         PlaylistChoice? Current()=>picker.SelectedItem as PlaylistChoice;
-        void Lock(bool value){working=value;picker.IsEnabled=refresh.IsEnabled=all.IsEnabled=close.IsEnabled=!value;remove.IsEnabled=delete.IsEnabled=!value&&Current()!=null;}
+        void Lock(bool value){working=value;picker.IsEnabled=refresh.IsEnabled=close.IsEnabled=!value;all.IsEnabled=!value&&entries.Count>0;remove.IsEnabled=!value&&Current()!=null&&entries.Count>0;delete.IsEnabled=!value&&Current()!=null;}
         async Task Run(Func<CancellationToken,Task> work)
         {
             if(working||operation==null)return;
@@ -985,13 +994,15 @@ public partial class YouTubePanel : UserControl
             if(Current() is not PlaylistChoice target)return;
             await ValidatePlaylist(target.Id,token);
             if(!await Confirm(PlaylistCleanup.DeletePrompt(target.Title,entries.Count),"Excluir playlist",dialog,"Excluir playlist"))return;
-            try{await service!.Playlists.Delete(target.Id).ExecuteAsync(token);}
-            catch(Google.GoogleApiException ex) when(Reason(ex)=="playlistNotFound"){}
-            var check=service!.Playlists.List("id");check.Id=target.Id;
-            if((await check.ExecuteAsync(token)).Items?.Any(p=>p.Id==target.Id)==true)throw new InvalidOperationException("Playlist ainda aparece no canal. Atualize e confira no YouTube.");
-            DetachRows(target.Id,null,"Playlist excluída pelo Studio.");
-            entries.Clear();picker.ItemsSource=catalog;picker.SelectedItem=null;
-            info.Text=$"Playlist '{target.Title}' excluída do canal, confirmado pelo YouTube.";Status.Text=info.Text;
+            await PlaylistCleanup.DeleteAndReconcileAsync(async ct=>
+            {
+                try{await service!.Playlists.Delete(target.Id).ExecuteAsync(ct);}
+                catch(Google.GoogleApiException ex) when(Reason(ex)=="playlistNotFound"){}
+            },()=>
+            {
+                ReconcileDeletedPlaylist(target.Id,picker,entries.Clear);
+                info.Text=$"Playlist '{target.Title}' excluída do canal, confirmado pelo YouTube.";Status.Text=info.Text;
+            },token);
         });
         try
         {
@@ -1221,6 +1232,23 @@ public partial class YouTubePanel : UserControl
                 throw new InvalidOperationException("Cleared upload not recognized when re-added.");
             DetachRows("pl-1",new HashSet<string>{"abcdefghijk"},"Removido da playlist pelo Studio.");
             if(rows[0].PlaylistId!=null||rows[0].PlaylistStatus!="Sem playlist")throw new InvalidOperationException("Playlist removal did not detach row.");
+            // Reconcile the exact same local view used by the management dialog, with no network.
+            var previousCatalog=catalog;var previousSelection=selectedPlaylistId;
+            try
+            {
+                catalog=[new("pl-delete","Excluir","private"),new("pl-keep","Manter","private")];
+                selectedPlaylistId="pl-delete";
+                rows[0].PlaylistId="pl-delete";
+                var picker=new PlaylistSearchBox{ItemsSource=catalog,SelectedValue="pl-delete"};
+                var displayed=new List<OrderedPlaylistItem>{new("item","abcdefghijk","Enviado",0)};
+                ReconcileDeletedPlaylist("pl-delete",picker,displayed.Clear);
+                if(displayed.Count!=0||picker.SelectedItem!=null||selectedPlaylistId!=null||
+                   catalog.Count!=1||catalog[0].Id!="pl-keep"||rows[0].PlaylistId!=null||
+                   rows[0].VideoId!="abcdefghijk"||rows[0].State!=UploadState.Processed||!File.Exists(file))
+                    throw new InvalidOperationException("Confirmed playlist deletion did not immediately clear the dialog and preserve videos.");
+                Console.WriteLine("PASS: deleted playlist immediately clears management list and preserves uploaded videos");
+            }
+            finally{catalog=previousCatalog;selectedPlaylistId=previousSelection;UpdatePlaylistPicker();}
             var legacy=JsonSerializer.Deserialize<SavedQueue>("""{"Rows":[],"Playlists":{},"BlockedUntil":null,"Privacy":0,"Mode":0,"Name":"","Audience":0,"LongVideos":false}""")!;
             if(legacy.Cleared!=null)throw new InvalidOperationException("Legacy queue compatibility regression.");
             rows.Clear();cleared=[];
@@ -1231,6 +1259,7 @@ public partial class YouTubePanel : UserControl
     internal void VerifyPlaylistUi()
     {
         var search=new PlaylistSearchBox{ItemsSource=[new("PL-a","Eletrônica","private"),new("PL-b","Curso Python Voitto","unlisted"),new("PL-c","Boxe","private")]};
+        search.VerifyChrome();
         search.Query="eletronica";
         if(search.VisibleItems.Count!=1||search.VisibleItems[0].Id!="PL-a")throw new InvalidOperationException("Playlist search must ignore accents.");
         search.Query="voitto não listada";

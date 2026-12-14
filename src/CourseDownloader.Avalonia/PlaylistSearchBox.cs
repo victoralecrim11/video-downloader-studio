@@ -1,6 +1,10 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Presenters;
+using Avalonia.Markup.Xaml.MarkupExtensions;
+using Avalonia.Styling;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -18,8 +22,9 @@ namespace CourseDownloader.AvaloniaDesktop;
 /// </summary>
 internal sealed class PlaylistSearchBox : UserControl
 {
-    private readonly TextBox input=new(){Watermark="Digite para pesquisar a playlist (nome ou ID)"};
-    private readonly ToggleButton toggle=new(){Content="▾",Width=36,HorizontalContentAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Stretch};
+    private readonly TextBox input=new(){Watermark="Digite para pesquisar a playlist (nome ou ID)",MinHeight=38,Margin=new Thickness(0),CornerRadius=new CornerRadius(6),VerticalAlignment=VerticalAlignment.Stretch,VerticalContentAlignment=VerticalAlignment.Center};
+    private readonly ToggleButton toggle=new(){Width=38,MinWidth=38,MinHeight=38,Padding=new Thickness(0),Margin=new Thickness(0),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(6),HorizontalContentAlignment=HorizontalAlignment.Center,VerticalContentAlignment=VerticalAlignment.Center,VerticalAlignment=VerticalAlignment.Stretch};
+    private readonly Avalonia.Controls.Shapes.Path arrow=new(){Data=Geometry.Parse("M 1,2 L 6,7 L 11,2"),StrokeThickness=1.6,Width=12,Height=9,Stretch=Stretch.Uniform,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
     private readonly ListBox list=new(){MaxHeight=320};
     private readonly TextBlock empty=new(){Text="Nenhuma playlist encontrada.",Margin=new Thickness(10,8),Opacity=0.7,IsVisible=false};
     private readonly Popup popup;
@@ -33,6 +38,22 @@ internal sealed class PlaylistSearchBox : UserControl
 
     public PlaylistSearchBox()
     {
+        // The Fluent ToggleButton default has different padding and colors from the text box.
+        // Keep this selector's chrome scoped, including the hover/checked template states.
+        toggle.Classes.Add("playlist-arrow");
+        toggle.Content=arrow;
+        toggle.Focusable=false;
+        ToolTip.SetTip(toggle,"Mostrar todas as playlists");
+        AutomationProperties.SetName(toggle,"Mostrar todas as playlists");
+        input.Bind(TextBox.BackgroundProperty,input.GetResourceObservable("StudioBackground"));
+        input.Bind(TextBox.BorderBrushProperty,input.GetResourceObservable("StudioBorder"));
+        toggle.Bind(ToggleButton.BackgroundProperty,toggle.GetResourceObservable("StudioBackground"));
+        toggle.Bind(ToggleButton.BorderBrushProperty,toggle.GetResourceObservable("StudioBorder"));
+        toggle.Bind(ToggleButton.ForegroundProperty,toggle.GetResourceObservable("StudioForeground"));
+        arrow.Bind(Avalonia.Controls.Shapes.Path.StrokeProperty,arrow.GetResourceObservable("StudioForeground"));
+        foreach(var (state,resource) in new[]{(":pointerover","StudioTabHover"),(":checked","StudioSurface"),(":pressed","StudioTabHover")})
+            Styles.Add(new Style(x=>x.OfType<ToggleButton>().Class("playlist-arrow").Class(state).Template().OfType<ContentPresenter>().Name("PART_ContentPresenter"))
+            {Setters={new Setter(ContentPresenter.BackgroundProperty,new DynamicResourceExtension(resource)),new Setter(ContentPresenter.BorderBrushProperty,new DynamicResourceExtension("StudioBorder"))}});
         list.ItemTemplate=new FuncDataTemplate<PlaylistChoice>((choice,_)=>
         {
             var text=new TextBlock{Text=choice?.Label,TextTrimming=TextTrimming.CharacterEllipsis,TextWrapping=TextWrapping.NoWrap};
@@ -76,8 +97,10 @@ internal sealed class PlaylistSearchBox : UserControl
         set
         {
             items=value??[];
-            Filter(popup.IsOpen?input.Text:"");
-            SetSelected(selected==null?null:items.FirstOrDefault(p=>p.Id==selected.Id));
+            var keep=selected==null?null:items.FirstOrDefault(p=>p.Id==selected.Id);
+            if(selected!=null&&keep==null)popup.IsOpen=false;
+            SetSelected(keep);
+            Filter(popup.IsOpen&&selected==null?input.Text:"");
         }
     }
 
@@ -97,6 +120,15 @@ internal sealed class PlaylistSearchBox : UserControl
     internal string Query{get=>input.Text??"";set{input.Text=value;Filter(value);}}
     internal IReadOnlyList<PlaylistChoice> VisibleItems=>(IReadOnlyList<PlaylistChoice>?)list.ItemsSource??[];
     internal void ChooseFirstVisible(){if(VisibleItems.FirstOrDefault() is PlaylistChoice c)Choose(c);}
+    internal void VerifyChrome()
+    {
+        root.Measure(new Size(420,50));root.Arrange(new Rect(0,0,420,50));
+        if(Math.Abs(input.Bounds.Height-toggle.Bounds.Height)>1||Math.Abs(input.Bounds.Y-toggle.Bounds.Y)>1||
+           toggle.Bounds.Width<36||toggle.Padding!=new Thickness(0)||toggle.Margin!=new Thickness(0)||
+           toggle.CornerRadius!=input.CornerRadius||!ReferenceEquals(toggle.Content,arrow))
+            throw new InvalidOperationException("Playlist search arrow is not aligned with the input.");
+    }
+
 
     private void OnInputKey(object? sender,KeyEventArgs e)
     {

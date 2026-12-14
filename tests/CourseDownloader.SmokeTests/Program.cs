@@ -242,6 +242,17 @@ Check(TableCleanup.LibraryBlocker(true,0)!=null&&TableCleanup.LibraryBlocker(fal
 Check(TableCleanup.LibraryPrompt(5,2).Contains("nenhum vídeo baixado")&&TableCleanup.LibraryPrompt(5,2).Contains("2 aula(s)")&&!TableCleanup.LibraryPrompt(5,0).Contains("Atenção"),"Clear table prompt keeps files");
 Check(TableCleanup.QueuePrompt(4,3).Contains("não é publicado de novo")&&TableCleanup.SameFile("/a.mp4",10,5,"/a.mp4",10,5)&&!TableCleanup.SameFile("/a.mp4",10,5,"/a.mp4",11,5)&&!TableCleanup.SameFile("/a.mp4",0,0,"/a.mp4",0,0),"Cleared queue recognizes the same sent file");
 var removedVideos=new HashSet<string>{"v1"};
+var deletionReconciled=false;
+await PlaylistCleanup.DeleteAndReconcileAsync(_=>Task.CompletedTask,()=>deletionReconciled=true,CancellationToken.None);
+Check(deletionReconciled,"Confirmed playlist deletion immediately reconciles local view without a second API query");
+deletionReconciled=false;
+try
+{
+    await PlaylistCleanup.DeleteAndReconcileAsync(_=>Task.FromException(new IOException("synthetic failure")),()=>deletionReconciled=true,CancellationToken.None);
+    throw new InvalidOperationException("Deletion failure accepted");
+}
+catch(IOException){}
+Check(!deletionReconciled,"Failed playlist deletion preserves local view");
 Check(PlaylistCleanup.Detaches("pl","v1","pl",removedVideos)&&!PlaylistCleanup.Detaches("pl","v2","pl",removedVideos)&&!PlaylistCleanup.Detaches("other","v1","pl",removedVideos)&&PlaylistCleanup.Detaches("pl",null,"pl",null),"Playlist removal detaches only affected rows");
 Check(PlaylistCleanup.DeletePrompt("Curso",3).Contains("não pode ser recuperada")&&PlaylistCleanup.Explain("insufficientPermissions","x").Contains("Renovar permissões")&&PlaylistCleanup.Explain("other","x")=="x","Playlist delete prompt and permission hint");
 Check(UpdateInstaller.LinuxTerminals.Contains("/usr/bin/ptyxis")&&UpdateInstaller.TerminalExecFlag("/usr/bin/ptyxis")=="--"&&UpdateInstaller.TerminalExecFlag("/usr/bin/kgx")=="--"&&UpdateInstaller.TerminalExecFlag("/usr/bin/konsole")=="-e"&&UpdateInstaller.TerminalExecFlag("/usr/bin/xfce4-terminal")=="-x","Linux updater opens Konsole, GNOME Terminal, Ptyxis, Console, Xfce or xterm");

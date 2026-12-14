@@ -41,6 +41,14 @@ public static class PlaylistCleanup
     public static bool Detaches(string? rowPlaylistId,string? rowVideoId,string playlistId,IReadOnlySet<string>? removedVideos) =>
         rowPlaylistId==playlistId&&(removedVideos==null||rowVideoId!=null&&removedVideos.Contains(rowVideoId));
 
+    // The mutation response is authoritative. A follow-up list can lag behind a successful delete,
+    // or fail independently due to quota/network conditions; it must not block local reconciliation.
+    public static async Task DeleteAndReconcileAsync(Func<CancellationToken,Task> delete,Action reconcile,CancellationToken token)
+    {
+        await delete(token);
+        reconcile();
+    }
+
     public static string Explain(string? reason,string fallback) => reason switch
     {
         "insufficientPermissions" or "ACCESS_TOKEN_SCOPE_INSUFFICIENT" or "HTTP_403" =>
