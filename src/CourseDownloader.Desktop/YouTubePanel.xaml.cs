@@ -791,6 +791,12 @@ public partial class YouTubePanel : UserControl
         }
         SaveQuietly();RefreshCounters();
     }
+    private void ReconcileDeletedPlaylist(string id,PlaylistSearchBox picker,Action clearItems)
+    {
+        clearItems();
+        DetachRows(id,null,"Playlist excluída pelo Studio.");
+        picker.ItemsSource=catalog;picker.SelectedItem=null;
+    }
     private async void ManagePlaylistsClick(object sender,RoutedEventArgs e)
     {
         if(IsBusy||service==null){Status.Text="Conecte a conta antes de gerenciar playlists.";return;}
@@ -827,7 +833,7 @@ public partial class YouTubePanel : UserControl
                 check.SetResourceReference(ForegroundProperty,"StudioText");list.Children.Add(check);
             }
         }
-        void Lock(bool value){working=value;picker.IsEnabled=refresh.IsEnabled=all.IsEnabled=close.IsEnabled=!value;remove.IsEnabled=delete.IsEnabled=!value&&Current()!=null;}
+        void Lock(bool value){working=value;picker.IsEnabled=refresh.IsEnabled=close.IsEnabled=!value;all.IsEnabled=!value&&list.Children.Count>0;remove.IsEnabled=!value&&Current()!=null&&list.Children.Count>0;delete.IsEnabled=!value&&Current()!=null;}
         async Task Run(Func<CancellationToken,Task> work)
         {
             if(working||operation==null)return;
@@ -889,13 +895,15 @@ public partial class YouTubePanel : UserControl
             if(Current() is not PlaylistChoice target)return;
             await ValidatePlaylist(target.Id,token);
             if(MessageBox.Show(dialog,PlaylistCleanup.DeletePrompt(target.Title,list.Children.Count),"Excluir playlist",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
-            try{await service!.Playlists.Delete(target.Id).ExecuteAsync(token);}
-            catch(Google.GoogleApiException ex) when(Reason(ex)=="playlistNotFound"){}
-            var check=service!.Playlists.List("id");check.Id=target.Id;
-            if((await check.ExecuteAsync(token)).Items?.Any(p=>p.Id==target.Id)==true)throw new InvalidOperationException("Playlist ainda aparece no canal. Atualize e confira no YouTube.");
-            DetachRows(target.Id,null,"Playlist excluída pelo Studio.");
-            list.Children.Clear();picker.ItemsSource=catalog;picker.SelectedItem=null;
-            info.Text=$"Playlist '{target.Title}' excluída do canal, confirmado pelo YouTube.";Status.Text=info.Text;
+            await PlaylistCleanup.DeleteAndReconcileAsync(async ct=>
+            {
+                try{await service!.Playlists.Delete(target.Id).ExecuteAsync(ct);}
+                catch(Google.GoogleApiException ex) when(Reason(ex)=="playlistNotFound"){}
+            },()=>
+            {
+                ReconcileDeletedPlaylist(target.Id,picker,list.Children.Clear);
+                info.Text=$"Playlist '{target.Title}' excluída do canal, confirmado pelo YouTube.";Status.Text=info.Text;
+            },token);
         });
         try
         {
@@ -1125,6 +1133,23 @@ public partial class YouTubePanel : UserControl
                 throw new InvalidOperationException("Cleared upload not recognized when re-added.");
             DetachRows("pl-1",new HashSet<string>{"abcdefghijk"},"Removido da playlist pelo Studio.");
             if(rows[0].PlaylistId!=null||rows[0].PlaylistStatus!="Sem playlist")throw new InvalidOperationException("Playlist removal did not detach row.");
+            // Reconcile the exact same local view used by the management dialog, with no network.
+            var previousCatalog=catalog;var previousSelection=selectedPlaylistId;
+            try
+            {
+                catalog=[new("pl-delete","Excluir","private"),new("pl-keep","Manter","private")];
+                selectedPlaylistId="pl-delete";
+                rows[0].PlaylistId="pl-delete";
+                var picker=new PlaylistSearchBox{ItemsSource=catalog,SelectedValue="pl-delete"};
+                var displayed=new List<OrderedPlaylistItem>{new("item","abcdefghijk","Enviado",0)};
+                ReconcileDeletedPlaylist("pl-delete",picker,displayed.Clear);
+                if(displayed.Count!=0||picker.SelectedItem!=null||selectedPlaylistId!=null||
+                   catalog.Count!=1||catalog[0].Id!="pl-keep"||rows[0].PlaylistId!=null||
+                   rows[0].VideoId!="abcdefghijk"||rows[0].State!=UploadState.Processed||!File.Exists(file))
+                    throw new InvalidOperationException("Confirmed playlist deletion did not immediately clear the dialog and preserve videos.");
+                Console.WriteLine("PASS: deleted playlist immediately clears management list and preserves uploaded videos");
+            }
+            finally{catalog=previousCatalog;selectedPlaylistId=previousSelection;UpdatePlaylistPicker();}
             var legacy=JsonSerializer.Deserialize<SavedQueue>("""{"Rows":[],"Playlists":{},"BlockedUntil":null,"Privacy":0,"Mode":0,"Name":"","Audience":0,"LongVideos":false}""")!;
             if(legacy.Cleared!=null)throw new InvalidOperationException("Legacy queue compatibility regression.");
             rows.Clear();cleared=[];

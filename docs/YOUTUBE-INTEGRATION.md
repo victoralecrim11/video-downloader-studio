@@ -46,3 +46,5 @@ Na aba YouTube Studio, **Expandir tabela** oculta o painel de conta e publicaç�
 Os indicadores de quantidade usam cores por situação: verde para concluídos, vermelho para falhas, âmbar para pendências e azul/roxo para atividade e seleção. Os valores e rótulos permanecem visíveis nos dois temas.
 
 O campo Vincular vídeo já publicado (ID) ocupa uma linha própria. Selecione a entrada correspondente da fila, informe o ID de 11 caracteres e clique Vincular vídeo; a verificação do canal continua obrigatória. A ação não envia novamente o vídeo.
+
+Depois que o YouTube confirma a exclusão da playlist, o seletor e a lista de vídeos são limpos imediatamente, sem depender de outra consulta ou do botão Atualizar playlists. A fila principal preserva os vídeos e o estado de envio, desvinculando apenas a playlist excluída. Se a exclusão falhar, a interface conserva os dados para conferência.
