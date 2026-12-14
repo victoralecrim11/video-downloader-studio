@@ -5,6 +5,13 @@ void Invalid(Action a, string label) { try { a(); } catch (FormatException) { Ch
 Check(DependencyInstaller.Missing(_=>true).Length==0,"Dependency state derives from current availability");
 Check(DependencyInstaller.Missing(_=>false).Length==4,"Missing dependencies detected after new launch");
 Check(DependencyInstaller.Missing(n=>!n.StartsWith("ffprobe",StringComparison.Ordinal)).Length==1,"Missing FFprobe resets dependency state");
+var moduleFixture=Enumerable.Range(1,6).Select(i=>new Lesson(i,"Aula "+i,"https://example.com/"+i+".mp4")).ToList();
+var moduleOne=CourseManifest.AssignModule(moduleFixture,new[]{1,2,3,4},"Módulo",1);
+var moduleTwo=CourseManifest.AssignModule(moduleOne,new[]{5,6},"Módulo",2);
+Check(moduleTwo.Take(4).All(a=>a.Modulo=="Módulo 1")&&moduleTwo.Skip(4).All(a=>a.Modulo=="Módulo 2"),"Manual modules with unequal group sizes");
+Check(CourseManifest.AssignModule(moduleFixture,Enumerable.Range(1,6),"Módulo",1).All(a=>a.Modulo=="Módulo 1"),"All lessons in one module");
+Invalid(()=>CourseManifest.AssignModule(moduleFixture,new[]{99},"Módulo",1),"Invalid module selection rejected");
+Invalid(()=>CourseManifest.AssignModule(moduleFixture,Array.Empty<int>(),"Módulo",1),"Empty module selection rejected");
 var digestFixture="sha256:"+new string('a',64);
 const string ffAsset="ffmpeg-master-latest-win64-gpl.zip";
 Check(DependencyInstaller.IsTrustedAsset("BtbN/FFmpeg-Builds","https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/"+ffAsset,digestFixture,ffAsset),"FFmpeg canonical upstream accepted");

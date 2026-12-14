@@ -1,0 +1,76 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Data;
+using Avalonia.Layout;
+using Avalonia.Media;
+using CourseDownloader.Core;
+
+namespace CourseDownloader.AvaloniaDesktop;
+
+internal sealed class ModulesDialog : Window
+{
+    private readonly List<Lesson> original;
+    private List<Lesson> draft;
+    private readonly RadioButton manual=new(){Content="Manual por seleção",GroupName="mode",IsChecked=true};
+    private readonly RadioButton automatic=new(){Content="Automática por quantidade",GroupName="mode"};
+    private readonly TextBox prefix=new(){Text="Módulo"};
+    private readonly NumericUpDown number=new(){Minimum=1,Maximum=int.MaxValue,Value=1};
+    private readonly NumericUpDown quantity=new(){Minimum=1,Maximum=int.MaxValue,Value=1};
+    private readonly DataGrid preview=new(){AutoGenerateColumns=false,IsReadOnly=true,SelectionMode=DataGridSelectionMode.Extended,CanUserSortColumns=false};
+    private readonly TextBlock message=new(){TextWrapping=TextWrapping.Wrap};
+    private readonly CheckBox move=new(){Content="Mover também os MP4 existentes para os novos módulos"};
+    private readonly Button assign=Action("Atribuir à seleção","purple");
+    private readonly Button apply=Action("Aplicar módulos","green");
+    private readonly WrapPanel manualActions=new();
+    public List<Lesson>? Result {get;private set;}
+    public bool MoveFiles=>move.IsChecked==true;
+    private static Button Action(string text,string color)
+    {
+        var b=new Button{Content=text,MinHeight=40,Padding=new Thickness(16,8),Margin=new Thickness(0,0,10,6)};
+        if(color!="")b.Classes.Add(color);return b;
+    }
+    private static Control Field(string label,Control input)=>new StackPanel{Spacing=4,Children={new TextBlock{Text=label},input}};
+    public ModulesDialog(List<Lesson> lessons,string initialPrefix,int initialNumber,int initialQuantity,bool moveExisting)
+    {
+        original=lessons.OrderBy(a=>a.Ordem).ToList();draft=original.ToList();
+        Title="Distribuir módulos";Width=850;Height=640;MinWidth=570;MinHeight=480;WindowStartupLocation=WindowStartupLocation.CenterOwner;
+        prefix.Text=initialPrefix;number.Value=initialNumber;quantity.Value=initialQuantity;move.IsChecked=moveExisting;
+        preview.Columns.Add(new DataGridTextColumn{Header="Ordem",Binding=new Binding(nameof(Lesson.Ordem)),Width=new DataGridLength(65)});
+        preview.Columns.Add(new DataGridTextColumn{Header="Aula",Binding=new Binding(nameof(Lesson.Titulo)),Width=new DataGridLength(1,DataGridLengthUnitType.Star)});
+        preview.Columns.Add(new DataGridTextColumn{Header="Módulo",Binding=new Binding(nameof(Lesson.Modulo)),Width=new DataGridLength(160)});
+        var select=Action("Selecionar todas","blue");var reset=Action("Restaurar original","amber");var cancel=Action("Cancelar","red");cancel.IsCancel=true;
+        apply.IsDefault=true;apply.FontWeight=FontWeight.SemiBold;apply.Margin=new Thickness(0);
+        var fields=new Grid{ColumnDefinitions=new ColumnDefinitions("2*,*,*"),ColumnSpacing=10};
+        var a=Field("Prefixo",prefix);var b=Field("Número do módulo",number);var c=Field("Aulas por módulo",quantity);
+        Grid.SetColumn(b,1);Grid.SetColumn(c,2);fields.Children.Add(a);fields.Children.Add(b);fields.Children.Add(c);
+        manualActions.Children.Add(select);manualActions.Children.Add(assign);manualActions.Children.Add(reset);
+        var header=new StackPanel{Spacing=10,Children={new TextBlock{Text="Selecione aulas com Ctrl/Shift e atribua um módulo por vez. Ou use a distribuição automática por quantidade fixa.",TextWrapping=TextWrapping.Wrap},new WrapPanel{Children={manual,automatic}},fields,manualActions}};
+        var footer=new StackPanel{Spacing=8,Children={message,move,new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right,Children={cancel,apply}}}};
+        var grid=new Grid{Margin=new Thickness(20),RowDefinitions=new RowDefinitions("Auto,*,Auto"),RowSpacing=10};
+        Grid.SetRow(preview,1);Grid.SetRow(footer,2);grid.Children.Add(header);grid.Children.Add(preview);grid.Children.Add(footer);Content=grid;
+        manual.IsCheckedChanged+=(_,_)=>Refresh();automatic.IsCheckedChanged+=(_,_)=>Refresh();
+        prefix.TextChanged+=(_,_)=>Refresh();number.ValueChanged+=(_,_)=>Refresh();quantity.ValueChanged+=(_,_)=>Refresh();
+        preview.SelectionChanged+=(_,_)=>assign.IsEnabled=preview.SelectedItems.Count>0;
+        select.Click+=(_,_)=>{preview.SelectedItems.Clear();foreach(var lesson in Result??[])preview.SelectedItems.Add(lesson);};
+        reset.Click+=(_,_)=>{draft=original.ToList();Refresh();};
+        assign.Click+=(_,_)=>{
+            try{draft=CourseManifest.AssignModule(draft,preview.SelectedItems.OfType<Lesson>().Select(a=>a.Ordem),prefix.Text??"",decimal.ToInt32(number.Value??0));Refresh();}
+            catch(FormatException ex){message.Text=ex.Message;}
+        };
+        cancel.Click+=(_,_)=>Close(false);apply.Click+=(_,_)=>{if(Result!=null)Close(true);};Refresh();
+    }
+    private void Refresh()
+    {
+        var isManual=manual.IsChecked==true;quantity.IsEnabled=!isManual;manualActions.IsVisible=isManual;
+        try
+        {
+            Result=isManual?draft:CourseManifest.ApplyModules(original,prefix.Text??"",decimal.ToInt32(number.Value??0),decimal.ToInt32(quantity.Value??0));
+            if(!ReferenceEquals(preview.ItemsSource,Result))preview.ItemsSource=Result;
+            assign.IsEnabled=preview.SelectedItems.Count>0;
+            var assigned=Result.Count(a=>!string.IsNullOrWhiteSpace(a.Modulo));
+            message.Text=$"{assigned}/{Result.Count} aulas com módulo; {Result.Where(a=>!string.IsNullOrWhiteSpace(a.Modulo)).Select(a=>a.Modulo).Distinct().Count()} módulos. Arquivos não serão movidos automaticamente.";
+            apply.IsEnabled=true;
+        }
+        catch(Exception ex) when(ex is FormatException or OverflowException){Result=null;preview.ItemsSource=null;message.Text=ex.Message;apply.IsEnabled=false;}
+    }
+}

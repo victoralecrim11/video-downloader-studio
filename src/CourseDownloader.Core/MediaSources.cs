@@ -26,6 +26,7 @@ public static class MediaSources
     /// e marca o resultado com <see cref="CourseManifest.ConsultaLimitada"/>, em vez de recusar a lista inteira.
     /// </summary>
     public const int MaxPlaylistVideos = 5000;
+    public static string PlaylistPrivacyLabel(string privacy)=>privacy switch {"private"=>"Particular","unlisted"=>"Não listada","public"=>"Pública",_=>privacy};
     public static bool IsYouTube(string url)
         => Uri.TryCreate(url, UriKind.Absolute, out var uri) && IsYouTubeHost(uri.Host);
     private static bool IsYouTubeHost(string host) => host is "youtube.com" or "www.youtube.com" or "m.youtube.com" or "youtu.be";

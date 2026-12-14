@@ -96,7 +96,7 @@ public sealed class UploadRow(int order, string title, string module, string pat
 }
 
 internal sealed record AccountChoice(string Id,string Label) { public override string ToString()=>Label; }
-internal sealed record PlaylistChoice(string Id,string Title,string Privacy) { public string Label => $"{Title} ({Privacy}) · {Id}"; public override string ToString()=>Label; }
+internal sealed record PlaylistChoice(string Id,string Title,string Privacy) { public string Label => $"{Title} ({CourseDownloader.Core.MediaSources.PlaylistPrivacyLabel(Privacy)}) · {Id}"; public override string ToString()=>Label; }
 public partial class YouTubePanel : UserControl
 {
     private readonly ObservableCollection<UploadRow> rows = new();
@@ -180,13 +180,13 @@ public partial class YouTubePanel : UserControl
         Options.Children.Add(PlaylistName);
         PlaylistPicker.Children.Add(ExistingPlaylists);
         var refreshPlaylists=Btn("Atualizar playlists",RefreshPlaylistsClick);
-        refreshPlaylists.Margin=new Thickness(0);refreshPlaylists.VerticalAlignment=VerticalAlignment.Stretch;
+        refreshPlaylists.Margin=new Thickness(0);refreshPlaylists.Height=PlaylistSearchBox.FieldHeight;refreshPlaylists.MinHeight=PlaylistSearchBox.FieldHeight;refreshPlaylists.VerticalAlignment=VerticalAlignment.Center;
         Grid.SetColumn(refreshPlaylists,1);PlaylistPicker.Children.Add(refreshPlaylists);
         Options.Children.Add(PlaylistPicker);Options.Children.Add(PlaylistNotice);
         Options.Children.Add(new WrapPanel{Children={Btn("Organizar playlist",OrderPlaylistClick),Btn("Regularizar pendências",RepairPlaylistClick),Btn("Gerenciar playlists",ManagePlaylistsClick)}});
         var linkRow=new Grid{ColumnDefinitions=new ColumnDefinitions("*,Auto"),ColumnSpacing=12};
         linkRow.Children.Add(ExistingVideoId);
-        var linkButton=Btn("Vincular vídeo",LinkExistingClick);linkButton.Margin=new Thickness(0);linkButton.VerticalAlignment=VerticalAlignment.Stretch;
+        var linkButton=Btn("Vincular vídeo",LinkExistingClick);linkButton.Classes.Remove("blue");linkButton.Classes.Add("purple");linkButton.Margin=new Thickness(0);linkButton.VerticalAlignment=VerticalAlignment.Stretch;
         Grid.SetColumn(linkButton,1);linkRow.Children.Add(linkButton);
         Options.Children.Add(new StackPanel{Spacing=6,Children={new TextBlock{Text="Vincular vídeo já publicado (ID)",FontWeight=Avalonia.Media.FontWeight.SemiBold},linkRow,
             new TextBlock{Text="Selecione uma linha da fila e informe o ID de 11 caracteres do vídeo existente no canal.",TextWrapping=Avalonia.Media.TextWrapping.Wrap,FontSize=12}}});
@@ -648,6 +648,52 @@ public partial class YouTubePanel : UserControl
             PlaylistNotice.Text=existing?(ExistingPlaylists.SelectedItem!=null?"Playlist selecionada.":selectedPlaylistId!=null?"A playlist salva não está na lista atual. Atualize e selecione outra.":"Selecione uma playlist do canal; atualize a lista se necessário."):"";
         }
         finally{updatingPlaylists=false;}
+    }
+    internal string DownloadCatalogChannel=>service==null?"":channelId;
+    internal async Task<CourseManifest> InspectOwnedPlaylist(PlaylistChoice choice,CancellationToken token)
+    {
+        if(IsBusy||service==null)throw new InvalidOperationException("Conecte a conta proprietária da playlist.");
+        var active=service;var channel=channelId;
+        var check=active.Playlists.List("id,snippet,status");check.Id=choice.Id;
+        var verified=(await check.ExecuteAsync(token)).Items?.FirstOrDefault(p=>p.Id==choice.Id&&p.Snippet?.ChannelId==channel);
+        if(verified==null)throw new InvalidOperationException("Playlist não pertence ao canal conectado. Atualize a lista.");
+        var lessons=new List<Lesson>();string? next=null;
+        do
+        {
+            var req=active.PlaylistItems.List("snippet,contentDetails");req.PlaylistId=choice.Id;req.MaxResults=50;req.PageToken=next;
+            var page=await req.ExecuteAsync(token);
+            foreach(var item in page.Items??[])
+            {
+                var id=item.ContentDetails?.VideoId??item.Snippet?.ResourceId?.VideoId;
+                if(string.IsNullOrWhiteSpace(id)||item.Snippet?.Title=="Deleted video")continue;
+                string link;
+                try{link=MediaSources.YouTubeUrl("https://www.youtube.com/watch?v="+id,false);}catch(FormatException){continue;}
+                lessons.Add(new Lesson(lessons.Count+1,item.Snippet?.Title??id,link));
+                if(lessons.Count>MediaSources.MaxPlaylistVideos)break;
+            }
+            next=page.NextPageToken;
+        }while(!string.IsNullOrEmpty(next)&&lessons.Count<=MediaSources.MaxPlaylistVideos);
+        if(active!=service||channel!=channelId)throw new InvalidOperationException("O canal conectado mudou. Atualize a lista.");
+        if(lessons.Count==0)throw new FormatException("Nenhum vídeo encontrado na playlist.");
+        return new CourseManifest(verified.Snippet?.Title??choice.Title,null,lessons.Take(MediaSources.MaxPlaylistVideos).ToList()){ConsultaLimitada=lessons.Count>MediaSources.MaxPlaylistVideos};
+    }
+    internal async Task<IReadOnlyList<PlaylistChoice>> DownloadPlaylistCatalog(CancellationToken token)
+    {
+        if(IsBusy||service==null)throw new InvalidOperationException("Conecte uma conta no YouTube Studio e aguarde operações em andamento.");
+        var currentService=service;
+        var currentChannel=channelId;
+        var found=new List<PlaylistChoice>();string? next=null;
+        do
+        {
+            var request=currentService.Playlists.List("id,snippet,status");request.Mine=true;request.MaxResults=50;request.PageToken=next;
+            var response=await request.ExecuteAsync(token);
+            foreach(var p in response.Items??[])
+                if(p.Snippet?.ChannelId==currentChannel&&!string.IsNullOrWhiteSpace(p.Id))
+                    found.Add(new(p.Id,p.Snippet.Title??p.Id,p.Status?.PrivacyStatus??"indefinida"));
+            next=response.NextPageToken;
+        }while(!string.IsNullOrEmpty(next));
+        if(service!=currentService||channelId!=currentChannel)throw new InvalidOperationException("O canal conectado mudou. Atualize a lista.");
+        return found.DistinctBy(p=>p.Id).OrderBy(p=>p.Title).ToList();
     }
     private async Task RefreshCatalog(CancellationToken token)
     {

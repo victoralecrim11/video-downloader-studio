@@ -346,7 +346,7 @@ public sealed class StudioWindow : Window
         editSettings=Section("Editar aula selecionada",new StackPanel{Spacing=6,Children={Help("Selecione uma aula na tabela para alterar seu título e módulo. Aplicar edição atualiza a lista sem renomear o MP4 local."),Pair(Labeled("Título",editTitle),Labeled("Módulo",editModule)),ActionButton("Aplicar edição",()=>RunSync(EditLesson))}},false);
         importBatchTitles=ActionButton("Importar TXT",ImportBatchTitles);
         ToolTip.SetTip(importBatchTitles,"Importa e aplica imediatamente os títulos do TXT às aulas escolhidas, após validar a quantidade.");
-        distributeModules=ActionButton("Distribuir módulos",()=>RunSync(BatchModules));
+        distributeModules=ActionButton("Distribuir módulos",BatchModules);
         distributeModules.VerticalAlignment=VerticalAlignment.Bottom;
         distributeModules.HorizontalAlignment=HorizontalAlignment.Left;
         distributeModules.Margin=new Thickness(0);
@@ -372,6 +372,7 @@ public sealed class StudioWindow : Window
             ActionButton("Associar por ordem",AssociateExisting),
             ActionButton("Editar aula",()=>RunSync(()=>OpenSection(editSettings))),
             ActionButton("Edição em lote",()=>RunSync(()=>OpenSection(batchSettings))),
+            ActionButton("Distribuir módulos",BatchModules),
             ActionButton("Exportar JSON", ExportFile),
             ActionButton("Remover selecionadas",()=>RunSync(RemoveSelected)),
             ActionButton("Limpar tabela",ClearTableConfirmed),
@@ -416,7 +417,7 @@ public sealed class StudioWindow : Window
             if(operation!=null){status.Text="Finalize a operação atual antes de importar.";return false;}
             if(rows.Count>0&&!await ConfirmYouTubeImport())return false;
             SetManifest(manifest);mainTabs!.SelectedIndex=0;return true;
-        });
+        },youtube.DownloadPlaylistCatalog,()=>youtube.DownloadCatalogChannel,youtube.InspectOwnedPlaylist);
         var tabs = new TabControl { Margin=new Thickness(14,0,14,0), ItemsSource = new[] {
             new TabItem { Header = "Biblioteca e Downloads", Content = library },
             new TabItem { Header = "Extensão", Content = BuildInboxPanel() },
@@ -426,7 +427,7 @@ public sealed class StudioWindow : Window
         }};
         mainTabs=tabs;
         var tabHelp=new[]{"Importe listas, organize aulas, acompanhe downloads e reúna vídeos locais.","Receba listas da extensão do navegador ou importe TXT/JSON autorizados.","Conecte sua conta e publique vídeos próprios ou licenciados, acompanhando a fila e playlists.","Verifique releases oficiais, instale atualizações e consulte preferências e licenças.","Consulte vídeos e playlists públicas do YouTube ou páginas de outros sites, selecione apenas os vídeos autorizados e envie à biblioteca."};
-        for(var i=0;i<tabHelp.Length;i++)if(tabs.ItemsSource is TabItem[] items)ToolTip.SetTip(items[i],tabHelp[i]);
+        for(var i=0;i<tabHelp.Length;i++)if(i!=4&&tabs.ItemsSource is TabItem[] items)ToolTip.SetTip(items[i],tabHelp[i]);
         var header = new DockPanel { Margin = new Thickness(14,10), LastChildFill = true };
         var theme = new Button { Content = "Alternar tema" };ToolTip.SetTip(theme,StudioHelp.Describe("Alternar tema"));
         theme.Click += (_, _) => { if (Application.Current is { } app) {app.RequestedThemeVariant = app.RequestedThemeVariant == ThemeVariant.Dark ? ThemeVariant.Light : ThemeVariant.Dark; if(!Program.VerifyUi)SaveTheme(app.RequestedThemeVariant);} };
@@ -818,10 +819,15 @@ public sealed class StudioWindow : Window
         if(operation!=null||selected.FirstOrDefault()?.TryGetLocalPath() is not string path)return;
         ApplyBatchTitlesText(StudioHelp.ReadTextList(path));
     }
-    private void BatchModules()
+    private async Task BatchModules()
     {
         var manifest=BatchSnapshot();
-        ApplyBatch(manifest,CourseManifest.ApplyModules(manifest.Aulas,groupPrefix.Text??"",decimal.ToInt32(groupStart.Value??1),decimal.ToInt32(groupSize.Value??1)),false);
+        var dialog=new ModulesDialog(manifest.Aulas,groupPrefix.Text??"Módulo",decimal.ToInt32(groupStart.Value??1),decimal.ToInt32(groupSize.Value??1),false);
+        if(!await dialog.ShowDialog<bool>(this)||dialog.Result==null)return;
+        if(dialog.MoveFiles&&!await ConfirmAction("Organizar arquivos existentes","Mover os MP4 correspondentes para as novas pastas de módulo, sem sobrescrever?"))return;
+        var old=renameLocal.IsChecked;
+        try{renameLocal.IsChecked=dialog.MoveFiles;ApplyBatch(manifest,dialog.Result,false);}
+        finally{renameLocal.IsChecked=old;}
     }
     private CourseManifest BatchSnapshot()
     {

@@ -7,34 +7,56 @@ namespace CourseDownloader.Desktop;
 public partial class ModulesWindow : Window
 {
     private readonly List<Lesson> lessons;
+    private List<Lesson> draft;
     public List<Lesson>? Result { get; private set; }
     public bool MoveFiles => MoveExisting.IsChecked == true;
     public ModulesWindow(List<Lesson> lessons)
     {
-        this.lessons = lessons;
+        this.lessons=lessons.OrderBy(a=>a.Ordem).ToList();
+        draft=this.lessons.ToList();
         InitializeComponent();
         Refresh();
     }
-    private void InputsChanged(object sender, TextChangedEventArgs e) => Refresh();
-    private void Refresh()
+    private void InputsChanged(object sender,TextChangedEventArgs e)=>Refresh();
+    private void ModeChanged(object sender,RoutedEventArgs e)=>Refresh();
+    private void SelectionChanged(object sender,SelectionChangedEventArgs e)
     {
-        if (Prefix == null || Start == null || PerModule == null || Preview == null || Message == null || ApplyButton == null) return;
+        if(Assign!=null&&Preview!=null)Assign.IsEnabled=Preview.SelectedItems.Count>0;
+    }
+    private void SelectAllClick(object sender,RoutedEventArgs e)=>Preview.SelectAll();
+    private void ResetClick(object sender,RoutedEventArgs e){draft=lessons.ToList();Preview.ItemsSource=null;Refresh();}
+    private void AssignClick(object sender,RoutedEventArgs e)
+    {
         try
         {
-            if (!int.TryParse(Start.Text, out var start) || !int.TryParse(PerModule.Text, out var per))
-                throw new FormatException("Informe números inteiros positivos.");
-            Result = CourseManifest.ApplyModules(lessons, Prefix.Text, start, per);
-            Preview.ItemsSource = Result;
-            Message.Text = $"{Result.Count} aulas em {Result.Select(a => a.Modulo).Distinct().Count()} módulos. Arquivos existentes não serão movidos automaticamente.";
-            ApplyButton.IsEnabled = true;
+            if(!int.TryParse(Start.Text,out var number))throw new FormatException("Informe um número inteiro positivo.");
+            draft=CourseManifest.AssignModule(draft,Preview.SelectedItems.OfType<Lesson>().Select(a=>a.Ordem),Prefix.Text,number);
+            Preview.ItemsSource=null;Refresh();
         }
-        catch (Exception ex) when (ex is FormatException or OverflowException)
-        {
-            Result = null; Preview.ItemsSource = null; Message.Text = ex.Message; ApplyButton.IsEnabled = false;
-        }
+        catch(FormatException ex){Message.Text=ex.Message;}
     }
-    private void ApplyClick(object sender, RoutedEventArgs e)
+    private void Refresh()
     {
-        if (Result != null) DialogResult = true;
+        if(Prefix==null||Start==null||PerModule==null||Preview==null||Message==null||ApplyButton==null||ManualActions==null||Manual==null)return;
+        bool manual=Manual.IsChecked==true;
+        PerModule.IsEnabled=!manual;
+        ManualActions.Visibility=manual?Visibility.Visible:Visibility.Collapsed;
+        try
+        {
+            if(manual)Result=draft;
+            else
+            {
+                if(!int.TryParse(Start.Text,out var start)||!int.TryParse(PerModule.Text,out var per))
+                    throw new FormatException("Informe números inteiros positivos.");
+                Result=CourseManifest.ApplyModules(lessons,Prefix.Text,start,per);
+            }
+            if(!ReferenceEquals(Preview.ItemsSource,Result))Preview.ItemsSource=Result;
+            var assigned=Result.Count(a=>!string.IsNullOrWhiteSpace(a.Modulo));
+            Message.Text=$"{assigned}/{Result.Count} aulas com módulo; {Result.Where(a=>!string.IsNullOrWhiteSpace(a.Modulo)).Select(a=>a.Modulo).Distinct().Count()} módulos. Arquivos não serão movidos automaticamente.";
+            ApplyButton.IsEnabled=true;
+        }
+        catch(Exception ex) when(ex is FormatException or OverflowException)
+        {Result=null;Preview.ItemsSource=null;Message.Text=ex.Message;ApplyButton.IsEnabled=false;}
     }
+    private void ApplyClick(object sender,RoutedEventArgs e){if(Result!=null)DialogResult=true;}
 }

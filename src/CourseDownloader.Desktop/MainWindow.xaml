@@ -118,7 +118,7 @@
         <ComboBox x:Name="DownloadFormat" Width="220" Margin="0,0,8,4" ToolTip="Formato do arquivo baixado por aula. MP4 é o padrão da biblioteca; MKV e WebM mantêm vídeo; MP3, M4A e Opus salvam só o áudio."/>
       </WrapPanel>
       <WrapPanel x:Name="ImportActions" Margin="0,2,0,6">
-        <Button Content="Importar TXT / CSV / JSON" Click="ImportClick" Background="{DynamicResource StudioActionBlue}" Foreground="White" ToolTip="Carrega uma lista de aulas de um arquivo para a biblioteca."/><Button Content="Colar links e títulos" Click="PasteClick" ToolTip="Abre o editor de links e títulos, uma aula por linha."/><Button Content="Aplicar títulos em lote" Click="TitlesClick" ToolTip="Associa uma lista de títulos por ordem, sem exigir URLs."/><Button Content="Distribuir módulos" Click="ModulesClick" ToolTip="Agrupa as aulas em módulos numerados."/><Button Content="Carregar vídeos da pasta" Click="LoadFolderClick" ToolTip="Adiciona vídeos existentes à biblioteca."/>
+        <Button Content="Importar TXT / CSV / JSON" Click="ImportClick" Background="{DynamicResource StudioActionBlue}" Foreground="White" ToolTip="Carrega uma lista de aulas de um arquivo para a biblioteca."/><Button Content="Colar links e títulos" Background="{DynamicResource StudioActionBlue}" Foreground="White" Click="PasteClick" ToolTip="Abre o editor de links e títulos, uma aula por linha."/><Button Content="Aplicar títulos em lote" Background="{DynamicResource StudioActionPurple}" Foreground="White" Click="TitlesClick" ToolTip="Associa uma lista de títulos por ordem, sem exigir URLs."/><Button Content="Distribuir módulos" Background="{DynamicResource StudioActionPurple}" Foreground="White" Click="ModulesClick" ToolTip="Agrupa as aulas em módulos numerados."/><Button Content="Carregar vídeos da pasta" Background="{DynamicResource StudioActionBlue}" Foreground="White" Click="LoadFolderClick" ToolTip="Adiciona vídeos existentes à biblioteca."/>
         <Button Content="Verificar existentes" Click="ScanClick" ToolTip="Confere quais aulas já têm arquivo local correspondente."/><Button Content="Associar por ordem" Click="AssociateClick" ToolTip="Relaciona vídeos locais às aulas pela sequência."/><Button Content="Exportar JSON" Click="ExportClick" ToolTip="Salva a lista de aulas e URLs em JSON; guarde o arquivo com cuidado."/><Button Content="Remover selecionadas" Click="RemoveClick" ToolTip="Remove da lista as aulas selecionadas."/><Button Content="Limpar tabela" Click="ClearTableClick" Background="{DynamicResource StudioActionRed}" Foreground="White" ToolTip="Esvazia a tabela, como limpar um cache. Não apaga vídeos baixados nem arquivos."/><Button Content="Selecionar todas" Click="SelectAllClick" ToolTip="Seleciona todas as aulas da tabela."/>
       </WrapPanel>
     </StackPanel></ScrollViewer>
@@ -167,7 +167,7 @@
         <TextBlock Text="O tema segue a preferência do botão no cabeçalho. A limpeza de temporários e o histórico protegido de downloads continuam ativos." Foreground="{DynamicResource StudioMuted}" TextWrapping="Wrap" Margin="0,12"/>
         </StackPanel></ScrollViewer>
       </TabItem>
-      <TabItem x:Name="YouTubeDownloadsTab" Header="YouTube e sites" ToolTip="Consulte vídeos e playlists públicas do YouTube ou páginas de outros sites e importe a seleção autorizada."/>
+      <TabItem x:Name="YouTubeDownloadsTab" Header="YouTube e sites"/>
     </TabControl>
   </Grid>
 </Window>

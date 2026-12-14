@@ -32,7 +32,7 @@ public static class StudioHelp
         "Prefixo do módulo" => "Texto que precede o número do módulo.",
         "Número inicial" => "Número do primeiro módulo gerado.",
         "Aulas por módulo" => "Quantidade de aulas em cada módulo gerado.",
-        "Distribuir módulos" => "Agrupa as aulas em módulos numerados.",
+        "Distribuir módulos" => "Selecione aulas e atribua módulos manualmente ou distribua automaticamente por quantidade fixa.",
         "Exportar JSON" => "Salva a lista de aulas e URLs em JSON; guarde o arquivo com cuidado.",
         "Selecionar todas" => "Seleciona todas as aulas da tabela.",
         "Remover selecionadas" => "Remove da lista as aulas selecionadas.",

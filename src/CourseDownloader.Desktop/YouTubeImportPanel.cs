@@ -20,7 +20,7 @@ internal sealed class YouTubeImportPanel : Grid
     private readonly DataGrid results=new(){AutoGenerateColumns=false,IsReadOnly=true,CanUserAddRows=false,CanUserDeleteRows=false,SelectionMode=DataGridSelectionMode.Extended,SelectionUnit=DataGridSelectionUnit.FullRow,RowHeight=32,HeadersVisibility=DataGridHeadersVisibility.Column};
     private CourseManifest? manifest;
     private CancellationTokenSource? operation;
-    internal YouTubeImportPanel(Window owner,Func<CourseManifest,bool> import)
+    internal YouTubeImportPanel(Window owner,Func<CourseManifest,bool> import,Func<CancellationToken,Task<IReadOnlyList<PlaylistChoice>>> loadPlaylists,Func<string> currentChannel,Func<PlaylistChoice,CancellationToken,Task<CourseManifest>> inspectOwned)
     {
         Margin=new Thickness(14);
         RowDefinitions.Add(new(){Height=GridLength.Auto});RowDefinitions.Add(new(){Height=new GridLength(1,GridUnitType.Star)});RowDefinitions.Add(new(){Height=GridLength.Auto});
@@ -28,6 +28,26 @@ internal sealed class YouTubeImportPanel : Grid
         top.Children.Add(new TextBlock{Text="Downloads do YouTube e de outros sites",FontSize=22,FontWeight=FontWeights.SemiBold});
         top.Children.Add(new TextBlock{Text="Cole o link de um vídeo ou playlist do YouTube ou a página do vídeo em outro site (Vimeo, Twitch, Dailymotion e outros suportados pelo yt-dlp). Selecione os vídeos autorizados e envie à biblioteca.",TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,6,0,8)});
         url.Margin=new Thickness(0,0,0,8);top.Children.Add(url);
+        var picker=new PlaylistSearchBox();var refresh=new Button{Content="Atualizar playlists",Height=PlaylistSearchBox.FieldHeight,MinHeight=PlaylistSearchBox.FieldHeight,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(8,0,0,0)};
+        refresh.SetResourceReference(Control.BackgroundProperty,"StudioActionBlue");refresh.Foreground=Brushes.White;
+        var catalogRow=new DockPanel{Height=PlaylistSearchBox.FieldHeight,Margin=new Thickness(0,0,0,8),Visibility=Visibility.Collapsed};
+        DockPanel.SetDock(refresh,Dock.Right);catalogRow.Children.Add(refresh);catalogRow.Children.Add(picker);top.Children.Add(catalogRow);
+        string? catalogChannel=null;
+        async Task LoadCatalog()
+        {
+            if(operation!=null)return;
+            var channel=currentChannel();
+            if(catalogChannel!=channel){picker.ItemsSource=Array.Empty<PlaylistChoice>();catalogChannel=null;manifest=null;results.ItemsSource=null;all.IsEnabled=add.IsEnabled=false;}
+            if(string.IsNullOrEmpty(channel)){status.Text="Conecte sua conta no YouTube Studio para pesquisar playlists. Links públicos continuam disponíveis.";return;}
+            operation=new CancellationTokenSource(TimeSpan.FromSeconds(45));refresh.IsEnabled=query.IsEnabled=mode.IsEnabled=url.IsEnabled=false;cancel.IsEnabled=true;
+            try{var found=await loadPlaylists(operation.Token);if(channel!=currentChannel())throw new InvalidOperationException("A conta mudou.");picker.ItemsSource=found;catalogChannel=channel;status.Text=$"{found.Count} playlists do canal. Pesquise pelo nome ou ID, incluindo particulares.";}
+            catch(Exception ex){status.Text="Não foi possível carregar playlists: "+ex.Message;}
+            finally{operation.Dispose();operation=null;refresh.IsEnabled=query.IsEnabled=mode.IsEnabled=url.IsEnabled=true;cancel.IsEnabled=false;}
+        }
+        mode.SelectionChanged+=async(_,_)=>{catalogRow.Visibility=mode.SelectedIndex==1?Visibility.Visible:Visibility.Collapsed;if(mode.SelectedIndex==1)await LoadCatalog();};
+        IsVisibleChanged+=async(_,_)=>{if(IsVisible&&mode.SelectedIndex==1)await LoadCatalog();};
+        refresh.Click+=async(_,_)=>await LoadCatalog();
+        picker.SelectionChanged+=(_,_)=>{if(picker.SelectedValue is string id)url.Text="https://www.youtube.com/playlist?list="+Uri.EscapeDataString(id);};
         mode.Margin=new Thickness(0,0,8,6);
         foreach(var (button,key) in new[]{(query,"StudioActionBlue"),(cancel,"StudioActionRed"),(all,"StudioActionPurple"),(add,"StudioActionGreen")})
         {button.SetResourceReference(Control.BackgroundProperty,key);button.Foreground=Brushes.White;}
@@ -52,9 +72,11 @@ internal sealed class YouTubeImportPanel : Grid
             operation=new CancellationTokenSource(TimeSpan.FromMinutes(5));query.IsEnabled=url.IsEnabled=mode.IsEnabled=false;cancel.IsEnabled=true;
             status.Text="Consultando metadados públicos...";
             try{
-                manifest=await MediaSources.InspectAsync(EnginePaths.ResolveTool("yt-dlp.exe","COURSE_STUDIO_YTDLP"),url.Text.Trim(),mode.SelectedIndex==1,operation.Token);
+                var choice=picker.SelectedItem;
+                var owned=mode.SelectedIndex==1&&choice!=null&&catalogChannel==currentChannel()&&url.Text.Trim()=="https://www.youtube.com/playlist?list="+Uri.EscapeDataString(choice.Id);
+                manifest=owned?await inspectOwned(choice!,operation.Token):await MediaSources.InspectAsync(EnginePaths.ResolveTool("yt-dlp.exe","COURSE_STUDIO_YTDLP"),url.Text.Trim(),mode.SelectedIndex==1,operation.Token);
                 results.ItemsSource=manifest.Aulas;all.IsEnabled=true;
-                status.Text=MediaSources.InspectSummary(manifest);
+                status.Text=MediaSources.InspectSummary(manifest)+(owned?" Metadados autenticados; vídeos particulares podem não estar disponíveis para download.":"");
                 if(manifest.Aulas.Count==1)results.SelectedIndex=0;
             }catch(OperationCanceledException){status.Text="Consulta cancelada ou tempo excedido.";}
             catch(FormatException ex){status.Text=ex.Message;}
@@ -70,6 +92,7 @@ internal sealed class YouTubeImportPanel : Grid
     }
     internal void VerifyUi()
     {
+        new PlaylistSearchBox().VerifyChrome();
         var sample=Enumerable.Range(1,80).Select(i=>new Lesson(i,$"Vídeo {i}",$"https://example.com/{i}.mp4")).ToArray();
         results.ItemsSource=sample;results.MaxWidth=620;UpdateLayout();results.ScrollIntoView(sample[^1]);UpdateLayout();
         Dispatcher.Invoke(DispatcherPriority.ApplicationIdle,new Action(()=>{}));UpdateLayout();
