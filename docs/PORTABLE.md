@@ -12,9 +12,13 @@ A publicação self-contained inclui o runtime .NET 10 para Windows x64, mas nã
 - [FFmpeg](https://ffmpeg.org/download.html) — obtenha o executável Windows pela página indicada pelo projeto.
 - [N_m3u8DL-RE](https://github.com/nilaoda/N_m3u8DL-RE/releases) — escolha a distribuição Windows x64.
 
-Extraia os executáveis em uma pasta de ferramentas de sua confiança. Adicione essa pasta ao PATH, coloque os executáveis ao lado do Studio, ou defina `COURSE_STUDIO_FFMPEG` e `COURSE_STUDIO_DOWNLOADER` com os caminhos absolutos de `ffmpeg.exe` e `N_m3u8DL-RE.exe`. Reinicie o Studio após alterar variáveis de ambiente. Os caminhos explícitos têm prioridade, seguidos da pasta do aplicativo e do PATH. O Studio não procura executáveis no diretório de trabalho nem baixa motores automaticamente.
+Extraia os executáveis em uma pasta de ferramentas de sua confiança. Adicione essa pasta ao PATH, coloque os executáveis ao lado do Studio, ou defina `COURSE_STUDIO_FFMPEG` e `COURSE_STUDIO_DOWNLOADER` com os caminhos absolutos de `ffmpeg.exe` e `N_m3u8DL-RE.exe`. Reinicie o Studio após alterar variáveis de ambiente. Os caminhos explícitos têm prioridade, seguidos da pasta do aplicativo e do PATH. O Studio não procura executáveis no diretório de trabalho nem baixa motores sem confirmação explícita.
 
 Para uma instalação existente que usava motores embutidos, configure as ferramentas externas antes de trocar de versão. Os dados, credenciais e histórico continuam no diretório local existente. O runtime .NET continua incluído; não é preciso instalar SDK ou Python.
+
+## Instalação assistida
+
+Em Configurações, clique em **Instalar dependências**. Após confirmação, o Studio consulta as releases upstream de N_m3u8DL-RE, FFmpeg (BtbN) e yt-dlp, valida o SHA-256 publicado pelo GitHub e instala os arquivos necessários no diretório de dados do usuário. Não é necessário reiniciar para localizar os motores gerenciados. O tooltip informa que direitos administrativos podem ser necessários.
 
 ## Atualizações e validação
 Cada push na main gera um novo artefato depois dos testes. A pipeline exige exatamente um arquivo de saída e executa o bundle em modo --verify-package, confirmando a ausência de motores incorporados e testando a resolução de caminhos externos com arquivos sintéticos, sem baixar vídeos. O SHA-256 do EXE fica no log da publicação. Os artefatos têm retenção de 30 dias.

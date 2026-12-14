@@ -59,6 +59,7 @@ jobs:
       - name: Publish portable Linux preview and verify graphical startup
         env:
           VERIFY_LINUX_UI: '1'
+          COURSE_STUDIO_TEST_SCREENSHOTS: ${{ runner.temp }}/studio-linux-ui-snapshots
           COURSE_STUDIO_OAUTH_DESKTOP_JSON: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && secrets.COURSE_STUDIO_OAUTH_DESKTOP_JSON || '' }}
         run: |
           set -euo pipefail
@@ -71,6 +72,13 @@ jobs:
             unset COURSE_STUDIO_OAUTH_DESKTOP_JSON
           fi
           bash scripts/publish-linux.sh "$RUNNER_TEMP/course-studio-linux"
+      - name: Upload synthetic Linux UI snapshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: studio-linux-ui-snapshots
+          path: ${{ runner.temp }}/studio-linux-ui-snapshots/*.png
+          if-no-files-found: warn
       - name: Collect Linux dependency license evidence
         run: python3 scripts/collect-license-evidence.py src/CourseDownloader.Avalonia/obj/project.assets.json "$RUNNER_TEMP/studio-license-linux"
       - name: Upload Linux license evidence

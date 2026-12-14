@@ -13,6 +13,12 @@ internal static class ToolPaths
         }
         var names=OperatingSystem.IsWindows()?new[]{name+".exe"}:
             name=="N_m3u8DL-RE"?new[]{name,"n-m3u8dl-re","n_m3u8dl-re","N-m3u8DL-RE"}:new[]{name};
+        if(searchPath==null)
+            foreach(var executable in names)
+            {
+                var managed=Path.Combine(CourseDownloader.Core.DependencyInstaller.DirectoryPath,executable);
+                if(IsExecutable(managed))return managed;
+            }
         foreach(var folder in (searchPath??Environment.GetEnvironmentVariable("PATH")??"").Split(Path.PathSeparator))
         {
             if(!Path.IsPathFullyQualified(folder))continue;

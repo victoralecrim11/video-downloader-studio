@@ -11,7 +11,7 @@ internal sealed record EnginePaths(string Downloader, string FFmpeg)
     public static string TryResolveDownloader(){try{return ResolveDownloader();}catch(FileNotFoundException){return "";}}
     public static string ResolveFFmpeg()=>ResolveTool("ffmpeg.exe","COURSE_STUDIO_FFMPEG");
 
-    // No bundled motor or automatic download. Explicit local paths take priority.
+    // Explicit local paths take priority; managed tools are installed only with confirmation.
     internal static string ResolveTool(string name,string variable,string? configured=null,string? searchPath=null,string? appDirectory=null,bool useEnvironment=true)
     {
         if(useEnvironment)
@@ -31,6 +31,11 @@ internal sealed record EnginePaths(string Downloader, string FFmpeg)
         {
             var sibling=Path.Combine(appDirectory,name);
             if(File.Exists(sibling))return sibling;
+        }
+        if(useEnvironment)
+        {
+            var managed=Path.Combine(CourseDownloader.Core.DependencyInstaller.DirectoryPath,name);
+            if(File.Exists(managed))return managed;
         }
         foreach(var directory in (searchPath??"").Split(Path.PathSeparator,StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries))
         {

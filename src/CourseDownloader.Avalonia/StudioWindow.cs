@@ -152,10 +152,41 @@ public sealed class StudioWindow : Window
             }
             catch(Exception ex){updateStatus.Text=ex.Message;}
         };
+        var dependencyStatus=new TextBlock{TextWrapping=Avalonia.Media.TextWrapping.Wrap};
+        var dependencies=new Button{Content="Instalar dependências",FontWeight=Avalonia.Media.FontWeight.SemiBold};dependencies.Classes.Add("green");
+        bool Available(string name)=>ToolPaths.TryResolve(name=="N_m3u8DL-RE"?downloader.Text:name=="ffmpeg"?ffmpeg.Text:null,name)!="";
+        bool installing=false;
+        bool RefreshDependencies()
+        {
+            var ready=DependencyInstaller.Missing(Available).Length==0;
+            dependencies.Content=ready?"Baixar novamente":"Instalar dependências";
+            ToolTip.SetTip(dependencies,ready?DependencyInstaller.ReinstallTooltip:DependencyInstaller.Tooltip);
+            return ready;
+        }
+        RefreshDependencies();
+        Activated+=(_,_)=>{if(!installing)RefreshDependencies();};
+        dependencies.Click+=async (_,_)=>{
+            if(installing||operation!=null||updateOperation!=null)return;
+            var reinstall=RefreshDependencies();
+            if(!await ConfirmAction("Instalar dependências",(reinstall?DependencyInstaller.ReinstallTooltip:DependencyInstaller.Tooltip)+"\nContinuar com a instalação pelas fontes oficiais?", "Confirmar instalação"))return;
+            installing=true;
+            dependencies.IsEnabled=false;
+            dependencies.Content="Instalando...";
+            try{
+                using var timeout=new CancellationTokenSource(TimeSpan.FromMinutes(30));
+                await DependencyInstaller.InstallAsync(Available,new Progress<string>(s=>dependencyStatus.Text=s),timeout.Token,reinstall);
+                CheckMotors();RefreshDependencies();
+                var ok=new Button{Content="OK",MinHeight=40,MinWidth=112,IsDefault=true,HorizontalAlignment=HorizontalAlignment.Right};ok.Classes.Add("green");
+                var notice=new Window{Title="Instalação concluída",Width=480,SizeToContent=SizeToContent.Height,CanResize=false,WindowStartupLocation=WindowStartupLocation.CenterOwner,
+                    Content=new StackPanel{Margin=new Thickness(20),Spacing=16,Children={Help("Todas as dependências necessárias foram encontradas. Você já pode iniciar downloads autorizados."),ok}}};
+                ok.Click+=(_,_)=>notice.Close();await notice.ShowDialog(this);
+            }catch(Exception ex){dependencyStatus.Text="Instalação não concluída: "+ex.Message;}
+            finally{installing=false;dependencies.IsEnabled=true;RefreshDependencies();}
+        };
         return new ScrollViewer{Content=new StackPanel{Margin=new Thickness(18),Spacing=12,Children={
             new TextBlock{Text="Atualizações e preferências",FontSize=22,FontWeight=Avalonia.Media.FontWeight.SemiBold},
             Help("Verifique, baixe e instale versões estáveis do GitHub. Passe o mouse nos controles para saber o que cada opção faz."),
-            updateStatus,updateProgress,new WrapPanel{Children={checkUpdate,downloadUpdate,installUpdate,cancelUpdate,copyUpdateCommand,releases,notices}},
+            updateStatus,updateProgress,new WrapPanel{Children={checkUpdate,downloadUpdate,installUpdate,cancelUpdate,copyUpdateCommand,releases,notices,dependencies}},dependencyStatus,
             new TextBlock{Text="Somente versões estáveis oficiais. O pacote é baixado do GitHub e verificado automaticamente no cache local. Arquivos portáteis ZIP/TAR.GZ exigem um destino de instalação separado. Ao clicar em Instalar atualização, guarde alterações da biblioteca: nos formatos não portáteis, o aplicativo fechará e abrirá o instalador. Pacotes Arch/DEB substituem a versão instalada, removendo os arquivos obsoletos, e pedem confirmação e senha pelo gerenciador do sistema. Com o repositório assinado configurado, a instalação nativa também atualiza pelo terminal: sudo pacman -Syu (Arch/CachyOS), sudo apt update && sudo apt full-upgrade (Debian, Ubuntu, Kubuntu, Mint) ou sudo dnf upgrade --refresh video-downloader-studio (Fedora); feche o Studio antes. Executável único e AppImage mantêm backup. TAR.GZ instala em uma nova pasta ao lado do pacote baixado, preservando a edição atual.",TextWrapping=Avalonia.Media.TextWrapping.Wrap}
         }}};
     }
@@ -704,10 +735,12 @@ public sealed class StudioWindow : Window
         foreach(var pair in matches){pair.Row.Edit(pair.Row.Lesson with{Titulo=pair.Match!.Title});pair.Row.LocalPath=pair.Match.Path;pair.Row.Update("Local",100);}
         Refresh();status.Text=$"{matches.Count} vídeo(s) associado(s).";
     }
-    private Task<bool> ConfirmAction(string title,string message)
+    private Task<bool> ConfirmAction(string title,string message,string confirmLabel="Confirmar")
     {
-        var yes=new Button{Content="Confirmar"};var no=new Button{Content="Cancelar",IsDefault=true,IsCancel=true};
-        var dialog=new Window{Title=title,Width=480,SizeToContent=SizeToContent.Height,CanResize=false,WindowStartupLocation=WindowStartupLocation.CenterOwner,
+        var yes=new Button{Content=confirmLabel,MinHeight=40,MinWidth=140,Padding=new Thickness(16,8),Margin=new Thickness(0),FontWeight=Avalonia.Media.FontWeight.SemiBold};
+        var no=new Button{Content="Cancelar",IsDefault=true,IsCancel=true,MinHeight=40,MinWidth=112,Padding=new Thickness(16,8),Margin=new Thickness(0)};
+        yes.Classes.Add("green");no.Classes.Add("red");
+        var dialog=new Window{Title=title,Width=520,SizeToContent=SizeToContent.Height,CanResize=false,WindowStartupLocation=WindowStartupLocation.CenterOwner,
             Content=new StackPanel{Margin=new Thickness(20),Spacing=12,Children={Help(message),new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Spacing=10,Children={no,yes}}}}};
         yes.Click+=(_,_)=>dialog.Close(true);no.Click+=(_,_)=>dialog.Close(false);return dialog.ShowDialog<bool>(this);
     }
@@ -1102,6 +1135,18 @@ public sealed class StudioWindow : Window
                     if(pipe==null||pipe.Opacity>0.01)throw new InvalidOperationException("Selected tab underline regression.");
                     if(selected.Background is not Avalonia.Media.ISolidColorBrush brush||brush.Color!=Avalonia.Media.Color.Parse("#1D4ED8"))throw new InvalidOperationException("Selected tab color regression.");
                     if(index==4)youtubeImportPanel!.VerifyUi(UpdateLayout);
+                    if(index==0)
+                    {
+                        var screenshotFolder=Environment.GetEnvironmentVariable("COURSE_STUDIO_TEST_SCREENSHOTS");
+                        if(!string.IsNullOrWhiteSpace(screenshotFolder))
+                        {
+                            Directory.CreateDirectory(screenshotFolder);
+                            var visual=(Control)Content!;
+                            using var bitmap=new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize((int)Math.Ceiling(visual.Bounds.Width),(int)Math.Ceiling(visual.Bounds.Height)),new Vector(96,96));
+                            bitmap.Render(visual);
+                            bitmap.Save(Path.Combine(screenshotFolder,variant==ThemeVariant.Dark?"linux-dark-library.png":"linux-light-library.png"));
+                        }
+                    }
                 }
             }
             mainTabs.SelectedIndex=0;UpdateLayout();

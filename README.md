@@ -11,6 +11,18 @@ Anteriormente **Course Downloader Studio**. A identidade pública mudou, mas os 
 
 Aplicação desktop em **C# / .NET 10 / WPF (Windows) e Avalonia (Linux)** para baixar vídeos HLS autorizados, organizar bibliotecas de aulas, compilar vídeos por módulo ou curso e publicar mídias próprias ou licenciadas no YouTube. Inclui uma extensão para Chrome, Edge e Chromium, interface em português e temas claro e escuro.
 
+## Interface
+
+### Windows (WPF)
+
+![Biblioteca no Windows](docs/screenshots/windows-dark-library.png)
+
+![Configurações no Windows](docs/screenshots/windows-dark-settings.png)
+
+### Linux (Avalonia)
+
+Capturas reais da interface Windows (WPF) e Linux (Avalonia) são produzidas pelos testes de interface do CI com dados sintéticos. Consulte os artefatos [Windows](https://github.com/victoralecrim11/video-downloader-studio/actions/workflows/course-studio-ci.yml) e [Linux](https://github.com/victoralecrim11/video-downloader-studio/actions/workflows/course-studio-linux.yml).
+
 ## Funcionalidades
 
 | Área | Recursos |
@@ -40,6 +52,8 @@ A versão estável atual é publicada em [GitHub Releases](https://github.com/vi
 | `THIRD-PARTY-NOTICES.zip`, `SHA256SUMS.txt` | Avisos de licenças e hashes. |
 
 Não há asset RPM na release: no Fedora, instale pelo repositório DNF abaixo. No Linux, o jeito mais simples de instalar **e atualizar por comando** é o repositório assinado (seção seguinte). No Windows e no Linux portátil, o botão **Verificar atualizações** (aba Configurações) baixa e aplica a nova versão.
+
+Na aba **Configurações**, clique em **Instalar dependências** para obter os motores ausentes após confirmação. A instalação pode exigir direitos administrativos; os motores baixados diretamente são verificados por SHA-256 e ficam na pasta de dados do usuário.
 
 Os motores externos FFmpeg e N_m3u8DL-RE (e o yt-dlp para YouTube e outros sites) não vêm no pacote: veja [PORTABLE.md](docs/PORTABLE.md) no Windows e [LINUX.md](docs/LINUX.md) no Linux. Builds de desenvolvimento ficam nos artefatos do [GitHub Actions](https://github.com/victoralecrim11/video-downloader-studio/actions/workflows/course-studio-ci.yml) e expiram; para uso normal, prefira as releases.
 

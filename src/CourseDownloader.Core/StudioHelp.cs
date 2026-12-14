@@ -12,6 +12,7 @@ public static class StudioHelp
         "Formato de saída" => "Mantém MP4 separados ou gera compilados por módulo/curso.",
         "Motor N_m3u8DL-RE" => "Caminho do motor de download; vazio procura no PATH.",
         "FFmpeg" => "Caminho do FFmpeg para conversão e compilação.",
+        "Instalar dependências" => DependencyInstaller.Tooltip,
         "Verificar motores" => "Confere se os motores externos estão disponíveis.",
         "Importar TXT / CSV / JSON" => "Carrega uma lista de aulas de um arquivo para a biblioteca.",
         "Importar TXT" => "Abre um arquivo .txt e coloca o conteúdo no editor para revisão.",
