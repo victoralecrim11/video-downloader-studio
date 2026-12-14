@@ -53,3 +53,27 @@ test("network aggregates only approved requests associated with the monitored ta
  for(let frameId=3;frameId<60;frameId++)rows=summarizeObservedRequest(rows,{...details,frameId},session,"https://media.example.test","Observada");
  assert.equal(rows.length,40);
 });
+
+test("origin discovery identifies HLS, DASH, iframe and media origins without leaking URLs",()=>{
+ const fs=require("node:fs"),vm=require("node:vm"),path=require("node:path");
+ const script=fs.readFileSync(path.join(__dirname,"diagnostics.js"),"utf8");
+ const nodes=[
+  {tagName:"IFRAME",currentSrc:"",getAttribute:()=>"https://player.test/embed?secret=abc"},
+  {tagName:"VIDEO",currentSrc:"blob:https://course.test/id",getAttribute:()=>null},
+  {tagName:"SOURCE",currentSrc:"",getAttribute:()=>"https://assets.test/movie.mp4?token=x"}
+ ];
+ const context=vm.createContext({URL,document:{baseURI:"https://course.test/a",querySelectorAll:()=>nodes},performance:{getEntriesByType:()=>[
+  {name:"https://cdn.test/master.m3u8?token=secret"},
+  {name:"https://cdn.test/manifest.mpd?token=secret"},
+  {name:"https://metrics.test/beacon"},
+  {name:"https://cdn.test/chunk.m4s"}
+ ]}});
+ vm.runInContext(script,context);
+ const result=vm.runInContext("inspectMediaOrigins()",context);
+ assert.equal(result.playlists,1);assert.equal(result.dash,1);
+ assert.equal(result.blobs,1);assert.equal(result.frames,1);
+ assert.deepEqual([...result.origins.map(x=>x.origin)].sort(),["https://assets.test","https://cdn.test","https://player.test"]);
+ assert.deepEqual([...result.origins.find(x=>x.origin==="https://cdn.test").kinds].sort(),["M3U8/HLS","MPD/DASH"]);
+ assert.ok(!JSON.stringify(result).includes("secret"));
+ assert.ok(!JSON.stringify(result).includes("metrics.test"));
+});
