@@ -79,10 +79,14 @@ chrome.webRequest.onCompleted.addListener(details => {
   chain = chain.catch(()=>{}).then(async () => {
     const {session,networkRows=[]} = await chrome.storage.session.get(["session","networkRows"]);
     if (!session?.active || session.tabId !== details.tabId || !session.origins.includes(url.origin)) return;
-    if (details.initiator && !session.origins.includes(details.initiator)) return;
+
 
     const tab = await chrome.tabs.get(details.tabId).catch(()=>null);
     if (!tab?.url || new URL(tab.url).origin !== session.pageOrigin) return;
+    if (details.initiator && !session.origins.includes(details.initiator)) {
+      await chrome.storage.session.set({networkRows:summarizeObservedRequest(networkRows,{...details,initiator:null},session,url.origin,"Iniciador fora do escopo")});
+      return;
+    }
     const cache=await loadCache();const {items}=cache;
     const current=await chrome.storage.session.get("session");
     if(!current.session?.active)return;
@@ -99,6 +103,14 @@ chrome.webRequest.onCompleted.addListener(details => {
       })});
       meta = result[0]?.result || {};
     } catch {}
+    // Preserve top-level lesson metadata and use the authorized player frame for duration.
+    if (Number.isInteger(details.frameId) && details.frameId > 0 && details.initiator && session.origins.includes(details.initiator)) {
+      try {
+        const result=await chrome.scripting.executeScript({target:{tabId:details.tabId,frameIds:[details.frameId]},args:[session.origins],func:(origins)=>origins.includes(location.origin)?document.querySelector("video,audio")?.duration:null});
+        const frameDuration=result[0]?.result;
+        if(Number.isFinite(frameDuration)&&frameDuration>0)meta.duration=frameDuration;
+      } catch {}
+    }
     const seconds = Number.isFinite(meta.duration) ? Math.floor(meta.duration) : 0;
     const duration = seconds > 0 ? [Math.floor(seconds/3600),Math.floor(seconds%3600/60),seconds%60].map(v=>String(v).padStart(2,"0")).join(":") : null;
     items.push({ordem:items.length+1,titulo:(meta.title || tab.title || "Aula").slice(0,250),modulo:(session.auto && meta.module ? meta.module : session.module || "").slice(0,150),url:details.url,duracao:duration,tipo});

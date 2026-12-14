@@ -114,3 +114,15 @@ test("extensionless playlist is captured from its Content-Type",async()=>{
  await f.emit("https://media.example.test/seg?id=8",17,200,"https://example.test",{type:"xmlhttprequest",responseHeaders:[{name:"Content-Type",value:"video/mp2t"}]});
  assert.deepEqual(f.local[KEY].items.map(x=>x.tipo),["hls"]);
 });
+
+test("ignored initiator is reported without revealing its origin",async()=>{
+ const f=fixture(); await f.emit(first,17,200,"https://private.example.test",{frameId:2});
+ assert.equal(f.local[KEY],undefined); assert.equal(f.session.networkRows[0].outcome,"Iniciador fora do escopo");
+ assert.equal(f.session.networkRows[0].initiator,null); assert.ok(!JSON.stringify(f.session.networkRows).includes("private.example.test"));
+});
+test("authorized embedded player supplies duration while preserving lesson title",async()=>{
+ const f=fixture(); const calls=[];
+ f.chrome.scripting.executeScript=async ({target})=>{calls.push(target);return target.frameIds?[{result:125}]:[{result:{title:"Aula principal",duration:null}}];};
+ await f.emit(first,17,200,"https://media.example.test",{frameId:4});
+ assert.equal(f.local[KEY].items[0].titulo,"Aula principal"); assert.equal(f.local[KEY].items[0].duracao,"00:02:05"); assert.deepEqual([...calls[1].frameIds],[4]);
+});
