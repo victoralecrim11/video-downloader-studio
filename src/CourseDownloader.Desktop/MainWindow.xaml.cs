@@ -150,6 +150,22 @@ public partial class MainWindow : Window
             source.CopyTo(output);
         });
     }
+    private async void InstallDependenciesClick(object sender,RoutedEventArgs e)
+    {
+        if(cancellation!=null||PublicationPanel.IsBusy||updateOperation!=null)return;
+        if(MessageBox.Show(this,DependencyInstaller.Tooltip+"\nContinuar com a instalação pelas fontes oficiais?","Instalar dependências",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+        InstallDependencies.IsEnabled=false;
+        try
+        {
+            using var timeout=new CancellationTokenSource(TimeSpan.FromMinutes(30));
+            await DependencyInstaller.InstallAsync(name=>{
+                var variable=name=="ffmpeg.exe"?"COURSE_STUDIO_FFMPEG":name=="N_m3u8DL-RE.exe"?"COURSE_STUDIO_DOWNLOADER":name=="yt-dlp.exe"?"COURSE_STUDIO_YTDLP":"COURSE_STUDIO_FFPROBE";
+                try{EnginePaths.ResolveTool(name,variable);return true;}catch(FileNotFoundException){return false;}
+            },new Progress<string>(s=>DependencyStatus.Text=s),timeout.Token);
+        }
+        catch(Exception ex){DependencyStatus.Text="Instalação não concluída: "+ex.Message;}
+        finally{InstallDependencies.IsEnabled=true;}
+    }
     private void OpenReleasesClick(object sender,RoutedEventArgs e)
     {
         try{Process.Start(new ProcessStartInfo(ReleaseUpdater.ReleasesPage){UseShellExecute=true});}catch{UpdateStatus.Text=ReleaseUpdater.ReleasesPage;}

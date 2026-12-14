@@ -152,10 +152,24 @@ public sealed class StudioWindow : Window
             }
             catch(Exception ex){updateStatus.Text=ex.Message;}
         };
+        var dependencyStatus=new TextBlock{TextWrapping=Avalonia.Media.TextWrapping.Wrap};
+        var dependencies=new Button{Content="Instalar dependências"};
+        ToolTip.SetTip(dependencies,DependencyInstaller.Tooltip);
+        dependencies.Click+=async (_,_)=>{
+            if(operation!=null||updateOperation!=null)return;
+            if(!await ConfirmAction("Instalar dependências",DependencyInstaller.Tooltip+"\nContinuar com a instalação pelas fontes oficiais?"))return;
+            dependencies.IsEnabled=false;
+            try{
+                using var timeout=new CancellationTokenSource(TimeSpan.FromMinutes(30));
+                await DependencyInstaller.InstallAsync(name=>ToolPaths.TryResolve(name=="N_m3u8DL-RE"?downloader.Text:name=="ffmpeg"?ffmpeg.Text:null,name)!="",new Progress<string>(s=>dependencyStatus.Text=s),timeout.Token);
+                CheckMotors();
+            }catch(Exception ex){dependencyStatus.Text="Instalação não concluída: "+ex.Message;}
+            finally{dependencies.IsEnabled=true;}
+        };
         return new ScrollViewer{Content=new StackPanel{Margin=new Thickness(18),Spacing=12,Children={
             new TextBlock{Text="Atualizações e preferências",FontSize=22,FontWeight=Avalonia.Media.FontWeight.SemiBold},
             Help("Verifique, baixe e instale versões estáveis do GitHub. Passe o mouse nos controles para saber o que cada opção faz."),
-            updateStatus,updateProgress,new WrapPanel{Children={checkUpdate,downloadUpdate,installUpdate,cancelUpdate,copyUpdateCommand,releases,notices}},
+            updateStatus,updateProgress,new WrapPanel{Children={checkUpdate,downloadUpdate,installUpdate,cancelUpdate,copyUpdateCommand,releases,notices,dependencies}},dependencyStatus,
             new TextBlock{Text="Somente versões estáveis oficiais. O pacote é baixado do GitHub e verificado automaticamente no cache local. Arquivos portáteis ZIP/TAR.GZ exigem um destino de instalação separado. Ao clicar em Instalar atualização, guarde alterações da biblioteca: nos formatos não portáteis, o aplicativo fechará e abrirá o instalador. Pacotes Arch/DEB substituem a versão instalada, removendo os arquivos obsoletos, e pedem confirmação e senha pelo gerenciador do sistema. Com o repositório assinado configurado, a instalação nativa também atualiza pelo terminal: sudo pacman -Syu (Arch/CachyOS), sudo apt update && sudo apt full-upgrade (Debian, Ubuntu, Kubuntu, Mint) ou sudo dnf upgrade --refresh video-downloader-studio (Fedora); feche o Studio antes. Executável único e AppImage mantêm backup. TAR.GZ instala em uma nova pasta ao lado do pacote baixado, preservando a edição atual.",TextWrapping=Avalonia.Media.TextWrapping.Wrap}
         }}};
     }
@@ -1102,6 +1116,18 @@ public sealed class StudioWindow : Window
                     if(pipe==null||pipe.Opacity>0.01)throw new InvalidOperationException("Selected tab underline regression.");
                     if(selected.Background is not Avalonia.Media.ISolidColorBrush brush||brush.Color!=Avalonia.Media.Color.Parse("#1D4ED8"))throw new InvalidOperationException("Selected tab color regression.");
                     if(index==4)youtubeImportPanel!.VerifyUi(UpdateLayout);
+                    if(index==0)
+                    {
+                        var screenshotFolder=Environment.GetEnvironmentVariable("COURSE_STUDIO_TEST_SCREENSHOTS");
+                        if(!string.IsNullOrWhiteSpace(screenshotFolder))
+                        {
+                            Directory.CreateDirectory(screenshotFolder);
+                            var visual=(Control)Content!;
+                            using var bitmap=new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize((int)Math.Ceiling(visual.Bounds.Width),(int)Math.Ceiling(visual.Bounds.Height)),new Vector(96,96));
+                            bitmap.Render(visual);
+                            bitmap.Save(Path.Combine(screenshotFolder,variant==ThemeVariant.Dark?"linux-dark-library.png":"linux-light-library.png"));
+                        }
+                    }
                 }
             }
             mainTabs.SelectedIndex=0;UpdateLayout();

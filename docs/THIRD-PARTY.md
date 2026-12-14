@@ -2,7 +2,7 @@
 
 ## Motores externos
 
-A distribuição atual não incorpora nem redistribui os executáveis FFmpeg e N_m3u8DL-RE. O usuário instala essas ferramentas separadamente pelas fontes oficiais, respeitando suas licenças.
+A distribuição atual não incorpora nem redistribui os executáveis FFmpeg e N_m3u8DL-RE. O usuário instala essas ferramentas pelas fontes oficiais, manualmente ou pelo botão Instalar dependências, respeitando suas licenças. Os motores não são redistribuídos pelo Studio.
 
 - FFmpeg: https://ffmpeg.org/download.html ; licenciamento: https://ffmpeg.org/legal.html
 - N_m3u8DL-RE: https://github.com/nilaoda/N_m3u8DL-RE/releases ; upstream MIT: https://github.com/nilaoda/N_m3u8DL-RE/blob/main/LICENSE
