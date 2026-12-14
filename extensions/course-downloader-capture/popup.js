@@ -106,17 +106,17 @@ bind("inspect",async()=>{
  const results=await chrome.scripting.executeScript({target:{tabId:tab.id,frameIds:[0]},func:inspectMediaOrigins});
  const limited=true;
  const found=new Map();
- let playlists=0,blobs=0,frames=0;
+ let playlists=0,dash=0,blobs=0,frames=0;
  for(const {result} of results){
   if(!result)continue;
-  playlists+=result.playlists;blobs+=result.blobs;frames+=result.frames;
+  playlists+=result.playlists;dash+=result.dash||0;blobs+=result.blobs;frames+=result.frames;
   for(const item of result.origins){
    const kinds=found.get(item.origin)||new Set();item.kinds.forEach(k=>kinds.add(k));found.set(item.origin,kinds);
   }
  }
  const root=$("diagnostics");root.replaceChildren();
  const summary=document.createElement("small");
- summary.textContent="Inspeção: "+playlists+" referência(s) M3U8, "+frames+" iframe(s), "+blobs+" blob(s). Apenas origens, sem capturar URLs. "+(limited?"Inspeção do documento principal. Use o inventário avançado para verificar frames separadamente. ":"")+"As referências podem ser duplicadas ou antigas.";
+ summary.textContent="Inspeção: "+playlists+" referência(s) M3U8/HLS, "+dash+" MPD/DASH, "+frames+" iframe(s), "+blobs+" blob(s). Apenas origens, sem capturar URLs. "+(limited?"Inspeção do documento principal. Use o inventário avançado para verificar frames separadamente. ":"")+"As referências podem ser duplicadas ou antigas.";
  root.append(summary);
  const existing=new Set($("origin").value.split(/[;,\s]+/).filter(Boolean));
  for(const [origin,kinds] of found){
@@ -167,7 +167,7 @@ $("frameInventory").onclick=async()=>{
   for(const frame of report.frames){
    diagnosticLine(root,"Frame "+frame.frameId+(frame.parentFrameId>=0?" (pai "+frame.parentFrameId+")":" — principal")+" | "+(frame.origin||"origem indisponível")+" | "+frame.state);
    if(frame.result){
-    diagnosticLine(root,"Referências: "+frame.result.playlists+" M3U8, "+frame.result.blobs+" blob(s), "+frame.result.frames+" iframe(s).");
+    diagnosticLine(root,"Referências: "+frame.result.playlists+" M3U8/HLS, "+(frame.result.dash||0)+" MPD/DASH, "+frame.result.blobs+" blob(s), "+frame.result.frames+" iframe(s).");
     for(const item of frame.result.origins)diagnosticLine(root,item.origin+" ("+item.kinds.join(", ")+")");
    }
   }
