@@ -155,6 +155,16 @@ public sealed record CourseManifest(string Curso, string? Modulo, List<Lesson> A
         var module = string.IsNullOrWhiteSpace(lesson?.Modulo) ? Modulo : lesson.Modulo;
         return Path.Combine(CourseDirectory(root, direct), string.IsNullOrWhiteSpace(module) ? "" : SafeName(module));
     }
+    public static List<Lesson> AssignModule(IEnumerable<Lesson> lessons, IEnumerable<int> selectedOrders, string prefix, int number)
+    {
+        if(string.IsNullOrWhiteSpace(prefix)||number<1)throw new FormatException("Informe um prefixo e um número de módulo positivo.");
+        var ordered=lessons.OrderBy(a=>a.Ordem).ToList();
+        var selected=selectedOrders.ToHashSet();
+        if(selected.Count==0||!selected.IsSubsetOf(ordered.Select(a=>a.Ordem)))
+            throw new FormatException("Selecione aulas válidas na tabela.");
+        return ordered.Select(a=>selected.Contains(a.Ordem)?a with {Modulo=$"{prefix.Trim()} {number}"}:a).ToList();
+    }
+
     public static List<Lesson> ApplyModules(IEnumerable<Lesson> lessons, string prefix, int start, int perModule)
     {
         if (string.IsNullOrWhiteSpace(prefix) || start < 1 || perModule < 1)

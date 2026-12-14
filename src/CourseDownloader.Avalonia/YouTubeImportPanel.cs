@@ -26,13 +26,34 @@ internal sealed class YouTubeImportPanel : Grid
     private readonly Button all=new(){Content="Selecionar todos",MinHeight=36,IsEnabled=false};
     private CourseManifest? manifest;
     private CancellationTokenSource? operation;
-    public YouTubeImportPanel(Window owner,Func<CourseManifest,Task<bool>> import)
+    public YouTubeImportPanel(Window owner,Func<CourseManifest,Task<bool>> import,Func<CancellationToken,Task<IReadOnlyList<PlaylistChoice>>> loadPlaylists,Func<string> currentChannel,Func<PlaylistChoice,CancellationToken,Task<CourseManifest>> inspectOwned)
     {
         Margin=new Thickness(14);RowDefinitions=new("Auto,Auto,*,Auto");
         var top=new StackPanel{Spacing=8,Children={new TextBlock{Text="Downloads do YouTube e de outros sites",FontSize=20,FontWeight=FontWeight.SemiBold},
             new TextBlock{Text="Consulte um vídeo ou playlist pública do YouTube ou a página do vídeo em outro site (Vimeo, Twitch, Dailymotion e outros suportados pelo yt-dlp). Selecione apenas os vídeos que deseja baixar; eles serão enviados à fila da biblioteca, sem alterar seus arquivos existentes.",TextWrapping=TextWrapping.Wrap},
             url,new WrapPanel{Children={mode,query,cancel}}}};
         foreach(var c in new Control[]{mode,query,cancel,all,add})c.Margin=new Thickness(0,0,10,8);
+        var picker=new PlaylistSearchBox();var refresh=new Button{Content="Atualizar playlists",Height=PlaylistSearchBox.FieldHeight,MinHeight=PlaylistSearchBox.FieldHeight,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(8,0,0,0)};
+        refresh.Classes.Add("blue");
+        var catalogRow=new Grid{Height=PlaylistSearchBox.FieldHeight,ColumnDefinitions=new ColumnDefinitions("*,Auto"),IsVisible=false};
+        Grid.SetColumn(refresh,1);catalogRow.Children.Add(picker);catalogRow.Children.Add(refresh);
+        top.Children.Insert(3,catalogRow);
+        string? catalogChannel=null;
+        async Task LoadCatalog()
+        {
+            if(operation!=null)return;
+            var channel=currentChannel();
+            if(catalogChannel!=channel){picker.ItemsSource=Array.Empty<PlaylistChoice>();catalogChannel=null;manifest=null;results.ItemsSource=null;all.IsEnabled=add.IsEnabled=false;}
+            if(string.IsNullOrEmpty(channel)){status.Text="Conecte sua conta no YouTube Studio para pesquisar playlists. Links públicos continuam disponíveis.";return;}
+            operation=new CancellationTokenSource(TimeSpan.FromSeconds(45));refresh.IsEnabled=query.IsEnabled=mode.IsEnabled=url.IsEnabled=false;cancel.IsEnabled=true;
+            try{var found=await loadPlaylists(operation.Token);if(channel!=currentChannel())throw new InvalidOperationException("A conta mudou.");picker.ItemsSource=found;catalogChannel=channel;status.Text=$"{found.Count} playlists do canal. Pesquise pelo nome ou ID, incluindo particulares.";}
+            catch(Exception ex){status.Text="Não foi possível carregar playlists: "+ex.Message;}
+            finally{operation.Dispose();operation=null;refresh.IsEnabled=query.IsEnabled=mode.IsEnabled=url.IsEnabled=true;cancel.IsEnabled=false;}
+        }
+        mode.SelectionChanged+=async(_,_)=>{catalogRow.IsVisible=mode.SelectedIndex==1;if(catalogRow.IsVisible)await LoadCatalog();};
+        AttachedToVisualTree+=async(_,_)=>{if(mode.SelectedIndex==1)await LoadCatalog();};
+        refresh.Click+=async(_,_)=>await LoadCatalog();
+        picker.SelectionChanged+=(_,_)=>{if(picker.SelectedValue is string id)url.Text="https://www.youtube.com/playlist?list="+Uri.EscapeDataString(id);};
         Children.Add(top);
         var actions=new WrapPanel{Margin=new Thickness(0,8),Children={all,add}};SetRow(actions,1);Children.Add(actions);
         query.Classes.Add("blue");cancel.Classes.Add("red");all.Classes.Add("purple");add.Classes.Add("green");
@@ -55,9 +76,11 @@ internal sealed class YouTubeImportPanel : Grid
             operation=new CancellationTokenSource(TimeSpan.FromMinutes(5));query.IsEnabled=url.IsEnabled=mode.IsEnabled=false;cancel.IsEnabled=true;
             status.Text="Consultando metadados públicos...";
             try{
-                manifest=await MediaSources.InspectAsync(ToolPaths.Resolve(null,"yt-dlp"),url.Text?.Trim()??"",mode.SelectedIndex==1,operation.Token);
+                var choice=picker.SelectedItem;
+                var owned=mode.SelectedIndex==1&&choice!=null&&catalogChannel==currentChannel()&&url.Text?.Trim()=="https://www.youtube.com/playlist?list="+Uri.EscapeDataString(choice.Id);
+                manifest=owned?await inspectOwned(choice!,operation.Token):await MediaSources.InspectAsync(ToolPaths.Resolve(null,"yt-dlp"),url.Text?.Trim()??"",mode.SelectedIndex==1,operation.Token);
                 results.ItemsSource=manifest.Aulas.Select(l=>new Choice(l)).ToArray();
-                all.IsEnabled=true;status.Text=MediaSources.InspectSummary(manifest);
+                all.IsEnabled=true;status.Text=MediaSources.InspectSummary(manifest)+(owned?" Metadados autenticados; vídeos particulares podem não estar disponíveis para download.":"");
                 if(manifest.Aulas.Count==1)results.SelectedIndex=0;
             }catch(OperationCanceledException){status.Text="Consulta cancelada ou tempo excedido.";}
             catch(FormatException ex){status.Text=ex.Message;}
@@ -76,6 +99,7 @@ internal sealed class YouTubeImportPanel : Grid
     }
     internal void VerifyUi(Action layout)
     {
+        new PlaylistSearchBox().VerifyChrome();
         var sample=Enumerable.Range(1,80).Select(i=>new Choice(new Lesson(i,$"Vídeo de teste {i}",$"https://example.com/{i}"))).ToArray();
         results.ItemsSource=sample;
         results.MaxWidth=620;

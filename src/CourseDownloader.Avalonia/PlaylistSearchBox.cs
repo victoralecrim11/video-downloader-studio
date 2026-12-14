@@ -22,8 +22,9 @@ namespace CourseDownloader.AvaloniaDesktop;
 /// </summary>
 internal sealed class PlaylistSearchBox : UserControl
 {
-    private readonly TextBox input=new(){Watermark="Digite para pesquisar a playlist (nome ou ID)",MinHeight=38,Margin=new Thickness(0),CornerRadius=new CornerRadius(6),VerticalAlignment=VerticalAlignment.Stretch,VerticalContentAlignment=VerticalAlignment.Center};
-    private readonly ToggleButton toggle=new(){Width=38,MinWidth=38,MinHeight=38,Padding=new Thickness(0),Margin=new Thickness(0),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(6),HorizontalContentAlignment=HorizontalAlignment.Center,VerticalContentAlignment=VerticalAlignment.Center,VerticalAlignment=VerticalAlignment.Stretch};
+    internal const double FieldHeight=38;
+    private readonly TextBox input=new(){Height=FieldHeight,Watermark="Digite para pesquisar a playlist (nome ou ID)",MinHeight=38,Margin=new Thickness(0),CornerRadius=new CornerRadius(6),VerticalAlignment=VerticalAlignment.Stretch,VerticalContentAlignment=VerticalAlignment.Center};
+    private readonly ToggleButton toggle=new(){Width=FieldHeight,MinWidth=FieldHeight,Height=FieldHeight,MinHeight=FieldHeight,Padding=new Thickness(0),Margin=new Thickness(0),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(6),HorizontalContentAlignment=HorizontalAlignment.Center,VerticalContentAlignment=VerticalAlignment.Center,VerticalAlignment=VerticalAlignment.Stretch};
     private readonly Avalonia.Controls.Shapes.Path arrow=new(){Data=Geometry.Parse("M 1,2 L 6,7 L 11,2"),StrokeThickness=1.6,Width=12,Height=9,Stretch=Stretch.Uniform,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
     private readonly ListBox list=new(){MaxHeight=320};
     private readonly TextBlock empty=new(){Text="Nenhuma playlist encontrada.",Margin=new Thickness(10,8),Opacity=0.7,IsVisible=false};
@@ -66,7 +67,7 @@ internal sealed class PlaylistSearchBox : UserControl
         popup=new Popup{PlacementTarget=root,Placement=PlacementMode.BottomEdgeAlignedLeft,IsLightDismissEnabled=true,Child=frame};
         Grid.SetColumn(toggle,1);
         root.Children.Add(input);root.Children.Add(toggle);root.Children.Add(popup);
-        Content=root;
+        Height=FieldHeight;VerticalAlignment=VerticalAlignment.Center;Content=root;
         root.PropertyChanged+=(_,e)=>{if(e.Property==BoundsProperty)popup.Width=Math.Max(0,root.Bounds.Width);};
         popup.Opened+=(_,_)=>popup.Width=Math.Max(0,root.Bounds.Width);
         popup.Closed+=(_,_)=>{closedAt=DateTime.UtcNow;toggle.IsChecked=false;if(!input.IsKeyboardFocusWithin)ShowSelected();};
@@ -122,7 +123,7 @@ internal sealed class PlaylistSearchBox : UserControl
     internal void ChooseFirstVisible(){if(VisibleItems.FirstOrDefault() is PlaylistChoice c)Choose(c);}
     internal void VerifyChrome()
     {
-        root.Measure(new Size(420,50));root.Arrange(new Rect(0,0,420,50));
+        root.Measure(new Size(420,FieldHeight));root.Arrange(new Rect(0,0,420,FieldHeight));
         if(Math.Abs(input.Bounds.Height-toggle.Bounds.Height)>1||Math.Abs(input.Bounds.Y-toggle.Bounds.Y)>1||
            toggle.Bounds.Width<36||toggle.Padding!=new Thickness(0)||toggle.Margin!=new Thickness(0)||
            toggle.CornerRadius!=input.CornerRadius||!ReferenceEquals(toggle.Content,arrow))

@@ -231,7 +231,7 @@ public partial class MainWindow : Window
             if (rows.Count > 0 && MessageBox.Show(this, $"Substituir a lista atual por {manifest.Aulas.Count} aulas de {manifest.Curso}? Nenhum vídeo será excluído.", "Importar da extensão", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return false;
             LoadManifest(manifest); StudioTabs.SelectedIndex = 0; return true;
         };
-        YouTubeDownloadsTab.Content=new YouTubeImportPanel(this,manifest=>CapturePanel.Import?.Invoke(manifest)==true);
+        YouTubeDownloadsTab.Content=new YouTubeImportPanel(this,manifest=>CapturePanel.Import?.Invoke(manifest)==true,PublicationPanel.DownloadPlaylistCatalog,()=>PublicationPanel.DownloadCatalogChannel,PublicationPanel.InspectOwnedPlaylist);
         PublicationPanel.Course = () => CourseName.Text;
         PublicationPanel.Library = GetUploadRows;
         themeReady = true;
@@ -669,6 +669,7 @@ public partial class MainWindow : Window
                 throw new InvalidOperationException("Existing file recognition failed.");
             var modules = new ModulesWindow(manifest.Aulas) { Owner = this, ShowInTaskbar = false };
             modules.Show();
+            ((System.Windows.Controls.RadioButton)modules.FindName("Automatic")).IsChecked=true;
             modules.UpdateLayout();
             if (modules.Result is not { Count: 2 } || modules.Result[0].Modulo != "Módulo 1" || modules.Result[1].Modulo != "Módulo 2")
                 throw new InvalidOperationException("Module preview failed.");

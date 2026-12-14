@@ -12,10 +12,11 @@ namespace CourseDownloader.Desktop;
 /// </summary>
 internal sealed class PlaylistSearchBox : UserControl
 {
+    internal const double FieldHeight = 38;
     private const string Hint = "Digite para pesquisar pelo nome ou ID da playlist";
-    private readonly TextBox box = new() { VerticalContentAlignment = VerticalAlignment.Center, Padding = new Thickness(6, 4, 6, 4), ToolTip = Hint };
+    private readonly TextBox box = new() { Height = FieldHeight, MinHeight = FieldHeight, Margin = new Thickness(0), VerticalAlignment = VerticalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, Padding = new Thickness(8, 4, 8, 4), ToolTip = Hint };
     private readonly TextBlock hint = new() { Text = Hint, Margin = new Thickness(9, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false, Opacity = 0.6 };
-    private readonly Button toggle = new() { Content = "▾", Margin = new Thickness(4, 0, 0, 0), Padding = new Thickness(10, 4, 10, 4), ToolTip = "Mostrar todas as playlists", Focusable = false };
+    private readonly Button toggle = new() { Width = FieldHeight, MinWidth = FieldHeight, Height = FieldHeight, MinHeight = FieldHeight, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 0, 0), Padding = new Thickness(0), ToolTip = "Mostrar todas as playlists", Focusable = false };
     private readonly ListBox list = new() { MaxHeight = 320, BorderThickness = new Thickness(0) };
     private readonly TextBlock footer = new() { Margin = new Thickness(8, 4, 8, 4), FontSize = 11, Opacity = 0.8 };
     private readonly Border panel = new() { BorderThickness = new Thickness(1) };
@@ -29,6 +30,8 @@ internal sealed class PlaylistSearchBox : UserControl
 
     public PlaylistSearchBox()
     {
+        var arrow=new System.Windows.Shapes.Path{Data=System.Windows.Media.Geometry.Parse("M 1,2 L 6,7 L 11,2"),StrokeThickness=1.6,Width=12,Height=9,Stretch=System.Windows.Media.Stretch.Uniform,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
+        arrow.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty,"StudioText");toggle.Content=arrow;
         ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
         var template = new DataTemplate(typeof(PlaylistChoice));
         var text = new FrameworkElementFactory(typeof(TextBlock));
@@ -60,6 +63,8 @@ internal sealed class PlaylistSearchBox : UserControl
         grid.Children.Add(field);
         grid.Children.Add(toggle);
         grid.Children.Add(popup);
+        Height = FieldHeight;
+        VerticalAlignment = VerticalAlignment.Center;
         Content = grid;
 
         box.TextChanged += (_, _) =>
@@ -77,6 +82,14 @@ internal sealed class PlaylistSearchBox : UserControl
         };
     }
 
+    internal void VerifyChrome()
+    {
+        Measure(new Size(420,FieldHeight));Arrange(new Rect(0,0,420,FieldHeight));UpdateLayout();
+        if(Math.Abs(box.ActualHeight-toggle.ActualHeight)>0.5||Math.Abs(toggle.ActualHeight-FieldHeight)>0.5||
+           Math.Abs(toggle.ActualWidth-FieldHeight)>0.5||
+           Math.Abs(box.TranslatePoint(new Point(0,0),this).Y-toggle.TranslatePoint(new Point(0,0),this).Y)>0.5)
+            throw new InvalidOperationException("Playlist selector arrow and input are not aligned.");
+    }
     public string Text => box.Text;
     public bool IsDropDownOpen => popup.IsOpen;
     public IReadOnlyList<PlaylistChoice> Visible => list.ItemsSource as IReadOnlyList<PlaylistChoice> ?? [];
