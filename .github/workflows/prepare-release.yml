@@ -185,8 +185,8 @@ jobs:
                 echo '## Publication blocked: license review required'
                 echo ''
                 echo "Candidate version: v$RELEASE_VERSION"
-                echo "Candidate fingerprint: `$fingerprint`"
-                echo "Approved fingerprint: `${APPROVED_FINGERPRINT:-not configured}`"
+                printf 'Candidate fingerprint: `%s`\n' "$fingerprint"
+                printf 'Approved fingerprint: `%s`\n' "${APPROVED_FINGERPRINT:-not configured}"
                 echo ''
                 echo 'Review the Windows and Linux inventories, upstream notices and distribution policy. Only after approval, update the repository Actions variable STUDIO_RELEASE_APPROVED_FINGERPRINT and rerun this workflow.'
                 echo 'No tag or official release will be created by this run.'
