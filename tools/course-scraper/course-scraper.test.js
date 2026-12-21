@@ -72,6 +72,16 @@ test("buildManifest deixa de fora aulas sem link e mantém a ordem", () => {
   assert.deepEqual(m.aulas[0].cabecalhos, { Referer: "https://p/" });
 });
 
+test("cleanModules: sem subpasta para título genérico ou módulo único", () => {
+  const one = cs.cleanModules([{ modulo: "Conteúdo" }, { modulo: "Conteúdo" }]);
+  assert.deepEqual(one.map((l) => l.modulo), ["", ""]);
+  const single = cs.cleanModules([{ modulo: "Módulo 1" }, { modulo: "Módulo 1" }]);
+  assert.deepEqual(single.map((l) => l.modulo), ["", ""]);
+  const two = cs.cleanModules([{ modulo: "Módulo 1" }, { modulo: "Conteúdo" }, { modulo: "Módulo 2" }]);
+  assert.deepEqual(two.map((l) => l.modulo), ["Módulo 1", "", "Módulo 2"]);
+  assert.deepEqual(cs.cleanModules([{ modulo: "A" }, { modulo: "B" }], false).map((l) => l.modulo), ["", ""]);
+});
+
 test("parseCli", () => {
   const o = cs.parseCli(["https://x/aula/1", "--aulas", "2-3", "--tempo", "5", "--navegador", "msedge", "--login"]);
   assert.equal(o.url, "https://x/aula/1");

@@ -56,6 +56,7 @@ Opções úteis:
 | `--curso "Nome"` / `--saida arquivo.json` | Nome do curso e arquivo de saída |
 | `--expandir-modulos` | Abre módulos recolhidos antes de ler a lista |
 | `--titulo-da-pagina` | Usa o h1 da aula aberta como título |
+| `--sem-modulos` | Não preenche módulo (sem subpastas no Studio). Mesmo sem ela, um título genérico como “Conteúdo” ou um módulo único não viram pasta |
 | `--seletor-aulas CSS` / `--seletor-modulos CSS` | Quando a lista não é detectada sozinha |
 | `--tempo 25` | Segundos de espera pela playlist de cada aula |
 | `--cdp http://127.0.0.1:9222` | Usa um Chrome já aberto com `--remote-debugging-port=9222 --user-data-dir=<pasta>` |
