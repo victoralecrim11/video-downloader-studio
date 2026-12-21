@@ -126,3 +126,73 @@ test("authorized embedded player supplies duration while preserving lesson title
  await f.emit(first,17,200,"https://media.example.test",{frameId:4});
  assert.equal(f.local[KEY].items[0].titulo,"Aula principal"); assert.equal(f.local[KEY].items[0].duracao,"00:02:05"); assert.deepEqual([...calls[1].frameIds],[4]);
 });
+
+// Course structure + guided capture.
+const structureLib=require("./course-structure.js");
+const pageUrl="https://example.test/curso/banco-de-dados";
+function nextData(){
+ return JSON.stringify({props:{pageProps:{course:{title:"Banco de Dados",modules:[
+  {id:"m1",title:"Fundamentos",lessons:[{slug:"o-que-e-sql",title:"O que é SQL"},{slug:"tabelas",title:"Tabelas"}]},
+  {id:"m2",title:"Consultas",lessons:[{slug:"select",title:"SELECT"},{slug:"joins",title:"JOINs",url:"/curso/banco-de-dados/aula/joins"}]}
+ ]},menu:[{id:"home",title:"Início",href:"/"}]}}});
+}
+const pageLinks=[
+ {href:"https://example.test/",text:"Início",module:""},
+ {href:"https://example.test/curso/banco-de-dados/aula/o-que-e-sql",text:"O que é SQL",module:"Fundamentos"},
+ {href:"https://example.test/curso/banco-de-dados/aula/tabelas",text:"Tabelas",module:"Fundamentos"},
+ {href:"https://example.test/curso/banco-de-dados/aula/select",text:"SELECT",module:"Consultas"},
+ {href:"https://example.test/perfil",text:"Perfil",module:""}
+];
+test("structure comes from the page JSON, with modules and lesson links",()=>{
+ const s=structureLib.buildCourseStructure({url:pageUrl,json:["{bad",nextData()],links:pageLinks});
+ assert.equal(s.source,"json");assert.equal(s.curso,"Banco de Dados");
+ assert.deepEqual(s.aulas.map(a=>[a.ordem,a.titulo,a.modulo]),[[1,"O que é SQL","Fundamentos"],[2,"Tabelas","Fundamentos"],[3,"SELECT","Consultas"],[4,"JOINs","Consultas"]]);
+ assert.equal(s.aulas[1].link,"https://example.test/curso/banco-de-dados/aula/tabelas");
+ assert.equal(s.aulas[3].link,"https://example.test/curso/banco-de-dados/aula/joins");
+});
+test("without page JSON the biggest group of lesson links is used",()=>{
+ const s=structureLib.buildCourseStructure({url:pageUrl,json:[],links:[...pageLinks,pageLinks[1]]});
+ assert.equal(s.source,"pagina");
+ assert.deepEqual(s.aulas.map(a=>[a.titulo,a.modulo]),[["O que é SQL","Fundamentos"],["Tabelas","Fundamentos"],["SELECT","Consultas"]]);
+ assert.throws(()=>structureLib.buildCourseStructure({url:pageUrl,json:[],links:pageLinks.slice(0,2)}),/Não encontrei/);
+});
+test("the open lesson is found by link, then id in the path, then title",()=>{
+ const s=structureLib.buildCourseStructure({url:pageUrl,json:[nextData()],links:[]});
+ assert.equal(structureLib.matchLesson(s,"https://example.test/curso/banco-de-dados/aula/joins/","x"),3);
+ assert.equal(structureLib.matchLesson(s,"https://example.test/classroom/tabelas?t=1","x"),1);
+ assert.equal(structureLib.matchLesson(s,"https://example.test/player","  o que e sql "),0);
+ assert.equal(structureLib.matchLesson(s,"https://example.test/player","Outra"),-1);
+});
+test("guided capture puts each playlist on its lesson, once, in course order",async()=>{
+ const f=fixture();
+ const s=structureLib.buildCourseStructure({url:pageUrl,json:[nextData()],links:pageLinks});
+ const stored=await f.send("structure",{value:s});assert.equal(stored.ok,true);
+ let tabUrl="";f.chrome.tabs.get=async()=>({url:tabUrl,title:"Página"});
+ tabUrl="https://example.test/curso/banco-de-dados/aula/select";
+ await f.emit("https://media.example.test/select/master.m3u8?token=1");
+ await f.emit("https://media.example.test/select/720p.m3u8?token=1");
+ tabUrl="https://example.test/curso/banco-de-dados/aula/o-que-e-sql";
+ await f.emit("https://media.example.test/sql/master.m3u8?token=1");
+ await f.emit("https://media.example.test/sql/master.m3u8?token=2");
+ tabUrl="https://example.test/outra-pagina";
+ await f.emit("https://media.example.test/extra.m3u8");
+ const items=f.local[KEY].items;
+ assert.deepEqual(items.map(x=>[x.aula,x.titulo,x.modulo,x.url]),[
+  [1,"O que é SQL","Fundamentos","https://media.example.test/sql/master.m3u8?token=2"],
+  [3,"SELECT","Consultas","https://media.example.test/select/master.m3u8?token=1"],
+  [undefined,"Introdução à aula","Módulo teste","https://media.example.test/extra.m3u8"]]);
+ await f.send("remove",{url:"https://media.example.test/extra.m3u8"});
+ const {manifest}=await f.send("manifest");
+ assert.equal(manifest.curso,"Banco de Dados");
+ assert.deepEqual(manifest.aulas.map(a=>[a.ordem,a.titulo]),[[1,"O que é SQL"],[3,"SELECT"]]);
+ const rows=f.session.networkRows.map(r=>r.outcome);
+ assert.ok(rows.includes("Aula já capturada"));assert.ok(rows.includes("Atualizada"));assert.ok(rows.includes("Registrada fora da estrutura"));
+ const got=await f.send("get");assert.equal(got.structure.aulas.length,4);
+ assert.deepEqual(structureLib.structureProgress(got.structure,got.items).pending.map(a=>a.ordem),[2,4]);
+ await f.send("clearStructure");assert.equal(f.local[KEY].structure,null);assert.ok(f.local[KEY].items.every(x=>x.aula===undefined));
+});
+test("a stored structure is sanitized",()=>{
+ const s=structureLib.sanitizeStructure({source:"x",aulas:[{titulo:"",link:"javascript:alert(1)"},{titulo:"B",link:"https://example.test/b",ids:["b"]}]});
+ assert.equal(s.source,"pagina");assert.equal(s.aulas[0].titulo,"Aula 1");assert.equal(s.aulas[0].link,"");assert.equal(s.aulas[1].ordem,2);
+ assert.throws(()=>structureLib.sanitizeStructure({aulas:[]}),/vazia/);
+});

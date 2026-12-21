@@ -1,4 +1,4 @@
-importScripts("network-diagnostics.js","media-types.js");
+importScripts("network-diagnostics.js","media-types.js","course-structure.js");
 const CACHE_KEY="captureCacheV2", MAX_AGE=24*60*60*1000, HEADERS_KEY="capturedHeaders";
 // Referer/Origin/User-Agent/Cookie of each captured item live only in session storage (memory, cleared
 // when the browser closes). They go to the Studio through native messaging and never into exported files.
@@ -14,14 +14,14 @@ async function loadCache(){
  if(data[CACHE_KEY]){
   const c=data[CACHE_KEY];
   if(Date.now()-c.updatedAt>=MAX_AGE){
-   await saveCache({items:[],settings:c.settings||{}});
+   await saveCache({items:[],settings:c.settings||{},structure:null});
    await saveHeaders({});
    // Do not silently restart a previously authorized capture after expiry.
    const {session}=await chrome.storage.session.get("session");
    if(session?.active)await chrome.storage.session.set({session:{...session,active:false}});
-   return {items:[],settings:c.settings||{}};
+   return {items:[],settings:c.settings||{},structure:null};
   }
-  return {items:c.items||[],settings:c.settings||{}};
+  return {items:c.items||[],settings:c.settings||{},structure:c.structure||null};
  }
  // Migrate the old browser-session list if it still exists.
  const {items=[],settings={}}=await chrome.storage.session.get(["items","settings"]);
@@ -29,18 +29,20 @@ async function loadCache(){
   await saveCache({items,settings});
   await chrome.storage.session.remove(["items","settings"]);
  }
- return {items,settings};
+ return {items,settings,structure:null};
 }
 async function saveCache(cache){
- await chrome.storage.local.set({[CACHE_KEY]:{items:cache.items,settings:cache.settings,updatedAt:Date.now()}});
+ await chrome.storage.local.set({[CACHE_KEY]:{items:cache.items,settings:cache.settings,structure:cache.structure||null,updatedAt:Date.now()}});
 }
 function makeManifest(cache,headers=null){
- const aulas=cache.items.filter(x=>x.selected!==false).map((x,i)=>({ordem:i+1,titulo:x.titulo||"Aula "+(i+1),modulo:x.modulo||null,url:x.url,duracao:x.duracao??null,tipo:x.tipo||"hls",...(headers?.[x.url]?{cabecalhos:headers[x.url]}:{})}));
+ const selected=cache.items.filter(x=>x.selected!==false);
+ const courseOrder=selected.every(x=>Number.isInteger(x.aula))&&new Set(selected.map(x=>x.aula)).size===selected.length;
+ const aulas=selected.map((x,i)=>({ordem:courseOrder?x.aula:i+1,titulo:x.titulo||"Aula "+(i+1),modulo:x.modulo||null,url:x.url,duracao:x.duracao??null,tipo:x.tipo||"hls",...(headers?.[x.url]?{cabecalhos:headers[x.url]}:{})}));
  if(!aulas.length)throw Error("Selecione pelo menos uma aula antes de exportar.");
  const formato=normalizeDownloadFormat(cache.settings.formato);
  const audioOnly=cache.items.filter(x=>x.selected!==false).some(x=>x.tipo==="audio");
  if(audioOnly&&!DOWNLOAD_FORMATS.find(f=>f.id===formato).audio)throw Error("A lista tem itens só de áudio. Escolha MP3, M4A ou Opus como formato do download.");
- return {curso:cache.settings.course?.trim()||"Curso",modulo:null,formato,aulas};
+ return {curso:cache.settings.course?.trim()||cache.structure?.curso||"Curso",modulo:null,formato,aulas};
 }
 async function downloadManifest(cache,format){
  const m=makeManifest(cache);
@@ -90,8 +92,9 @@ chrome.webRequest.onCompleted.addListener(details => {
     const cache=await loadCache();const {items}=cache;
     const current=await chrome.storage.session.get("session");
     if(!current.session?.active)return;
+    const limit = cache.structure ? Math.max(500, cache.structure.aulas.length) : 500;
     const outcome = !Number.isInteger(details.statusCode) || details.statusCode < 200 || details.statusCode >= 300 ? "Resposta HTTP não elegível" :
-      items.some(x => x.url === details.url) ? "Duplicada" : items.length >= 500 ? "Limite atingido" : "Observada";
+      items.some(x => x.url === details.url) ? "Duplicada" : items.length >= limit ? "Limite atingido" : "Observada";
     async function record(result){await chrome.storage.session.set({networkRows:summarizeObservedRequest(networkRows,details,session,url.origin,result)});}
     if (outcome !== "Observada"){await record(outcome);return;}
     let meta = {};
@@ -113,10 +116,25 @@ chrome.webRequest.onCompleted.addListener(details => {
     }
     const seconds = Number.isFinite(meta.duration) ? Math.floor(meta.duration) : 0;
     const duration = seconds > 0 ? [Math.floor(seconds/3600),Math.floor(seconds%3600/60),seconds%60].map(v=>String(v).padStart(2,"0")).join(":") : null;
-    items.push({ordem:items.length+1,titulo:(meta.title || tab.title || "Aula").slice(0,250),modulo:(session.auto && meta.module ? meta.module : session.module || "").slice(0,150),url:details.url,duracao:duration,tipo});
+    // Guided capture: the lesson open in the tab gets the playlist, with the course title and module.
+    const lessonIndex = cache.structure ? matchLesson(cache.structure, tab.url, meta.title || tab.title) : -1;
+    const lesson = lessonIndex >= 0 ? cache.structure.aulas[lessonIndex] : null;
+    let result = "Registrada";
+    const existing = lesson ? items.find(x => x.aula === lesson.ordem) : null;
+    if (existing) {
+      // One playlist per lesson. A refreshed token (same path) replaces the old URL; other playlists of
+      // the same lesson (variants, audio, previews) are ignored so the list never repeats a lesson.
+      if (!sameMediaPath(existing.url, details.url)) { await record("Aula já capturada"); return; }
+      const old = existing.url; existing.url = details.url; existing.tipo = tipo; if (duration) existing.duracao = duration;
+      result = "Atualizada";
+      try { const map = await loadHeaders(); delete map[old]; if (sent) map[details.url] = sent; await saveHeaders(map); } catch {}
+    } else {
+      items.push({ordem:items.length+1,titulo:(lesson?.titulo || meta.title || tab.title || "Aula").slice(0,250),modulo:(lesson ? lesson.modulo || session.module || "" : session.auto && meta.module ? meta.module : session.module || "").slice(0,150),url:details.url,duracao:duration,tipo,...(lesson?{aula:lesson.ordem}:{})});
+      if (cache.structure) { cache.items = sortByStructure(items); if (!lesson) result = "Registrada fora da estrutura"; }
+      if (sent) { try { const map = await loadHeaders(); map[details.url] = sent; await saveHeaders(map); } catch {} }
+    }
     try{await saveCache(cache);}catch{await record("Falha ao salvar");return;}
-    if (sent) { try { const map = await loadHeaders(); map[details.url] = sent; await saveHeaders(map); } catch {} }
-    await record("Registrada");
+    await record(result);
   }).catch(() => console.warn("Falha ao registrar playlist autorizada."));
 },{urls:["https://*/*","http://*/*"]},["responseHeaders"]);
 chrome.tabs.onRemoved.addListener(id=>{
@@ -126,14 +144,24 @@ chrome.tabs.onRemoved.addListener(id=>{
  });
 });
 chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
- if(sender.id!==chrome.runtime.id||sender.tab||!msg||!["get","settings","edit","move","remove","clear","session","export","manifest"].includes(msg.action))return;
+ if(sender.id!==chrome.runtime.id||sender.tab||!msg||!["get","settings","edit","move","remove","clear","session","export","manifest","structure","clearStructure"].includes(msg.action))return;
  chain=chain.catch(()=>{}).then(async()=>{
   const cache=await loadCache();const {items}=cache;
   const {session}=await chrome.storage.session.get("session");
-  if(msg.action==="get")return {items,settings:cache.settings,session:session||null};
+  if(msg.action==="get")return {items,settings:cache.settings,session:session||null,structure:cache.structure||null};
+  if(msg.action==="structure"){
+   cache.structure=sanitizeStructure(msg.value);
+   // Lessons captured before the structure was read are matched by title.
+   for(const x of items){const i=matchLesson(cache.structure,null,x.titulo);const ordem=i>=0?cache.structure.aulas[i].ordem:null;
+    if(ordem&&!items.some(y=>y!==x&&y.aula===ordem)){x.aula=ordem;x.titulo=cache.structure.aulas[i].titulo;x.modulo=cache.structure.aulas[i].modulo||x.modulo;}else delete x.aula;}
+   cache.items=sortByStructure(items);
+   if(!cache.settings.course&&cache.structure.curso)cache.settings={...cache.settings,course:cache.structure.curso};
+   await saveCache(cache);return {structure:cache.structure};
+  }
+  if(msg.action==="clearStructure"){cache.structure=null;for(const x of items)delete x.aula;await saveCache(cache);return {};}
   if(msg.action==="settings"){
    const v=msg.value||{};
-   cache.settings={course:String(v.course||"").slice(0,250),module:String(v.module||"").slice(0,150),auto:v.auto!==false,moduleSelector:String(v.moduleSelector||"").slice(0,500),origin:String(v.origin||"").slice(0,4000),formato:normalizeDownloadFormat(v.formato)};
+   cache.settings={course:String(v.course||"").slice(0,250),module:String(v.module||"").slice(0,150),auto:v.auto!==false,moduleSelector:String(v.moduleSelector||"").slice(0,500),lessonSelector:String(v.lessonSelector||"").slice(0,500),origin:String(v.origin||"").slice(0,4000),formato:normalizeDownloadFormat(v.formato)};
    await saveCache(cache);return {};
   }
   if(msg.action==="session"){
@@ -157,7 +185,11 @@ chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
    else if(["titulo","modulo"].includes(msg.key))items[index][msg.key]=String(msg.value||"").slice(0,msg.key==="titulo"?250:150);
   }
   if(msg.action==="remove"){items.splice(index,1);await pruneHeaders(items);}
-  if(msg.action==="move"&&[1,-1].includes(msg.delta)&&items[index+msg.delta]) [items[index],items[index+msg.delta]]=[items[index+msg.delta],items[index]];
+  if(msg.action==="move"&&[1,-1].includes(msg.delta)&&items[index+msg.delta]){
+   [items[index],items[index+msg.delta]]=[items[index+msg.delta],items[index]];
+   // Moving by hand means the user's order wins over the course numbering.
+   if(Number.isInteger(items[index].aula)&&Number.isInteger(items[index+msg.delta].aula))[items[index].aula,items[index+msg.delta].aula]=[items[index+msg.delta].aula,items[index].aula];
+  }
   items.forEach((x,i)=>x.ordem=i+1);
   await saveCache(cache);return {};
  });
