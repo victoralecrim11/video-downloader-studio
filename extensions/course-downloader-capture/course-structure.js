@@ -85,10 +85,23 @@ async function readCoursePage(options){
   return {text:clean(lines.sort((x,y)=>y.length-x.length)[0]),href,module:moduleOf(row)};
  }):[];
  stats.rows=rows.length;
- return {url:location.href,title:clean(document.title),heading:clean(document.querySelector("h1")?.textContent),json,links,rows,visible:(document.body.innerText||"").slice(0,400000),custom:!!options?.lessonSelector,stats};
+ // Player iframes (other origins) are offered as origins to authorize; never their URLs or tokens.
+ const frameOrigins=[...new Set([...document.querySelectorAll("iframe[src]")].map(f=>{try{const u=new URL(f.getAttribute("src"),document.baseURI);return /^https?:$/.test(u.protocol)&&u.origin!==location.origin?u.origin:"";}catch{return "";}}).filter(Boolean))].slice(0,10);
+ return {frameOrigins,url:location.href,title:clean(document.title),heading:clean(document.querySelector("h1")?.textContent),json,links,rows,visible:(document.body.innerText||"").slice(0,400000),custom:!!options?.lessonSelector,stats};
 }
 
 const STRUCTURE_LIMIT=2000;
+// Players whose playlists come from a CDN host per customer: authorize the CDN family too.
+const PLAYER_MEDIA_ORIGINS={
+ "https://iframe.mediadelivery.net":["https://*.b-cdn.net","https://*.mediadelivery.net"],
+ "https://player.mediadelivery.net":["https://*.b-cdn.net","https://*.mediadelivery.net"],
+ "https://player.vimeo.com":["https://*.vimeocdn.com"]
+};
+function playerOrigins(frameOrigins){
+ const out=[];
+ for(const o of frameOrigins||[]){if(!/^https?:\/\/[^/]+$/.test(o))continue;out.push(o,...(PLAYER_MEDIA_ORIGINS[o]||[]));}
+ return [...new Set(out)];
+}
 const TITLE_KEYS=["title","titulo","name","nome","label","heading"];
 const LINK_KEYS=["url","href","link","path","permalink","pageUrl","lessonUrl"];
 const ID_KEYS=["slug","id","uuid","lessonId","code"];
@@ -244,7 +257,7 @@ function sortByStructure(items){
  const next=[...matched,...rest];next.forEach((x,i)=>x.ordem=i+1);
  return next;
 }
-if(typeof module!=="undefined")module.exports={readCoursePage,buildCourseStructure,sanitizeStructure,matchLesson,sameMediaPath,structureProgress,sortByStructure,normalizeTitle};
+if(typeof module!=="undefined")module.exports={playerOrigins,readCoursePage,buildCourseStructure,sanitizeStructure,matchLesson,sameMediaPath,structureProgress,sortByStructure,normalizeTitle};
 
 // Injected: clicks the lesson row whose text matches the title (lists without links). Self-contained.
 function clickLessonRow(title){

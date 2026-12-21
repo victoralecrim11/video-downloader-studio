@@ -10,9 +10,12 @@ async function refreshRegistered(){
  registered=await loadOrigins(chrome.storage.local);
  $("registered").textContent="Origens cadastradas nas configurações: "+(registered.length?registered.join(", "):"nenhuma")+". Elas entram no escopo quando você inicia nesta aba.";
 }
+// Wildcard CDN entries (https://*.b-cdn.net) stay as typed: the URL parser would turn "*" into "%2A".
+const WILDCARD_ORIGIN=/^https?:\/\/\*\.[a-z0-9.-]+\.[a-z]{2,}$/i;
+function originEntry(raw){const t=String(raw||"").trim().replace(/\/+$/,"");return WILDCARD_ORIGIN.test(t)?t.toLowerCase():httpOrigin(t);}
 function sessionOrigins(pageOrigin){
  const origins=[pageOrigin,...registered];
- for(const raw of $("origin").value.split(/[;,\s]+/).filter(Boolean)){const extra=new URL(raw);if(!/^https?:$/.test(extra.protocol)||extra.username||extra.password)throw Error("Origem inválida.");origins.push(extra.origin);}
+ for(const raw of $("origin").value.split(/[;,\s]+/).filter(Boolean)){const extra=originEntry(raw);if(!extra)throw Error("Origem inválida: "+raw);origins.push(extra);}
  return [...new Set(origins)];
 }
 function render(){
@@ -40,7 +43,7 @@ async function updatePermissionStatus(restoreAuthorization=false){
   $("permissionState").textContent="Abra uma página HTTP(S).";$("scope").textContent="";$("networkState").textContent="";
   return;
  }
- const additional=[...new Set([...registered,...$("origin").value.split(/[;,\s]+/).filter(Boolean).map(httpOrigin).filter(Boolean)])];
+ const additional=[...new Set([...registered,...$("origin").value.split(/[;,\s]+/).filter(Boolean).map(originEntry).filter(Boolean)])];
  const requested=[...new Set([origin,...additional])];
  const checks=await Promise.all(requested.map(async o=>({origin:o,granted:await chrome.permissions.contains({origins:[o+"/*"]})})));
  const {session:current,networkRows=[]}=await chrome.storage.session.get(["session","networkRows"]);
@@ -190,13 +193,20 @@ bind("readStructure",async()=>{
  const [result]=await chrome.scripting.executeScript({target:{tabId:tab.id,frameIds:[0]},args:[{lessonSelector:settings.lessonSelector||"",moduleSelector:settings.moduleSelector||""}],func:readCoursePage});
  if(!result?.result)throw Error("Não foi possível ler a página. Recarregue a aba e tente de novo.");
  const built=buildCourseStructure(result.result);
+ // The video usually comes from a player iframe and its CDN; add them to this tab's origins so
+ // "Iniciar nesta aba" asks for those permissions too (nothing is granted here).
+ const players=playerOrigins(result.result.frameOrigins);
+ const current=$("origin").value.split(/[;,\s]+/).filter(Boolean);
+ const added=players.filter(o=>!current.includes(o)&&!registered.includes(o));
+ if(added.length){$("origin").value=[...current,...added].join("; ");await saveSettings();}
  await request("structure",{value:built});
  await refresh();
  if(settings.course)$("course").value=settings.course;
  render();
  const p=structureProgress(structure,items);
  const first=structure.aulas[0],last=structure.aulas[structure.aulas.length-1];
- message("Estrutura lida: "+p.total+" aula(s)"+(p.modules?" em "+p.modules+" módulo(s)":"")+", de \""+first.titulo+"\" até \""+last.titulo+"\". Se não for a lista de aulas do curso, abra uma aula com a lista lateral aberta ou informe o seletor CSS dos links e leia de novo.");
+ const playerNote=added.length?" Origens do player adicionadas: "+added.join(", ")+". Clique Iniciar nesta aba para autorizá-las e depois dê play na aula.":"";
+ message("Estrutura lida: "+p.total+" aula(s)"+(p.modules?" em "+p.modules+" módulo(s)":"")+", de \""+first.titulo+"\" até \""+last.titulo+"\". Se não for a lista de aulas do curso, abra uma aula com a lista lateral aberta ou informe o seletor CSS dos links e leia de novo."+playerNote);
 });
 bind("nextLesson",async()=>{
  if(!structure)throw Error("Leia a estrutura do curso primeiro.");

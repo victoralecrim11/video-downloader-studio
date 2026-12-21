@@ -227,3 +227,16 @@ test("next pending lesson opened from the popup receives the playlist when the p
  assert.equal(f.local[KEY].items[1].aula,undefined);
  assert.equal((await f.send("expect",{value:9})).ok,false);
 });
+test("player CDN wildcards and 304 revalidated playlists are captured",async()=>{
+ const {originAllowed}=require("./network-diagnostics.js");
+ assert.equal(originAllowed(["https://*.b-cdn.net"],"https://vz-1a2b.b-cdn.net"),true);
+ assert.equal(originAllowed(["https://*.b-cdn.net"],"https://b-cdn.net"),false);
+ assert.equal(originAllowed(["https://*.b-cdn.net"],"http://vz.b-cdn.net"),false);
+ assert.equal(originAllowed(["https://*.b-cdn.net"],"https://vz.b-cdn.net.evil.test"),false);
+ assert.deepEqual(structureLib.playerOrigins(["https://iframe.mediadelivery.net","bad"]),["https://iframe.mediadelivery.net","https://*.b-cdn.net","https://*.mediadelivery.net"]);
+ const s={...sessionValue,origins:["https://example.test","https://iframe.mediadelivery.net","https://*.b-cdn.net"]};
+ const f=fixture({}, {session:s,items:[]});
+ await f.emit("https://vz-1a2b.b-cdn.net/guid/playlist.m3u8",17,304,"https://iframe.mediadelivery.net");
+ await f.emit("https://other.cdn.test/guid/playlist.m3u8",17,200,"https://iframe.mediadelivery.net");
+ assert.deepEqual(f.local[KEY].items.map(x=>x.url),["https://vz-1a2b.b-cdn.net/guid/playlist.m3u8"]);
+});

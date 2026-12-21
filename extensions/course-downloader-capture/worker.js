@@ -80,12 +80,12 @@ chrome.webRequest.onCompleted.addListener(details => {
   const url = new URL(details.url);
   chain = chain.catch(()=>{}).then(async () => {
     const {session,networkRows=[]} = await chrome.storage.session.get(["session","networkRows"]);
-    if (!session?.active || session.tabId !== details.tabId || !session.origins.includes(url.origin)) return;
+    if (!session?.active || session.tabId !== details.tabId || !originAllowed(session.origins, url.origin)) return;
 
 
     const tab = await chrome.tabs.get(details.tabId).catch(()=>null);
     if (!tab?.url || new URL(tab.url).origin !== session.pageOrigin) return;
-    if (details.initiator && !session.origins.includes(details.initiator)) {
+    if (details.initiator && !originAllowed(session.origins, details.initiator)) {
       await chrome.storage.session.set({networkRows:summarizeObservedRequest(networkRows,{...details,initiator:null},session,url.origin,"Iniciador fora do escopo")});
       return;
     }
@@ -93,7 +93,8 @@ chrome.webRequest.onCompleted.addListener(details => {
     const current=await chrome.storage.session.get("session");
     if(!current.session?.active)return;
     const limit = cache.structure ? Math.max(500, cache.structure.aulas.length) : 500;
-    const outcome = !Number.isInteger(details.statusCode) || details.statusCode < 200 || details.statusCode >= 300 ? "Resposta HTTP não elegível" :
+    const okStatus = Number.isInteger(details.statusCode) && ((details.statusCode >= 200 && details.statusCode < 300) || details.statusCode === 304);
+    const outcome = !okStatus ? "Resposta HTTP não elegível" :
       items.some(x => x.url === details.url) ? "Duplicada" : items.length >= limit ? "Limite atingido" : "Observada";
     async function record(result){await chrome.storage.session.set({networkRows:summarizeObservedRequest(networkRows,details,session,url.origin,result)});}
     if (outcome !== "Observada"){await record(outcome);return;}
@@ -107,9 +108,9 @@ chrome.webRequest.onCompleted.addListener(details => {
       meta = result[0]?.result || {};
     } catch {}
     // Preserve top-level lesson metadata and use the authorized player frame for duration.
-    if (Number.isInteger(details.frameId) && details.frameId > 0 && details.initiator && session.origins.includes(details.initiator)) {
+    if (Number.isInteger(details.frameId) && details.frameId > 0 && details.initiator && originAllowed(session.origins, details.initiator)) {
       try {
-        const result=await chrome.scripting.executeScript({target:{tabId:details.tabId,frameIds:[details.frameId]},args:[session.origins],func:(origins)=>origins.includes(location.origin)?document.querySelector("video,audio")?.duration:null});
+        const result=await chrome.scripting.executeScript({target:{tabId:details.tabId,frameIds:[details.frameId]},args:[session.origins],func:(origins)=>origins.some(o=>o===location.origin||(o.includes("://*.")&&location.origin.endsWith(o.split("://*")[1])&&location.protocol===o.split("//")[0]))?document.querySelector("video,audio")?.duration:null});
         const frameDuration=result[0]?.result;
         if(Number.isFinite(frameDuration)&&frameDuration>0)meta.duration=frameDuration;
       } catch {}
