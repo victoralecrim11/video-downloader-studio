@@ -1,11 +1,50 @@
 #!/usr/bin/env python3
 """Fingerprint exact restored dependency evidence and distribution policy.
 A fingerprint is not an approval; the maintainer must review the evidence.
+
+.NET runtime packs (and ILLink) follow the patch the CI runner restores, so a
+servicing update from Microsoft (10.0.15 -> 10.0.16) would otherwise require a
+new approval on every build. For those packs only, the fingerprint keeps the
+major.minor version and their license/notice texts, and ignores the patch
+number and the volatile package.nuspec (version and commit). A new package,
+a new major/minor, a different license or a changed notice still changes it.
 """
 import argparse
 import hashlib
+import json
 import pathlib
 import re
+
+RUNTIME_PACK = re.compile(
+    r"^microsoft\.(netcore|aspnetcore|windowsdesktop)\.app\.(runtime\.[a-z0-9-]+|ref)$"
+    r"|^microsoft\.net\.illink\.tasks$")
+PATCH = re.compile(r"^([0-9]+\.[0-9]+)\.[0-9]+$")
+
+def stable_version(package, version):
+    match = PATCH.match(version)
+    return match[1] if match and RUNTIME_PACK.match(package.lower()) else version
+
+def evidence_entries(directory):
+    """Yield (relative name, bytes) with runtime-pack patch versions folded."""
+    inventory = json.loads((directory / "inventory.json").read_text(encoding="utf-8"))
+    for record in inventory if isinstance(inventory, list) else []:
+        if isinstance(record, dict) and isinstance(record.get("package"), str) and isinstance(record.get("version"), str):
+            record["version"] = stable_version(record["package"], record["version"])
+    yield "inventory.json", json.dumps(inventory, sort_keys=True, ensure_ascii=False).encode("utf-8")
+    entries = {}
+    for file in sorted(directory.rglob("*")):
+        if not file.is_file() or file.name == "inventory.json" and file.parent == directory:
+            continue
+        parts = list(file.relative_to(directory).parts)
+        if len(parts) >= 3 and RUNTIME_PACK.match(parts[0].lower()):
+            parts[1] = stable_version(parts[0], parts[1])
+            if file.name.lower() == "package.nuspec":
+                continue
+        name = "/".join(parts)
+        if name in entries:
+            raise ValueError(f"Two restored versions fold into {name}; review the evidence")
+        entries[name] = file.read_bytes()
+    yield from sorted(entries.items())
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 POLICY = (
@@ -29,9 +68,8 @@ def fingerprint(windows, linux):
     for platform, directory in (("windows", windows), ("linux", linux)):
         if not (directory / "inventory.json").is_file():
             raise ValueError(f"Missing {platform} inventory")
-        for file in sorted(directory.rglob("*")):
-            if file.is_file():
-                add(platform + "/" + file.relative_to(directory).as_posix(), file.read_bytes())
+        for name, content in evidence_entries(directory):
+            add(platform + "/" + name, content)
     for name in POLICY:
         root = ROOT / name
         if not root.exists():
