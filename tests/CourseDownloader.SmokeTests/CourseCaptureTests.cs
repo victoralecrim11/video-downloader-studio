@@ -1,0 +1,65 @@
+using System.Formats.Tar;
+using System.IO.Compression;
+using System.Security.Cryptography;
+using CourseDownloader.Core;
+
+internal static class CourseCaptureTests
+{
+    public static void Run(Action<bool, string> check)
+    {
+        check(CourseCapture.IsValidUrl("https://app.rocketseat.com.br/curso/aula/x", out _) && !CourseCapture.IsValidUrl("file:///etc/passwd", out _) &&
+              !CourseCapture.IsValidUrl("https://user:pw@x.com/a", out _) && !CourseCapture.IsValidUrl("   ", out _), "Capture accepts only http(s) lesson URLs");
+        var args = CourseCapture.Arguments("s.js", new("https://x/aula/1 ", "firefox"), "out.json");
+        check(args.SequenceEqual(["s.js", "https://x/aula/1", "--login", "--eventos", "--saida", "out.json", "--navegador", "chrome", "--sem-modulos"]),
+            "Capture runs with login, events, Chrome and no module folders by default");
+        check(CourseCapture.Arguments("s.js", new("https://x", "msedge", Modules: true), "o").SequenceEqual(["s.js", "https://x", "--login", "--eventos", "--saida", "o", "--navegador", "msedge"]),
+            "Capture keeps modules only when asked");
+        var lesson = CourseCapture.ParseEvent("::studio::{\"tipo\":\"aula\",\"atual\":2,\"total\":8,\"ordem\":2,\"titulo\":\"Aula B\",\"ok\":false,\"erro\":\"aula bloqueada (sem acesso)\"}");
+        check(lesson is { Kind: "aula", Current: 2, Total: 8, Title: "Aula B", Ok: false } && lesson.Text.Contains("sem link (aula bloqueada", StringComparison.Ordinal), "Capture lesson event parsed");
+        var end = CourseCapture.ParseEvent("::studio::{\"tipo\":\"fim\",\"ok\":7,\"total\":8,\"semLink\":[3],\"expira\":\"2026-12-22T01:00:00.000Z\"}");
+        check(end is { Kind: "fim", Current: 7, Total: 8 } && end.Missing.SequenceEqual([3]) && end.Expires == new DateTimeOffset(2026, 12, 22, 1, 0, 0, TimeSpan.Zero), "Capture end event parsed");
+        check(CourseCapture.ParseEvent("Abrindo https://x") == null && CourseCapture.ParseEvent("::studio::{quebrado") == null && CourseCapture.ParseEvent("::studio::{\"tipo\":\"x\"}") == null,
+            "Plain log lines and broken events are not events");
+        check(CourseCapture.ParseNodeVersion("v22.23.5\n") == new Version(22, 23, 5) && CourseCapture.ParseNodeVersion("v24.0.0-nightly") == new Version(24, 0, 0) &&
+              CourseCapture.ParseNodeVersion("abc") == null, "Node version parsed");
+        check(CourseCapture.SourceRefs(new Version(1, 1, 40, 0)).SequenceEqual(["v1.1.40", "main"]) &&
+              CourseCapture.RawUrl("v1.1.40", "package.json") == "https://raw.githubusercontent.com/victoralecrim11/video-downloader-studio/v1.1.40/tools/course-scraper/package.json",
+            "Scraper comes from this version's tag, then main");
+        var result = new CaptureResult(new("IA para Produto", null, [new(1, "A", "https://x/a.m3u8")]), 7, 8, [3], null);
+        check(result.Summary == "7 de 8 aulas capturadas de IA para Produto. Sem link: 003.", "Capture summary lists lessons without link");
+
+        // package-lock real do scraper: só registry.npmjs.org com SHA-512.
+        var root = AppContext.BaseDirectory;
+        while (root != null && !File.Exists(Path.Combine(root, "tools", "course-scraper", "package-lock.json"))) root = Path.GetDirectoryName(root);
+        if (root != null)
+        {
+            var locked = CourseCapture.LockedPackages(File.ReadAllText(Path.Combine(root, "tools", "course-scraper", "package-lock.json")));
+            check(locked.Count == 1 && locked[0].Name == "playwright-core" && locked[0].Tarball.Host == "registry.npmjs.org" && locked[0].Sha512.Length == 64,
+                "Scraper lock has only playwright-core from the npm registry");
+        }
+        var bad = "{\"packages\":{\"node_modules/x\":{\"version\":\"1\",\"resolved\":\"https://evil.example/x.tgz\",\"integrity\":\"sha512-AA==\"}}}";
+        try { CourseCapture.LockedPackages(bad); check(false, "Package outside npm registry rejected"); }
+        catch (FormatException) { check(true, "Package outside npm registry rejected"); }
+
+        var temp = Directory.CreateTempSubdirectory("capture-test-").FullName;
+        try
+        {
+            var target = Path.Combine(temp, "node_modules", "pkg");
+            CourseCapture.ExtractPackage(Tgz(("package/package.json", "{}"), ("package/lib/a.js", "1")), target);
+            check(File.ReadAllText(Path.Combine(target, "lib", "a.js")) == "1" && File.Exists(Path.Combine(target, "package.json")), "npm tarball extracted without the package/ prefix");
+            try { CourseCapture.ExtractPackage(Tgz(("package/../../fora.js", "x")), target); check(false, "Tarball path traversal rejected"); }
+            catch (IOException) { check(!File.Exists(Path.Combine(temp, "fora.js")), "Tarball path traversal rejected"); }
+        }
+        finally { Directory.Delete(temp, true); }
+    }
+
+    private static byte[] Tgz(params (string Name, string Content)[] files)
+    {
+        using var output = new MemoryStream();
+        using (var gzip = new GZipStream(output, CompressionLevel.Fastest, leaveOpen: true))
+        using (var tar = new TarWriter(gzip))
+            foreach (var (name, content) in files)
+                tar.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, name) { DataStream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(content)) });
+        return output.ToArray();
+    }
+}

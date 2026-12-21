@@ -11,6 +11,19 @@ dotnet run --project tests/CourseDownloader.SmokeTests
 ```
 O executável fica em src/CourseDownloader.Desktop/bin/Debug/net10.0-windows/CourseDownloaderStudio.exe. Configure os motores externos conforme [PORTABLE.md](PORTABLE.md).
 
+## Capturar curso pelo navegador
+Botão **Capturar curso pelo navegador** (Biblioteca, Windows e Linux). Cole o endereço de uma aula do curso e clique em **Capturar**:
+
+1. O Studio abre o Google Chrome (ou o Microsoft Edge) com um perfil próprio, que fica em `~/.video-downloader-scraper/perfil` (`%USERPROFILE%\.video-downloader-scraper\perfil` no Windows). Na primeira vez, faça login e deixe uma aula aberta com a lista de aulas visível; a captura começa sozinha (espera até 15 min). Nas próximas vezes o login já está salvo.
+2. O capturador lê a lista de aulas da tela (título, duração e módulo), clica aula por aula e registra pela rede, inclusive dentro do iframe do player (ex.: Bunny `iframe.mediadelivery.net`), a playlist HLS/DASH de cada aula com o `Referer` do player. Aula bloqueada ("Desbloquear agora") fica sem link.
+3. Ele monta o JSON do Studio num arquivo temporário; o Studio importa as aulas na tabela, prontas para baixar, e apaga o arquivo (ele tem cookies e links com token).
+
+Por padrão as aulas ficam direto na pasta escolhida (sem subpasta de módulo); marque **Separar as aulas em subpastas por módulo** para ter uma pasta por módulo. A pasta do curso segue a opção **Pasta escolhida já é a pasta do curso**. Os links expiram em algumas horas: baixe logo depois de capturar (o resumo mostra o horário).
+
+Requisitos: Node.js 20 ou mais novo (https://nodejs.org) e Chrome ou Edge instalados. O Studio não embute o capturador: na primeira captura baixa os arquivos de `tools/course-scraper` da tag desta versão no GitHub (ou da `main`, em builds de desenvolvimento) para a pasta local do Studio (`CourseDownloaderStudio/course-scraper`) e o `playwright-core` (Apache-2.0, sem navegador) do registro do npm, conferindo o SHA-512 do `package-lock.json`. O npm não é necessário. Para testes, `COURSE_STUDIO_SCRAPER_DIR` aponta uma pasta local com o capturador e `COURSE_STUDIO_SCRAPER_REF` escolhe a tag ou branch.
+
+Use somente em cursos que você tem direito de acessar. Conteúdo com DRM não é baixável.
+
 ## Importar
 TXT UTF-8 (um link por linha, nomes opcionais):
 ```text

@@ -197,12 +197,26 @@ test("ponta a ponta: lista de botões, player em outra origem que exige o Refere
   assert.deepEqual(JSON.parse(fs.readFileSync(partial, "utf8")).aulas.map((a) => [a.ordem, a.titulo]), [[4, "Primeiro projeto"]]);
   assert.equal(await cs.main([...base, "--somente-lista"]), 0);
 
+  // --eventos: o Studio acompanha o progresso pelas linhas JSON.
+  const lines = [], original = console.log;
+  console.log = (m) => lines.push(String(m));
+  let code;
+  try { code = await cs.main([...base, "--aulas", "3-4", "--saida", path.join(tmp, "eventos.json"), "--eventos", "--sem-modulos"]); }
+  finally { console.log = original; }
+  assert.equal(code, 0);
+  const events = lines.filter((l) => l.startsWith(cs.EVENT_PREFIX)).map((l) => JSON.parse(l.slice(cs.EVENT_PREFIX.length)));
+  assert.deepEqual(events.map((e) => e.tipo), ["lista", "inicio", "aula", "aula", "fim"]);
+  assert.deepEqual(events[2], { tipo: "aula", atual: 1, total: 2, ordem: 3, titulo: "Aula bloqueada", ok: false, erro: "aula bloqueada (sem acesso)", aviso: "" });
+  assert.equal(events[3].ok, true);
+  assert.deepEqual([events[4].ok, events[4].total, events[4].semLink, events[4].arquivo], [1, 2, [3], path.join(tmp, "eventos.json")]);
+  assert.ok(!JSON.parse(fs.readFileSync(path.join(tmp, "eventos.json"), "utf8")).aulas[0].modulo);
+
   const home = [`http://127.0.0.1:${course.address().port}/`, ...base.slice(1), "--tempo-lista", "3"];
   assert.equal(await cs.main([...home, "--somente-lista"]), 3); // nenhuma lista de aulas na página inicial
   // Página inicial logada com cards de eventos ("19:00"): sem player, --login não aceita como lista.
-  const events = [`http://127.0.0.1:${course.address().port}/eventos`, ...base.slice(1), "--tempo-lista", "3"];
-  assert.equal(await cs.main([...events, "--somente-lista"]), 0); // sem --login a lista "parece" de aulas
-  assert.equal(await cs.main([...events, "--somente-lista", "--login"]), 3);
+  const eventsPage = [`http://127.0.0.1:${course.address().port}/eventos`, ...base.slice(1), "--tempo-lista", "3"];
+  assert.equal(await cs.main([...eventsPage, "--somente-lista"]), 0); // sem --login a lista "parece" de aulas
+  assert.equal(await cs.main([...eventsPage, "--somente-lista", "--login"]), 3);
   // Com --login numa aula de verdade (player Bunny-like), segue normalmente.
   assert.equal(await cs.main([...base, "--somente-lista", "--login", "--tempo-lista", "5"]), 0);
 });

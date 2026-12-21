@@ -7,6 +7,20 @@ lê a lista de aulas da tela, abre aula por aula e registra pela rede, inclusive
 
 Use somente em cursos que você tem direito de acessar. Conteúdo com DRM não é baixável: o scraper avisa.
 
+## Dentro do Studio
+
+O Studio usa este scraper no botão **Capturar curso pelo navegador**: roda `node course-scraper.js <url> --login --eventos --saida <temporário> --navegador chrome|msedge` (com `--sem-modulos`, a menos que você marque as subpastas por módulo), mostra o progresso, importa as aulas na tabela e apaga o JSON. Com `--eventos`, além do texto normal, cada etapa sai numa linha `::studio::{json}`:
+
+| `tipo` | Campos |
+| --- | --- |
+| `login` | `segundos` (espera pela lista com `--login`) |
+| `lista` | `curso`, `aulas` |
+| `inicio` | `total` (aulas a capturar) |
+| `aula` | `atual`, `total`, `ordem`, `titulo`, `ok`, `erro`, `aviso` |
+| `fim` | `arquivo`, `ok`, `total`, `semLink` (ordens), `expira` (ISO, o primeiro link a expirar) |
+
+O Studio baixa estes arquivos (`course-scraper.js`, `lesson_list.js`, `package.json`, `package-lock.json`) da tag da sua versão e instala o `playwright-core` direto do registro do npm, conferindo o SHA-512 do lock; por isso mudanças aqui chegam ao Studio na próxima release.
+
 ## Por que existe
 
 A extensão depende de permissão por origem (player e CDN) e da playlist não voltar do cache (304). O scraper
@@ -52,6 +66,7 @@ Opções úteis:
 | Opção | Para quê |
 | --- | --- |
 | `--somente-lista` | Só mostra a lista de aulas detectada (confira antes de capturar) |
+| `--eventos` | Também escreve o progresso em linhas `::studio::{json}` (usado pelo Studio) |
 | `--aulas 1-5,8,10-` | Captura só essas posições (ex.: repetir as que falharam) |
 | `--curso "Nome"` / `--saida arquivo.json` | Nome do curso e arquivo de saída |
 | `--expandir-modulos` | Abre módulos recolhidos antes de ler a lista |

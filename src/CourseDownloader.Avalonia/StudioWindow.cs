@@ -370,6 +370,7 @@ public sealed class StudioWindow : Window
         focusLibrary.Click+=(_,_)=>SetLibraryView(settingsScroll.IsVisible?"expanded":"normal");
         hideLibrary.Click+=(_,_)=>SetLibraryView(libraryTableArea?.IsVisible==false?"normal":"hidden");
         var actionRow = new WrapPanel { Children = {
+            ActionButton("Capturar curso pelo navegador", CaptureCourse),
             ActionButton("Importar TXT / CSV / JSON", ImportFile),
             ActionButton("Colar links e títulos",()=>RunSync(()=>OpenSection(pasteSettings))),
             ActionButton("Carregar MP4 da pasta", LoadLocalConfirmed),
@@ -616,6 +617,14 @@ public sealed class StudioWindow : Window
         });
         if(selected.FirstOrDefault()?.TryGetLocalPath() is string path)
             SetManifest(CourseManifest.Import(path,course.Text,module.Text,RemoveDuplicates));
+    }
+    private async Task CaptureCourse()
+    {
+        var dialog=new CaptureDialog(InstalledVersion,RemoveDuplicates);
+        if(!await dialog.ShowDialog<bool>(this)||dialog.Result is not {} result)return;
+        if(rows.Count>0&&!await ConfirmAction("Importar captura",$"Substituir a lista atual por {result.Manifest.Aulas.Count} aulas de {result.Manifest.Curso}? Nenhum vídeo será excluído.","Substituir"))
+        {status.Text="Captura descartada; a lista atual foi mantida.";return;}
+        SetManifest(result.Manifest);status.Text=result.Summary;
     }
     private async Task ImportTextFile()
     {

@@ -1,0 +1,339 @@
+using System.Diagnostics;
+using System.Formats.Tar;
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+
+namespace CourseDownloader.Core;
+
+/// <summary>Uma etapa da captura, lida das linhas "::studio::{json}" que o course-scraper escreve com --eventos.</summary>
+public sealed record CaptureEvent(string Kind, int Current = 0, int Total = 0, string Title = "", bool Ok = false, string Error = "")
+{
+    /// <summary>No "fim": posições das aulas que ficaram sem link.</summary>
+    public IReadOnlyList<int> Missing { get; init; } = [];
+    /// <summary>No "fim": quando o primeiro link expira (ISO 8601), se o link informa.</summary>
+    public DateTimeOffset? Expires { get; init; }
+    public string Text => Kind switch
+    {
+        "login" => "Faça login (se pedir) e abra uma aula com a lista de aulas visível na janela do navegador.",
+        "lista" => $"{Total} aulas encontradas em {Title}.",
+        "inicio" => $"Capturando {Total} aulas...",
+        "aula" => $"[{Current}/{Total}] {Title}: " + (Ok ? "link capturado" : "sem link (" + Error + ")"),
+        "fim" => $"{Current} de {Total} aulas com link.",
+        _ => Kind
+    };
+}
+
+public sealed record CaptureOptions(string Url, string Browser = "chrome", bool Modules = false);
+
+public sealed record CaptureResult(CourseManifest Manifest, int Captured, int Total, IReadOnlyList<int> Missing, DateTimeOffset? Expires)
+{
+    public string Summary
+    {
+        get
+        {
+            var text = $"{Captured} de {Total} aulas capturadas de {Manifest.Curso}.";
+            if (Missing.Count > 0) text += " Sem link: " + string.Join(", ", Missing.Select(n => n.ToString("D3"))) + ".";
+            if (Expires is { } expires) text += $" Os links expiram às {expires.ToLocalTime():HH:mm} de {expires.ToLocalTime():dd/MM}; baixe antes disso.";
+            return text;
+        }
+    }
+}
+
+/// <summary>
+/// "Capturar curso pelo navegador": roda o tools/course-scraper (Node + playwright-core, Chrome ou Edge instalado)
+/// e devolve as aulas no formato do Studio. O Studio não embute o scraper nem o playwright-core: na primeira vez
+/// baixa os arquivos do scraper da tag desta versão no GitHub (ou da main, em builds de desenvolvimento) e o
+/// playwright-core do registro do npm, conferindo o SHA-512 do package-lock. Precisa do Node.js instalado.
+/// </summary>
+public static class CourseCapture
+{
+    public const string Repository = "victoralecrim11/video-downloader-studio";
+    public const string EventPrefix = "::studio::";
+    /// <summary>Pasta local com o scraper (ex.: um clone do repositório); pula o download dos arquivos.</summary>
+    public const string DirectoryOverride = "COURSE_STUDIO_SCRAPER_DIR";
+    /// <summary>Tag ou branch de onde baixar o scraper, no lugar da tag desta versão.</summary>
+    public const string RefOverride = "COURSE_STUDIO_SCRAPER_REF";
+    public const string NodeDownloadUrl = "https://nodejs.org/pt/download";
+    public static readonly string[] Files = ["course-scraper.js", "lesson_list.js", "package.json", "package-lock.json"];
+    public static readonly string[] Browsers = ["chrome", "msedge"];
+    public const int MinimumNodeMajor = 20;
+    public static string RootPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CourseDownloaderStudio", "course-scraper");
+
+    public static bool IsValidUrl(string? text, out Uri? uri)
+    {
+        uri = null;
+        if (!Uri.TryCreate(text?.Trim(), UriKind.Absolute, out var parsed) || parsed.Scheme is not ("http" or "https") ||
+            parsed.UserInfo.Length != 0 || parsed.Host.Length == 0) return false;
+        uri = parsed;
+        return true;
+    }
+
+    /// <summary>Argumentos do scraper: sempre com janela e --login (o perfil próprio lembra a sessão; na 1ª vez espera o login).</summary>
+    public static List<string> Arguments(string script, CaptureOptions options, string output)
+    {
+        var args = new List<string> { script, options.Url.Trim(), "--login", "--eventos", "--saida", output,
+            "--navegador", Browsers.Contains(options.Browser) ? options.Browser : "chrome" };
+        if (!options.Modules) args.Add("--sem-modulos");
+        return args;
+    }
+
+    public static CaptureEvent? ParseEvent(string? line)
+    {
+        if (line == null || !line.StartsWith(EventPrefix, StringComparison.Ordinal)) return null;
+        try
+        {
+            using var json = JsonDocument.Parse(line[EventPrefix.Length..]);
+            var root = json.RootElement;
+            string Str(string name) => root.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
+            int Int(string name) => root.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var n) ? n : 0;
+            var kind = Str("tipo");
+            return kind switch
+            {
+                "login" => new(kind),
+                "lista" => new(kind, Total: Int("aulas"), Title: Str("curso")),
+                "inicio" => new(kind, Total: Int("total")),
+                "aula" => new(kind, Int("atual"), Int("total"), Str("titulo"),
+                    root.TryGetProperty("ok", out var ok) && ok.ValueKind == JsonValueKind.True, Str("erro")),
+                "fim" => new(kind, Int("ok"), Int("total")) {
+                    Missing = root.TryGetProperty("semLink", out var gaps) && gaps.ValueKind == JsonValueKind.Array
+                        ? gaps.EnumerateArray().Where(g => g.ValueKind == JsonValueKind.Number && g.TryGetInt32(out _)).Select(g => g.GetInt32()).ToList() : [],
+                    Expires = DateTimeOffset.TryParse(Str("expira"), System.Globalization.CultureInfo.InvariantCulture,
+                        System.Globalization.DateTimeStyles.AssumeUniversal, out var at) ? at : null },
+                _ => null
+            };
+        }
+        catch (JsonException) { return null; }
+    }
+
+    // ------------------------------------------------------------------ Node.js
+
+    public static string? FindNode()
+    {
+        var name = OperatingSystem.IsWindows() ? "node.exe" : "node";
+        var path = Environment.GetEnvironmentVariable("PATH") ?? "";
+        foreach (var dir in path.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+        {
+            try { var candidate = Path.Combine(dir.Trim('"'), name); if (File.Exists(candidate)) return candidate; }
+            catch (ArgumentException) { }
+        }
+        var known = OperatingSystem.IsWindows()
+            ? new[] { Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData) + "\\Programs" }
+                .Select(p => Path.Combine(p, "nodejs", name))
+            : new[] { "/usr/bin/node", "/usr/local/bin/node", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "bin", "node") };
+        return known.FirstOrDefault(File.Exists);
+    }
+
+    public static Version? ParseNodeVersion(string? text)
+    {
+        var value = (text ?? "").Trim().TrimStart('v');
+        var dash = value.IndexOf('-');
+        if (dash > 0) value = value[..dash];
+        return Version.TryParse(value, out var version) ? version : null;
+    }
+
+    private static async Task<Version?> NodeVersionAsync(string node, CancellationToken token)
+    {
+        var info = new ProcessStartInfo(node, "--version") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true };
+        using var process = Process.Start(info) ?? throw new IOException("Node.js não iniciou.");
+        var output = await process.StandardOutput.ReadToEndAsync(token);
+        await process.WaitForExitAsync(token);
+        return ParseNodeVersion(output);
+    }
+
+    // ------------------------------------------------------------------ preparo do scraper
+
+    /// <summary>Garante o scraper e o playwright-core numa pasta local e devolve a pasta.</summary>
+    public static async Task<string> PrepareAsync(Version appVersion, IProgress<string> progress, CancellationToken token)
+    {
+        using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
+        http.DefaultRequestHeaders.UserAgent.ParseAdd("VideoDownloaderStudio/1.0");
+        var local = Environment.GetEnvironmentVariable(DirectoryOverride);
+        var folder = !string.IsNullOrWhiteSpace(local) ? Path.GetFullPath(local) : await FetchScraperAsync(http, appVersion, progress, token);
+        foreach (var file in Files)
+            if (!File.Exists(Path.Combine(folder, file))) throw new IOException($"Arquivo do scraper ausente: {Path.Combine(folder, file)}");
+        await EnsurePackagesAsync(http, folder, progress, token);
+        return folder;
+    }
+
+    public static IReadOnlyList<string> SourceRefs(Version appVersion)
+    {
+        var custom = Environment.GetEnvironmentVariable(RefOverride);
+        if (!string.IsNullOrWhiteSpace(custom)) return [custom.Trim()];
+        return ["v" + new Version(appVersion.Major, appVersion.Minor, Math.Max(0, appVersion.Build)), "main"];
+    }
+
+    internal static string RawUrl(string gitRef, string file) =>
+        $"https://raw.githubusercontent.com/{Repository}/{string.Join('/', gitRef.Split('/').Select(Uri.EscapeDataString))}/tools/course-scraper/{file}";
+
+    private static string SafeRef(string gitRef) => string.Concat(gitRef.Select(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '_' ? c : '_'));
+
+    private static async Task<string> FetchScraperAsync(HttpClient http, Version appVersion, IProgress<string> progress, CancellationToken token)
+    {
+        Exception? last = null;
+        foreach (var gitRef in SourceRefs(appVersion))
+        {
+            var folder = Path.Combine(RootPath, SafeRef(gitRef));
+            // Tags não mudam: o que já foi baixado vale. Branches (main) são baixadas de novo a cada captura.
+            var isTag = gitRef.StartsWith('v') && Version.TryParse(gitRef[1..], out _);
+            if (isTag && Files.All(f => File.Exists(Path.Combine(folder, f)))) return folder;
+            progress.Report($"Baixando o capturador de cursos ({gitRef})...");
+            var temp = folder + ".tmp-" + Guid.NewGuid().ToString("N")[..8];
+            try
+            {
+                Directory.CreateDirectory(temp);
+                var missing = false;
+                foreach (var file in Files)
+                {
+                    using var response = await http.GetAsync(RawUrl(gitRef, file), token);
+                    if (response.StatusCode == System.Net.HttpStatusCode.NotFound) { missing = true; break; }
+                    response.EnsureSuccessStatusCode();
+                    await File.WriteAllBytesAsync(Path.Combine(temp, file), await response.Content.ReadAsByteArrayAsync(token), token);
+                }
+                if (missing) continue; // esta versão não tem o scraper (tag antiga ou build de desenvolvimento)
+                Directory.CreateDirectory(folder);
+                foreach (var file in Files) File.Move(Path.Combine(temp, file), Path.Combine(folder, file), overwrite: true);
+                return folder;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or IOException or TaskCanceledException && !token.IsCancellationRequested)
+            {
+                last = ex;
+                if (Files.All(f => File.Exists(Path.Combine(folder, f)))) { progress.Report("Sem acesso ao GitHub; usando o capturador já baixado."); return folder; }
+            }
+            finally { try { Directory.Delete(temp, true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
+        }
+        throw new IOException("Não foi possível baixar o capturador de cursos do GitHub" + (last == null ? "." : ": " + last.Message), last);
+    }
+
+    /// <summary>Pacotes do package-lock (só registry.npmjs.org, com SHA-512), como faria "npm ci", sem precisar do npm.</summary>
+    internal static List<(string Name, string Version, Uri Tarball, byte[] Sha512)> LockedPackages(string lockJson)
+    {
+        using var json = JsonDocument.Parse(lockJson);
+        var list = new List<(string, string, Uri, byte[])>();
+        if (!json.RootElement.TryGetProperty("packages", out var packages)) return list;
+        foreach (var entry in packages.EnumerateObject())
+        {
+            if (!entry.Name.StartsWith("node_modules/", StringComparison.Ordinal)) continue;
+            var name = entry.Name["node_modules/".Length..];
+            if (name.Contains("node_modules", StringComparison.Ordinal) || name.Split('/').Any(p => p is "" or "." or ".."))
+                throw new FormatException("package-lock com pacote aninhado ou inválido: " + entry.Name);
+            if (entry.Value.TryGetProperty("dev", out var dev) && dev.ValueKind == JsonValueKind.True) continue;
+            var resolved = entry.Value.GetProperty("resolved").GetString() ?? "";
+            var integrity = entry.Value.GetProperty("integrity").GetString() ?? "";
+            if (!Uri.TryCreate(resolved, UriKind.Absolute, out var tarball) || tarball.Scheme != "https" || tarball.Host != "registry.npmjs.org" ||
+                !integrity.StartsWith("sha512-", StringComparison.Ordinal))
+                throw new FormatException("Pacote fora do registro do npm ou sem SHA-512: " + name);
+            list.Add((name, entry.Value.GetProperty("version").GetString() ?? "", tarball, Convert.FromBase64String(integrity["sha512-".Length..])));
+        }
+        return list;
+    }
+
+    private static async Task EnsurePackagesAsync(HttpClient http, string folder, IProgress<string> progress, CancellationToken token)
+    {
+        var lockText = await File.ReadAllTextAsync(Path.Combine(folder, "package-lock.json"), token);
+        var lockHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(lockText)));
+        var modules = Path.Combine(folder, "node_modules");
+        var marker = Path.Combine(modules, ".studio-lock");
+        if (File.Exists(marker) && (await File.ReadAllTextAsync(marker, token)).Trim() == lockHash) return;
+        foreach (var (name, version, tarball, sha512) in LockedPackages(lockText))
+        {
+            progress.Report($"Baixando {name} {version} (npm)...");
+            var bytes = await http.GetByteArrayAsync(tarball, token);
+            if (!CryptographicOperations.FixedTimeEquals(SHA512.HashData(bytes), sha512))
+                throw new IOException($"SHA-512 de {name} não confere com o package-lock. Nada foi instalado.");
+            var target = Path.Combine(modules, name.Replace('/', Path.DirectorySeparatorChar));
+            if (Directory.Exists(target)) Directory.Delete(target, true);
+            ExtractPackage(bytes, target);
+        }
+        await File.WriteAllTextAsync(marker, lockHash, token);
+    }
+
+    internal static void ExtractPackage(byte[] tgz, string target)
+    {
+        var full = Path.GetFullPath(target) + Path.DirectorySeparatorChar;
+        using var gzip = new GZipStream(new MemoryStream(tgz), CompressionMode.Decompress);
+        using var reader = new TarReader(gzip);
+        while (reader.GetNextEntry() is { } entry)
+        {
+            if (entry.EntryType is not (TarEntryType.RegularFile or TarEntryType.V7RegularFile)) continue;
+            var parts = entry.Name.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length < 2) continue; // tudo fica em package/...
+            var path = Path.GetFullPath(Path.Combine(full, Path.Combine(parts[1..])));
+            if (!path.StartsWith(full, StringComparison.Ordinal) || parts.Any(p => p == "..")) throw new IOException("Caminho inválido no pacote: " + entry.Name);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            entry.ExtractToFile(path, overwrite: true);
+        }
+    }
+
+    // ------------------------------------------------------------------ captura
+
+    public static async Task<CaptureResult> RunAsync(CaptureOptions options, Version appVersion, bool removeDuplicateUrls,
+        IProgress<string> log, IProgress<CaptureEvent> events, CancellationToken token)
+    {
+        if (!IsValidUrl(options.Url, out _)) throw new FormatException("Cole o endereço (https://...) de uma aula do curso.");
+        var node = FindNode() ?? throw new NodeMissingException();
+        var nodeVersion = await NodeVersionAsync(node, token);
+        if (nodeVersion == null || nodeVersion.Major < MinimumNodeMajor) throw new NodeMissingException(nodeVersion);
+        var folder = await PrepareAsync(appVersion, log, token);
+        var captures = Path.Combine(RootPath, "capturas");
+        Directory.CreateDirectory(captures);
+        foreach (var old in Directory.EnumerateFiles(captures, "*.json")) TryDelete(old); // sobras com cookies de uma captura interrompida
+        var output = Path.Combine(captures, Guid.NewGuid().ToString("N") + ".json");
+        var info = new ProcessStartInfo(node) { WorkingDirectory = folder, UseShellExecute = false, CreateNoWindow = true,
+            RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8 };
+        foreach (var arg in Arguments(Path.Combine(folder, "course-scraper.js"), options, output)) info.ArgumentList.Add(arg);
+        CaptureEvent? finished = null;
+        var tail = new Queue<string>();
+        void OnLine(string? line)
+        {
+            if (string.IsNullOrWhiteSpace(line)) return;
+            if (ParseEvent(line) is { } e) { if (e.Kind == "fim") finished = e; events.Report(e); return; }
+            if (line.StartsWith(EventPrefix, StringComparison.Ordinal)) return;
+            lock (tail) { tail.Enqueue(line); if (tail.Count > 8) tail.Dequeue(); }
+            log.Report(line);
+        }
+        try
+        {
+            log.Report("Abrindo o navegador...");
+            using var process = new Process { StartInfo = info };
+            process.OutputDataReceived += (_, e) => OnLine(e.Data);
+            process.ErrorDataReceived += (_, e) => OnLine(e.Data);
+            process.Start();
+            process.BeginOutputReadLine();
+            process.BeginErrorReadLine();
+            try { await process.WaitForExitAsync(token); }
+            catch (OperationCanceledException)
+            {
+                try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+                throw;
+            }
+            process.WaitForExit(); // termina de ler a saída
+            if (process.ExitCode != 0 || !File.Exists(output))
+            {
+                string[] lines; lock (tail) lines = tail.ToArray();
+                throw new IOException(process.ExitCode switch
+                {
+                    3 => "A lista de aulas não apareceu. Abra uma aula do curso com a lista de aulas visível e tente de novo.",
+                    4 => "Nenhuma aula teve link capturado (sem acesso ou player sem HLS/DASH).",
+                    _ => "A captura falhou (código " + process.ExitCode + ")." + (lines.Length > 0 ? " " + lines[^1] : "")
+                });
+            }
+            var imported = JsonSerializer.Deserialize<CourseManifest>(await File.ReadAllTextAsync(output, token),
+                new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? throw new FormatException("JSON vazio.");
+            var manifest = CourseManifest.PreserveMetadata(imported, null, null, removeDuplicateUrls: removeDuplicateUrls);
+            var total = finished?.Total ?? manifest.Aulas.Count;
+            return new(manifest, manifest.Aulas.Count, total, finished?.Missing ?? [], finished?.Expires);
+        }
+        finally { TryDelete(output); } // o JSON tem cookies e links com token: o Studio guarda só o que importou
+    }
+
+    private static void TryDelete(string path) { try { File.Delete(path); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
+}
+
+public sealed class NodeMissingException(Version? found = null) : Exception(found == null
+    ? $"O Node.js não foi encontrado. Instale o Node.js {CourseCapture.MinimumNodeMajor} ou mais novo (LTS) em {CourseCapture.NodeDownloadUrl} e tente de novo."
+    : $"O Node.js {found} é antigo. Instale o Node.js {CourseCapture.MinimumNodeMajor} ou mais novo (LTS) em {CourseCapture.NodeDownloadUrl}.")
+{
+    public Version? Found { get; } = found;
+}

@@ -14,6 +14,7 @@ public static class StudioHelp
         "FFmpeg" => "Caminho do FFmpeg para conversão e compilação.",
         "Instalar dependências" => DependencyInstaller.Tooltip,
         "Verificar motores" => "Confere se os motores externos estão disponíveis.",
+        "Capturar curso pelo navegador" => "Abre o Chrome ou o Edge numa aula do curso, captura a lista de aulas e o link de vídeo de cada uma e coloca tudo na tabela, pronto para baixar. Precisa do Node.js.",
         "Importar TXT / CSV / JSON" => "Carrega uma lista de aulas de um arquivo para a biblioteca.",
         "Importar TXT" => "Abre um arquivo .txt e coloca o conteúdo no editor para revisão.",
         "Adicionar à biblioteca" => "Valida as URLs e importa a lista digitada ou carregada.",

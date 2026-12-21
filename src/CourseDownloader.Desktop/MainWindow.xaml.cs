@@ -488,6 +488,19 @@ public partial class MainWindow : Window
         LessonGrid.Items.Refresh(); ScanExisting();
         Summary.Text = $"{modules.Count} aulas distribuídas; {moved} MP4 movidos. Confira os módulos antes de baixar.";
     });
+    private void CaptureClick(object sender, RoutedEventArgs e)
+    {
+        Try(() =>
+        {
+            if (cancellation != null) { MessageBox.Show(this, "Aguarde o término dos downloads."); return; }
+            var dialog = new CaptureWindow(InstalledVersion, RemoveDuplicates) { Owner = this };
+            if (dialog.ShowDialog() != true || dialog.Result is not { } result) return;
+            if (rows.Count > 0 && MessageBox.Show(this, $"Substituir a lista atual por {result.Manifest.Aulas.Count} aulas de {result.Manifest.Curso}? Nenhum vídeo será excluído.", "Importar captura", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
+            { Summary.Text = "Captura descartada; a lista atual foi mantida."; return; }
+            LoadManifest(result.Manifest);
+            Summary.Text = result.Summary;
+        });
+    }
     private void ImportClick(object sender, RoutedEventArgs e)
     {
         Try(() =>

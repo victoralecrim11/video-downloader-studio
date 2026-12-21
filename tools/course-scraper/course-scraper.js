@@ -187,6 +187,10 @@ async function choose(candidates) {
 // ---------------------------------------------------------------- navegador
 
 const log = (message) => console.log(message);
+const EVENT_PREFIX = "::studio::";
+let eventsOn = false;
+/** Com --eventos, uma linha JSON por etapa para o Studio acompanhar o progresso (o texto normal continua). */
+function emit(event) { if (eventsOn) console.log(EVENT_PREFIX + JSON.stringify(event)); }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const now = () => performance.now() / 1000;
 
@@ -363,6 +367,7 @@ async function run(opts) {
     let listTimeout = opts.tempoLista ?? 30;
     if (opts.login) {
       listTimeout = opts.tempoLista ?? 900;
+      emit({ tipo: "login", segundos: listTimeout });
       log("Faça login e abra uma aula do curso, com a lista de aulas visível, na janela do navegador."
         + " A captura começa sozinha quando a lista aparecer (espera até 15 min).");
     }
@@ -379,6 +384,7 @@ async function run(opts) {
     }
     const course = opts.curso || courseFromTitle(listing.title) || "Curso";
     log(`Curso: ${course} | ${lessons.length} aulas encontradas (${listing.source})`);
+    emit({ tipo: "lista", curso: course, aulas: lessons.length });
     lessons.forEach((lesson, i) => { lesson.ordem = i + 1; });
     cleanModules(lessons, !opts.semModulos);
     const pad = (n) => String(n).padStart(3, "0");
@@ -388,6 +394,7 @@ async function run(opts) {
     }
 
     const picked = parseRange(opts.aulas, lessons.length);
+    emit({ tipo: "inicio", total: picked.length });
     const results = [];
     const taken = [];
     for (const [n, idx] of picked.entries()) {
@@ -401,6 +408,7 @@ async function run(opts) {
       results.push(result);
       const status = result.url ? `OK ${result.tipo.toUpperCase()}` : `FALHOU: ${result.erro}`;
       log(`[${n + 1}/${picked.length}] ${pad(lesson.ordem)} ${lesson.titulo.slice(0, 70)} -> ${status}${result.aviso ? ` (${result.aviso})` : ""}`);
+      emit({ tipo: "aula", atual: n + 1, total: picked.length, ordem: lesson.ordem, titulo: lesson.titulo, ok: !!result.url, erro: result.erro || "", aviso: result.aviso || "" });
       await sleep(opts.pausa * 1000);
     }
 
@@ -416,6 +424,7 @@ async function run(opts) {
     const failed = results.filter((r) => !r.url);
     if (failed.length) log(`Sem link: ${failed.map((r) => pad(r.ordem)).join(", ")}  (rode de novo com --aulas para tentar só essas)`);
     const expiries = results.map((r) => r.expira).filter(Boolean).sort();
+    emit({ tipo: "fim", arquivo: out, ok, total: picked.length, semLink: failed.map((r) => r.ordem), expira: expiries[0] || "" });
     if (expiries.length) log(`Os links expiram a partir de ${expiries[0]} (UTC). Importe no Studio e baixe antes disso.`);
     const withCookie = manifest.aulas.some((a) => a.cabecalhos && a.cabecalhos.Cookie);
     log(withCookie ? "O arquivo contém cookies da sua sessão e links com token: não compartilhe e apague depois de importar."
@@ -450,6 +459,7 @@ Captura a lista de aulas e os links HLS/DASH de um curso e gera o JSON do Video 
   --sem-modulos            Não preenche módulo: todas as aulas ficam direto na pasta escolhida no Studio
   --formato F              Formato sugerido ao Studio: ${FORMATS.join(", ")}
   --somente-lista          Só mostra a lista de aulas detectada, sem capturar links
+  --eventos                Também escreve o progresso em linhas JSON (${EVENT_PREFIX}{...}), para o Studio
   -h, --help               Mostra esta ajuda`;
 
 function parseCli(argv) {
@@ -461,7 +471,7 @@ function parseCli(argv) {
       headless: { type: "boolean" }, tempo: { type: "string" }, "tempo-lista": { type: "string" }, pausa: { type: "string" },
       "seletor-aulas": { type: "string" }, "seletor-modulos": { type: "string" }, "expandir-modulos": { type: "boolean" },
       "titulo-da-pagina": { type: "boolean" }, "sem-modulos": { type: "boolean" }, formato: { type: "string" }, "somente-lista": { type: "boolean" },
-      help: { type: "boolean", short: "h" },
+      eventos: { type: "boolean" }, help: { type: "boolean", short: "h" },
     },
   });
   if (values.help) return { help: true };
@@ -481,6 +491,7 @@ function parseCli(argv) {
     headless: !!values.headless, tempo: number("tempo", 25), tempoLista: number("tempo-lista", undefined), pausa: number("pausa", 1),
     seletorAulas: values["seletor-aulas"], seletorModulos: values["seletor-modulos"], expandirModulos: !!values["expandir-modulos"],
     tituloDaPagina: !!values["titulo-da-pagina"], formato: values.formato, somenteLista: !!values["somente-lista"], semModulos: !!values["sem-modulos"],
+    eventos: !!values.eventos,
   };
 }
 
@@ -493,12 +504,13 @@ async function main(argv = process.argv.slice(2)) {
     return 1;
   }
   if (opts.help) { log(HELP); return 0; }
+  eventsOn = !!opts.eventos;
   return run(opts);
 }
 
 module.exports = {
   mediaKind, sameMediaPath, isMasterPlaylist, hasDrm, pickHeaders, cookieHeader, tokenExpiry, normalizeTitle,
-  courseFromTitle, parseRange, buildManifest, cleanModules, safeFileName, parseCli, main,
+  courseFromTitle, parseRange, buildManifest, cleanModules, safeFileName, parseCli, main, EVENT_PREFIX,
 };
 
 if (require.main === module) {
