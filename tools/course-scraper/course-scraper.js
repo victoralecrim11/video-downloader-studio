@@ -123,6 +123,15 @@ function buildManifest(course, lessons, format) {
   return manifest;
 }
 
+const GENERIC_MODULE = /^(conte[uú]dos?( do curso)?|aulas?|lista de aulas|m[oó]dulos?|cronograma|curr[ií]culo|playlist|grade( do curso)?|course content|contents?|lessons?)$/i;
+
+/** Módulo vira subpasta no Studio: tira títulos genéricos da lista ("Conteúdo") e, se sobrar um módulo só, nenhum. */
+function cleanModules(lessons, keep = true) {
+  for (const l of lessons) if (!keep || GENERIC_MODULE.test(String(l.modulo || "").trim())) l.modulo = "";
+  if (new Set(lessons.map((l) => l.modulo).filter(Boolean)).size <= 1) for (const l of lessons) l.modulo = "";
+  return lessons;
+}
+
 function safeFileName(value) {
   const name = String(value || "").replace(/[\x00-\x1f<>:"/\\|?*]/g, "_").trim().replace(/\.+$/, "");
   return (name || "curso").slice(0, 100);
@@ -371,6 +380,7 @@ async function run(opts) {
     const course = opts.curso || courseFromTitle(listing.title) || "Curso";
     log(`Curso: ${course} | ${lessons.length} aulas encontradas (${listing.source})`);
     lessons.forEach((lesson, i) => { lesson.ordem = i + 1; });
+    cleanModules(lessons, !opts.semModulos);
     const pad = (n) => String(n).padStart(3, "0");
     if (opts.somenteLista) {
       for (const l of lessons) log(`${pad(l.ordem)}  ${(l.modulo || "-").slice(0, 30).padEnd(30)}  ${(l.duracao || "").padStart(8)}  ${l.titulo}`);
@@ -437,6 +447,7 @@ Captura a lista de aulas e os links HLS/DASH de um curso e gera o JSON do Video 
   --seletor-modulos CSS    Seletor CSS dos títulos de módulo
   --expandir-modulos       Abre módulos recolhidos antes de ler a lista
   --titulo-da-pagina       Usa o h1 da aula aberta como título, em vez do texto da lista
+  --sem-modulos            Não preenche módulo: todas as aulas ficam direto na pasta escolhida no Studio
   --formato F              Formato sugerido ao Studio: ${FORMATS.join(", ")}
   --somente-lista          Só mostra a lista de aulas detectada, sem capturar links
   -h, --help               Mostra esta ajuda`;
@@ -449,7 +460,7 @@ function parseCli(argv) {
       perfil: { type: "string" }, navegador: { type: "string" }, executavel: { type: "string" }, cdp: { type: "string" },
       headless: { type: "boolean" }, tempo: { type: "string" }, "tempo-lista": { type: "string" }, pausa: { type: "string" },
       "seletor-aulas": { type: "string" }, "seletor-modulos": { type: "string" }, "expandir-modulos": { type: "boolean" },
-      "titulo-da-pagina": { type: "boolean" }, formato: { type: "string" }, "somente-lista": { type: "boolean" },
+      "titulo-da-pagina": { type: "boolean" }, "sem-modulos": { type: "boolean" }, formato: { type: "string" }, "somente-lista": { type: "boolean" },
       help: { type: "boolean", short: "h" },
     },
   });
@@ -469,7 +480,7 @@ function parseCli(argv) {
     perfil: path.resolve(values.perfil || DEFAULT_PROFILE), navegador, executavel: values.executavel, cdp: values.cdp,
     headless: !!values.headless, tempo: number("tempo", 25), tempoLista: number("tempo-lista", undefined), pausa: number("pausa", 1),
     seletorAulas: values["seletor-aulas"], seletorModulos: values["seletor-modulos"], expandirModulos: !!values["expandir-modulos"],
-    tituloDaPagina: !!values["titulo-da-pagina"], formato: values.formato, somenteLista: !!values["somente-lista"],
+    tituloDaPagina: !!values["titulo-da-pagina"], formato: values.formato, somenteLista: !!values["somente-lista"], semModulos: !!values["sem-modulos"],
   };
 }
 
@@ -487,7 +498,7 @@ async function main(argv = process.argv.slice(2)) {
 
 module.exports = {
   mediaKind, sameMediaPath, isMasterPlaylist, hasDrm, pickHeaders, cookieHeader, tokenExpiry, normalizeTitle,
-  courseFromTitle, parseRange, buildManifest, safeFileName, parseCli, main,
+  courseFromTitle, parseRange, buildManifest, cleanModules, safeFileName, parseCli, main,
 };
 
 if (require.main === module) {
