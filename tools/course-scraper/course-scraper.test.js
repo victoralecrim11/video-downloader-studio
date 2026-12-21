@@ -1,0 +1,198 @@
+// Testes do course-scraper.js:  npm test  (nesta pasta)  ou  node --test tools/course-scraper/course-scraper.test.js
+//
+// Os testes de ponta a ponta sobem dois servidores locais (curso + player em outra origem, que só serve a
+// playlist com o Referer do player, como a Bunny) e só rodam se o playwright-core estiver instalado e houver um
+// Chromium: COURSE_SCRAPER_CHROMIUM aponta um executável; sem ele, usa o Chrome instalado (channel "chrome").
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const http = require("node:http");
+const os = require("node:os");
+const path = require("node:path");
+const cs = require("./course-scraper.js");
+
+test("mediaKind", () => {
+  assert.equal(cs.mediaKind("https://vz-1.b-cdn.net/abc/playlist.m3u8?token=x"), "hls");
+  assert.equal(cs.mediaKind("https://cdn.x/a/manifest.mpd"), "dash");
+  assert.equal(cs.mediaKind("https://cdn.x/play?id=1", "application/vnd.apple.mpegurl; charset=utf-8"), "hls");
+  assert.equal(cs.mediaKind("https://cdn.x/seg1.ts", "application/vnd.apple.mpegurl"), null);
+  assert.equal(cs.mediaKind("https://cdn.x/video.mp4"), null);
+  assert.equal(cs.mediaKind("https://user:pw@cdn.x/a.m3u8"), null);
+  assert.equal(cs.mediaKind("blob:https://x/abc"), null);
+});
+
+test("sameMediaPath", () => {
+  assert.ok(cs.sameMediaPath("https://a/x/p.m3u8?token=1", "https://a/x/p.m3u8?token=2"));
+  assert.ok(!cs.sameMediaPath("https://a/x/p.m3u8", "https://a/y/p.m3u8"));
+});
+
+test("playlist mestre e DRM", () => {
+  assert.ok(cs.isMasterPlaylist("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nv.m3u8"));
+  assert.ok(!cs.isMasterPlaylist("#EXTM3U\n#EXTINF:4,\nseg.ts"));
+  assert.ok(cs.hasDrm('#EXT-X-KEY:METHOD=SAMPLE-AES,URI="skd://x",KEYFORMAT="com.apple.streamingkeydelivery"'));
+  assert.ok(!cs.hasDrm('#EXT-X-KEY:METHOD=AES-128,URI="key.bin"'));
+});
+
+test("pickHeaders", () => {
+  const raw = { referer: "https://iframe.mediadelivery.net/embed/1/2", origin: "https://iframe.mediadelivery.net",
+    "user-agent": "UA", authorization: "Bearer x", accept: "*/*" };
+  assert.deepEqual(cs.pickHeaders(raw, "a=1"), { Referer: "https://iframe.mediadelivery.net/embed/1/2",
+    Origin: "https://iframe.mediadelivery.net", "User-Agent": "UA", Cookie: "a=1" });
+  assert.deepEqual(cs.pickHeaders({ referer: "nada", cookie: "a=1\nb" }), {});
+});
+
+test("tokenExpiry", () => {
+  assert.equal(cs.tokenExpiry("https://a/p.m3u8?token=x&expires=1798000000").getUTCFullYear(), 2026);
+  assert.equal(cs.tokenExpiry("https://a/p.m3u8?expires=abc"), null);
+});
+
+test("courseFromTitle", () => {
+  assert.equal(cs.courseFromTitle("Aula 1 | Formação Node | Rocketseat"), "Formação Node");
+  assert.equal(cs.courseFromTitle("Meu curso"), "Meu curso");
+});
+
+test("parseRange", () => {
+  assert.deepEqual(cs.parseRange(undefined, 3), [0, 1, 2]);
+  assert.deepEqual(cs.parseRange("1-2,5,7-", 8), [0, 1, 4, 6, 7]);
+  assert.deepEqual(cs.parseRange("-2", 5), [0, 1]);
+  assert.throws(() => cs.parseRange("a-b", 5));
+});
+
+test("buildManifest deixa de fora aulas sem link e mantém a ordem", () => {
+  const m = cs.buildManifest("C", [
+    { ordem: 1, titulo: "A", url: "https://x/1.m3u8", tipo: "hls", modulo: "M1", cabecalhos: { Referer: "https://p/" } },
+    { ordem: 2, titulo: "B", erro: "x" },
+    { ordem: 3, titulo: "C", url: "https://x/3.m3u8", tipo: "hls", expira: "2026" },
+  ], "mkv");
+  assert.deepEqual(m.aulas.map((a) => a.ordem), [1, 3]);
+  assert.equal(m.formato, "mkv");
+  assert.ok(!("expira" in m.aulas[1]));
+  assert.deepEqual(m.aulas[0].cabecalhos, { Referer: "https://p/" });
+});
+
+test("parseCli", () => {
+  const o = cs.parseCli(["https://x/aula/1", "--aulas", "2-3", "--tempo", "5", "--navegador", "msedge", "--login"]);
+  assert.equal(o.url, "https://x/aula/1");
+  assert.equal(o.aulas, "2-3");
+  assert.equal(o.tempo, 5);
+  assert.equal(o.navegador, "msedge");
+  assert.ok(o.login);
+  assert.throws(() => cs.parseCli([]));
+  assert.throws(() => cs.parseCli(["u", "--navegador", "firefox"]));
+});
+
+// ---------------------------------------------------------------- ponta a ponta com servidores locais
+
+const COURSE_HTML = `<!doctype html><html><head><title>Aula | Curso de Teste | Escola</title></head><body>
+<main><h1 id="h">Boas-vindas</h1><div id="player"></div><p id="lock"></p></main>
+<aside><h3>Conteúdo</h3>
+ <section><h4>Módulo 1 - Fundamentos</h4><div class="list">
+  <button data-n="1"><span>Boas-vindas</span><span>00:05:10</span></button>
+  <button data-n="2"><span>Instalando o ambiente</span><span>00:12:31</span></button>
+ </div></section>
+ <section><h4>Módulo 2 - Prática</h4><div class="list">
+  <button data-n="3"><span>Aula bloqueada</span><span>00:03:00</span></button>
+  <button data-n="4"><span>Primeiro projeto</span><span>01:02:03</span></button>
+ </div></section>
+</aside>
+<script>
+function open(n, title){
+  history.pushState({}, "", "/curso/aula/" + n);
+  document.getElementById("h").textContent = title;
+  const lock = document.getElementById("lock"), player = document.getElementById("player");
+  player.innerHTML = ""; lock.textContent = "";
+  if (n === 3) { lock.textContent = "Desbloquear agora"; return; }
+  const f = document.createElement("iframe"); f.src = "PLAYER/embed/" + n; player.appendChild(f);
+}
+for (const b of document.querySelectorAll("button[data-n]"))
+  b.addEventListener("click", () => open(+b.dataset.n, b.querySelector("span").textContent));
+open(1, "Boas-vindas");
+</script></body></html>`;
+
+const EMBED_HTML = `<!doctype html><html><body><video></video><script>
+fetch("/v/N/playlist.m3u8?token=t&expires=1798000000").then(r => r.text()).then(() => fetch("/v/N/720p/video.m3u8?token=t"));
+</script></body></html>`;
+
+// Página inicial antes do login: links de primeiro nível não podem virar "aulas".
+const HOME_HTML = `<!doctype html><title>Escola</title><nav><a href="/entrar">Entrar</a><a href="/cadastro">Comece grátis</a>
+<a href="/planos">Planos</a><a href="/blog">Blog</a></nav>
+<div><a href="/catalogo/contexto/tag/beginner">Iniciante</a><a href="/catalogo/contexto/tag/intermediate">Intermediário</a>
+<a href="/catalogo/contexto/tag/angular">Angular</a><a href="/catalogo/contexto/tag/ingles-2">Inglês</a></div>
+<iframe src="about:blank#consentcdn.cookiebot.com"></iframe>`;
+
+const EVENTS_HTML = `<!doctype html><title>Transforme sua carreira</title><h1>Olá</h1><section><h2>Eventos</h2><ul>
+<li><a href="#"><strong>Live de Node</strong><span>DEZ</span><span>19:00</span></a></li>
+<li><a href="#"><strong>Live de React</strong><span>DEZ</span><span>20:00</span></a></li>
+<li><a href="#"><strong>Live de IA</strong><span>DEZ</span><span>18:30</span></a></li></ul></section>`;
+
+function listen(handler) {
+  return new Promise((resolve) => { const s = http.createServer(handler); s.listen(0, "127.0.0.1", () => resolve(s)); });
+}
+
+function hasPlaywright() {
+  for (const name of ["playwright-core", "playwright"]) { try { require.resolve(name); return true; } catch { /* próximo */ } }
+  return false;
+}
+
+test("ponta a ponta: lista de botões, player em outra origem que exige o Referer", { skip: !hasPlaywright() && "playwright-core não instalado" }, async (t) => {
+  let playerOrigin = "";
+  const player = await listen((req, res) => {
+    const parts = req.url.split("?")[0].split("/");
+    let body, type;
+    if (req.url.startsWith("/embed/")) {
+      body = EMBED_HTML.replace(/N/g, parts[2]); type = "text/html";
+    } else if (req.url.startsWith("/v/")) {
+      // Como a Bunny: sem o Referer do próprio player, 403.
+      if (!String(req.headers.referer || "").startsWith(playerOrigin + "/embed/")) { res.writeHead(403); res.end(); return; }
+      body = req.url.split("?")[0].endsWith("playlist.m3u8") ? "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000\n720p/video.m3u8\n"
+        : "#EXTM3U\n#EXTINF:4,\nseg0.ts\n#EXT-X-ENDLIST\n";
+      type = "application/vnd.apple.mpegurl";
+    } else { res.writeHead(404); res.end(); return; }
+    res.writeHead(200, { "Content-Type": type, "Cache-Control": "max-age=3600" });
+    res.end(body);
+  });
+  // Outra origem: localhost x 127.0.0.1.
+  playerOrigin = `http://localhost:${player.address().port}`;
+  const course = await listen((req, res) => {
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Set-Cookie": "sessao=abc; Path=/" });
+    res.end(req.url === "/" ? HOME_HTML : req.url === "/eventos" ? EVENTS_HTML : COURSE_HTML.replace("PLAYER", playerOrigin));
+  });
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "scraper-"));
+  t.after(() => { player.close(); course.close(); fs.rmSync(tmp, { recursive: true, force: true }); });
+
+  const courseUrl = `http://127.0.0.1:${course.address().port}/curso/aula/1`;
+  const base = [courseUrl, "--headless", "--perfil", path.join(tmp, "perfil"), "--tempo", "8", "--pausa", "0.2"];
+  if (process.env.COURSE_SCRAPER_CHROMIUM) base.push("--navegador", "chromium", "--executavel", process.env.COURSE_SCRAPER_CHROMIUM);
+
+  const out = path.join(tmp, "curso.json");
+  assert.equal(await cs.main([...base, "--saida", out]), 0);
+  const manifest = JSON.parse(fs.readFileSync(out, "utf8"));
+  assert.equal(manifest.curso, "Curso de Teste");
+  const aulas = manifest.aulas;
+  assert.deepEqual(aulas.map((a) => a.ordem), [1, 2, 4]); // a 3 está bloqueada
+  assert.deepEqual(aulas.map((a) => a.titulo), ["Boas-vindas", "Instalando o ambiente", "Primeiro projeto"]);
+  assert.deepEqual(aulas.map((a) => a.modulo), ["Módulo 1 - Fundamentos", "Módulo 1 - Fundamentos", "Módulo 2 - Prática"]);
+  assert.equal(aulas[2].duracao, "01:02:03");
+  for (const [i, n] of [1, 2, 4].entries()) {
+    assert.ok(aulas[i].url.startsWith(`${playerOrigin}/v/${n}/playlist.m3u8`), aulas[i].url); // mestre, não a 720p
+    assert.equal(aulas[i].tipo, "hls");
+    assert.equal(aulas[i].cabecalhos.Referer, `${playerOrigin}/embed/${n}`);
+    assert.ok(aulas[i].cabecalhos["User-Agent"]);
+  }
+
+  const partial = path.join(tmp, "parcial.json");
+  assert.equal(await cs.main([...base, "--aulas", "4", "--saida", partial, "--curso", "X"]), 0);
+  assert.deepEqual(JSON.parse(fs.readFileSync(partial, "utf8")).aulas.map((a) => [a.ordem, a.titulo]), [[4, "Primeiro projeto"]]);
+  assert.equal(await cs.main([...base, "--somente-lista"]), 0);
+
+  const home = [`http://127.0.0.1:${course.address().port}/`, ...base.slice(1), "--tempo-lista", "3"];
+  assert.equal(await cs.main([...home, "--somente-lista"]), 3); // nenhuma lista de aulas na página inicial
+  // Página inicial logada com cards de eventos ("19:00"): sem player, --login não aceita como lista.
+  const events = [`http://127.0.0.1:${course.address().port}/eventos`, ...base.slice(1), "--tempo-lista", "3"];
+  assert.equal(await cs.main([...events, "--somente-lista"]), 0); // sem --login a lista "parece" de aulas
+  assert.equal(await cs.main([...events, "--somente-lista", "--login"]), 3);
+  // Com --login numa aula de verdade (player Bunny-like), segue normalmente.
+  assert.equal(await cs.main([...base, "--somente-lista", "--login", "--tempo-lista", "5"]), 0);
+});

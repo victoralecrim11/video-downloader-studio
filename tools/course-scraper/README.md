@@ -1,0 +1,90 @@
+# Course Scraper (Node + Playwright)
+
+Alternativa à extensão **Video Downloader Capture**. Abre o curso num navegador controlado pelo Playwright,
+lê a lista de aulas da tela, abre aula por aula e registra pela rede, inclusive dentro do iframe do player
+(por exemplo Bunny: `iframe.mediadelivery.net` e `*.b-cdn.net`), a playlist HLS/DASH de cada aula com
+`Referer`, `Origin`, `User-Agent` e `Cookie`. O resultado é o JSON que o Studio importa (**Importar lista**).
+
+Use somente em cursos que você tem direito de acessar. Conteúdo com DRM não é baixável: o scraper avisa.
+
+## Por que existe
+
+A extensão depende de permissão por origem (player e CDN) e da playlist não voltar do cache (304). O scraper
+não tem essas limitações: o Playwright vê todas as requisições do navegador, de qualquer frame, e as
+playlists são pedidas sem cache (sempre 200).
+
+Continuam valendo os limites de qualquer ferramenta:
+
+- **Login e acesso**: é preciso estar logado e ter acesso à aula (“Desbloquear agora” = sem acesso; a aula é marcada como bloqueada).
+- **Links expiram**: o token da playlist dura algumas horas. O scraper mostra quando expiram; importe e baixe logo depois.
+- **403 sem cabeçalhos**: por isso o JSON leva o Referer do player; o Studio repassa ao N_m3u8DL-RE.
+- **DRM** (Widevine/FairPlay/PlayReady): fora de alcance.
+
+## Instalação (Windows ou Linux)
+
+Precisa do Node.js 18.3 ou mais novo.
+
+```
+cd tools/course-scraper
+npm install
+```
+
+A dependência é só o `playwright-core`, que não baixa navegador nenhum: com `--navegador chrome` (padrão) ele usa
+o Google Chrome instalado; `--navegador msedge` usa o Edge. Para outro Chromium, `--navegador chromium --executavel <caminho>`.
+(Começou em Python; foi portado para Node porque redes corporativas costumam bloquear o PyPI e liberar o npm.)
+
+## Uso
+
+Primeira vez (faz login num perfil próprio, que fica salvo em `~/.video-downloader-scraper/perfil`):
+
+```
+node course-scraper.js "https://app.rocketseat.com.br/.../aula/primeira-aula" --login
+```
+
+1. A janela abre na URL. Faça login e abra uma aula do curso com a lista **Conteúdo** visível; a captura começa sozinha quando a lista aparece (espera até 15 minutos).
+2. Ele lê a lista (título, duração, módulo), clica aula por aula e espera a playlist de cada uma.
+3. Grava `<curso>.json` na pasta atual. Importe no Studio.
+
+Depois do primeiro login o perfil lembra a sessão; dá para rodar sem `--login` (e até com `--headless`).
+
+Opções úteis:
+
+| Opção | Para quê |
+| --- | --- |
+| `--somente-lista` | Só mostra a lista de aulas detectada (confira antes de capturar) |
+| `--aulas 1-5,8,10-` | Captura só essas posições (ex.: repetir as que falharam) |
+| `--curso "Nome"` / `--saida arquivo.json` | Nome do curso e arquivo de saída |
+| `--expandir-modulos` | Abre módulos recolhidos antes de ler a lista |
+| `--titulo-da-pagina` | Usa o h1 da aula aberta como título |
+| `--seletor-aulas CSS` / `--seletor-modulos CSS` | Quando a lista não é detectada sozinha |
+| `--tempo 25` | Segundos de espera pela playlist de cada aula |
+| `--cdp http://127.0.0.1:9222` | Usa um Chrome já aberto com `--remote-debugging-port=9222 --user-data-dir=<pasta>` |
+
+O Chrome não permite controlar o perfil padrão (o do dia a dia) por automação; por isso o scraper usa um perfil
+próprio. Ele pode ficar aberto ao mesmo tempo que o seu Chrome normal.
+
+## O JSON gerado
+
+```json
+{
+  "curso": "Formação Node",
+  "aulas": [
+    {"ordem": 1, "titulo": "Boas-vindas", "url": "https://vz-xxx.b-cdn.net/<id>/playlist.m3u8?...",
+     "duracao": "00:05:10", "modulo": "Módulo 1", "tipo": "hls",
+     "cabecalhos": {"Referer": "https://iframe.mediadelivery.net/embed/...", "User-Agent": "...", "Cookie": "..."}}
+  ]
+}
+```
+
+Aulas sem link (bloqueadas ou sem playlist) ficam fora do JSON, com a ordem original preservada, e são listadas no
+final para repetir com `--aulas`. O arquivo contém cookies da sua sessão: não compartilhe e apague depois de importar.
+
+## Testes
+
+```
+cd tools/course-scraper && npm test
+```
+
+Os testes de ponta a ponta sobem um curso falso (lista de botões com duração, sem links, URL muda por aula) e um
+player em outra origem que só entrega a playlist com o Referer do player, como a Bunny. Eles usam o Chrome instalado,
+ou o Chromium indicado em `COURSE_SCRAPER_CHROMIUM`.
