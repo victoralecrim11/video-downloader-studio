@@ -27,6 +27,17 @@ Check(CourseManifest.SafeName("CON") == "_CON", "nome reservado Windows");
 Check(!CourseManifest.SafeName("../x").Contains('/'), "sanitização");
 Invalid(() => CourseManifest.FromText("https://example.com/a.m3u8\nhttps://example.com/a.m3u8", "C"), "URL duplicada");
 Invalid(() => CourseManifest.FromText("file:///c:/secret.m3u8", "C"), "protocolo inválido");
+var dedup = CourseManifest.FromText("Intro | https://example.com/a.m3u8\nhttps://example.com/b.m3u8\nRepetida | https://example.com/a.m3u8\nhttps://example.com/c.m3u8\n\"https://example.com/b.m3u8\"", "C", removeDuplicateUrls: true);
+Check(dedup.Aulas.Count == 3 && dedup.UrlsRepetidasRemovidas == 2, "Links repetidos removidos no TXT");
+Check(dedup.Aulas.Select(a => a.Ordem).SequenceEqual(new[] { 1, 2, 3 }) && dedup.Aulas[0].Titulo == "Intro", "Ordem renumerada mantendo a primeira ocorrência");
+Check(dedup.Aulas[1].Titulo == "Aula 002" && dedup.Aulas[2].Titulo == "Aula 003" && dedup.Aulas[2].Url.EndsWith("/c.m3u8"), "Título automático acompanha a nova ordem");
+Check(CourseManifestText.DuplicatesRemoved(dedup) == " (2 links repetidos removidos)" && CourseManifestText.DuplicatesRemoved(course) == "", "Mensagem de links repetidos removidos");
+var dedupYt = CourseManifest.FromText("https://youtu.be/dQw4w9WgXcQ\nhttps://www.youtube.com/watch?v=dQw4w9WgXcQ", "C", removeDuplicateUrls: true);
+Check(dedupYt.Aulas.Count == 1 && dedupYt.UrlsRepetidasRemovidas == 1, "YouTube em formatos diferentes conta como repetido");
+var dedupJson = CourseManifest.PreserveMetadata(new("J", null, [new(5, "E", "https://example.com/x.mp4"), new(2, "B", "https://example.com/x.mp4"), new(9, "Z", "https://example.com/z.mp4")]), null, null, removeDuplicateUrls: true);
+Check(dedupJson.Aulas.Count == 2 && dedupJson.Aulas[0].Titulo == "B" && dedupJson.Aulas[1].Ordem == 2 && dedupJson.UrlsRepetidasRemovidas == 1, "JSON mantém a primeira pela ordem e renumera");
+try { CourseManifest.FromText("https://example.com/a.m3u8\nhttps://example.com/a.m3u8", "C"); throw new Exception("duplicate accepted"); }
+catch (FormatException ex) { Check(ex.Message.Contains("Remover links repetidos"), "Aviso de URL repetida indica a opção"); }
 var sorted = CourseManifest.Validate(new("Curso", "Módulo", [new(2,"B","https://example.com/b.m3u8"),new(1,"A","https://example.com/a.m3u8")]));
 Check(sorted.Aulas[0].Ordem == 1, "ordem explícita");
 var temp = Path.Combine(Path.GetTempPath(), "course-test-" + Guid.NewGuid());
@@ -38,6 +49,15 @@ try {
   var json = Path.Combine(temp, "curso.json");
   File.WriteAllText(json, System.Text.Json.JsonSerializer.Serialize(sorted));
   Check(CourseManifest.Import(json).Aulas[0].Titulo == "A", "JSON importado");
+  var bigTxt = Path.Combine(temp, "banco.txt");
+  File.WriteAllLines(bigTxt, Enumerable.Range(1, 60).Select(i => $"Aula {i} | https://cdn.example.com/{(i == 48 ? 12 : i)}/index.m3u8"));
+  Invalid(() => CourseManifest.Import(bigTxt, "Banco de Dados"), "Arquivo com URL repetida recusado sem a opção");
+  var bigImported = CourseManifest.Import(bigTxt, "Banco de Dados", null, removeDuplicateUrls: true);
+  Check(bigImported.Aulas.Count == 59 && bigImported.UrlsRepetidasRemovidas == 1 && bigImported.Aulas[47].Titulo == "Aula 49" && bigImported.Aulas[47].Ordem == 48, "TXT real: aula 48 repetida removida e demais renumeradas");
+  var dupCsv = Path.Combine(temp, "dup.csv");
+  File.WriteAllText(dupCsv, "ordem,titulo,url\n1,A,https://example.com/a.m3u8\n2,B,https://example.com/a.m3u8\n3,C,https://example.com/c.m3u8");
+  var csvDedup = CourseManifest.Import(dupCsv, removeDuplicateUrls: true);
+  Check(csvDedup.Aulas.Count == 2 && csvDedup.Aulas[1].Titulo == "C" && csvDedup.Aulas[1].Ordem == 2, "CSV remove link repetido");
 } finally { Directory.Delete(temp, true); }
 var metaDir = Path.Combine(Path.GetTempPath(), "course-meta-" + Guid.NewGuid());
 Directory.CreateDirectory(metaDir);
@@ -110,6 +130,9 @@ try {
     Check(LibraryPreferences.Save(new(other,false,null),prefs)&&LibraryPreferences.Load(prefs)?.Path==other,"Unavailable destination is preserved");
     File.WriteAllText(prefs,"invalid json");
     Check(LibraryPreferences.Load(prefs)==null,"Invalid preferences are ignored safely");
+    File.WriteAllText(prefs,"{\"Path\":"+System.Text.Json.JsonSerializer.Serialize(libraryRoot)+",\"Direct\":false,\"Course\":null}");
+    Check(LibraryPreferences.Load(prefs)?.RemoveDuplicateUrls==true,"Old preferences default to removing duplicate links");
+    Check(LibraryPreferences.Save(new(libraryRoot,false,null,false),prefs)&&LibraryPreferences.Load(prefs)?.RemoveDuplicateUrls==false,"Duplicate link option persists");
     var upper=Path.Combine(libraryRoot,"010 - Upper.MP4");File.WriteAllText(upper,"synthetic");
     Check(LocalLibrary.Read(libraryRoot,true).Count==8,"Case-insensitive MP4 discovery");File.Delete(upper);
     var videos = LocalLibrary.Read(libraryRoot, true);

@@ -22,10 +22,14 @@ public sealed record CourseManifest(string Curso, string? Modulo, List<Lesson> A
     [System.Text.Json.Serialization.JsonIgnore]
     public bool ConsultaLimitada { get; init; }
 
+    /// <summary>Quantas aulas com URL repetida foram descartadas na importação (fica a primeira). Não é salvo.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int UrlsRepetidasRemovidas { get; init; }
+
     /// <summary>Cópia sem cabeçalhos capturados (cookies), para exportar em arquivo.</summary>
     public CourseManifest WithoutCapturedHeaders() => this with { Aulas = Aulas.Select(a => a with { Cabecalhos = null }).ToList() };
 
-    public static CourseManifest Import(string path, string? currentCourse = null, string? currentModule = null)
+    public static CourseManifest Import(string path, string? currentCourse = null, string? currentModule = null, bool removeDuplicateUrls = false)
     {
         var name = Path.GetFileNameWithoutExtension(path);
         var course = string.IsNullOrWhiteSpace(currentCourse) ? name : currentCourse.Trim();
@@ -34,21 +38,21 @@ public sealed record CourseManifest(string Curso, string? Modulo, List<Lesson> A
             ".json" => JsonSerializer.Deserialize<CourseManifest>(File.ReadAllText(path),
                 new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
                 ?? throw new FormatException("JSON vazio."),
-            ".csv" => FromCsv(path, course),
-            ".txt" => FromText(File.ReadAllText(path), course),
+            ".csv" => FromCsv(path, course, removeDuplicateUrls),
+            ".txt" => FromText(File.ReadAllText(path), course, removeDuplicateUrls),
             _ => throw new FormatException("Selecione TXT, CSV ou JSON.")
         };
-        return PreserveMetadata(imported, currentCourse, currentModule, name);
+        return PreserveMetadata(imported, currentCourse, currentModule, name, removeDuplicateUrls);
     }
 
-    public static CourseManifest PreserveMetadata(CourseManifest imported, string? currentCourse, string? currentModule, string fallback = "Curso")
+    public static CourseManifest PreserveMetadata(CourseManifest imported, string? currentCourse, string? currentModule, string fallback = "Curso", bool removeDuplicateUrls = false)
     {
         return Validate(imported with {
             Curso = !string.IsNullOrWhiteSpace(currentCourse) ? currentCourse.Trim() :
                 !string.IsNullOrWhiteSpace(imported.Curso) ? imported.Curso.Trim() : fallback,
             Modulo = !string.IsNullOrWhiteSpace(currentModule) ? currentModule.Trim() :
                 string.IsNullOrWhiteSpace(imported.Modulo) ? null : imported.Modulo.Trim()
-        });
+        }, removeDuplicateUrls: removeDuplicateUrls);
     }
 
     public static List<Lesson> ApplyTitles(IEnumerable<Lesson> lessons, string text)
@@ -64,7 +68,7 @@ public sealed record CourseManifest(string Curso, string? Modulo, List<Lesson> A
         return ordered.Select((a, i) => a with { Titulo = titles[i] }).ToList();
     }
 
-    public static CourseManifest FromText(string text, string course)
+    public static CourseManifest FromText(string text, string course, bool removeDuplicateUrls = false)
     {
         var lessons = new List<Lesson>();
         int lineNumber = 0;
@@ -86,10 +90,10 @@ public sealed record CourseManifest(string Curso, string? Modulo, List<Lesson> A
                 lessons.Add(new(lessons.Count + 1, entry.HasCustomTitle ? entry.Title.Trim() : $"Aula {lessons.Count + 1:D3}", entry.Url));
             else throw new FormatException($"Linha {lineNumber} inválida.");
         }
-        return Validate(new(course, null, lessons));
+        return Validate(new(course, null, lessons), removeDuplicateUrls: removeDuplicateUrls);
     }
 
-    private static CourseManifest FromCsv(string path, string course)
+    private static CourseManifest FromCsv(string path, string course, bool removeDuplicateUrls)
     {
         using var parser = new TextFieldParser(path);
         parser.SetDelimiters(",");
@@ -106,10 +110,11 @@ public sealed record CourseManifest(string Curso, string? Modulo, List<Lesson> A
                 throw new FormatException("Linha CSV inválida.");
             lessons.Add(new(order, f[1], f[2], Modulo: f.Length == 4 ? f[3] : null));
         }
-        return Validate(new(course, null, lessons));
+        return Validate(new(course, null, lessons), removeDuplicateUrls: removeDuplicateUrls);
     }
 
-    public static CourseManifest Validate(CourseManifest manifest, bool allowMissingUrls = false, bool organizeOnly = false)
+    /// <param name="removeDuplicateUrls">Descarta as aulas cuja URL já apareceu (mantém a primeira, pela ordem) e renumera as restantes.</param>
+    public static CourseManifest Validate(CourseManifest manifest, bool allowMissingUrls = false, bool organizeOnly = false, bool removeDuplicateUrls = false)
     {
         if (string.IsNullOrWhiteSpace(manifest.Curso) || manifest.Aulas is not { Count: > 0 })
             throw new FormatException("Informe o curso e pelo menos uma aula.");
@@ -117,7 +122,9 @@ public sealed record CourseManifest(string Curso, string? Modulo, List<Lesson> A
         var orders = new HashSet<int>();
         var urls = new HashSet<string>(StringComparer.Ordinal);
         var normalized = new List<Lesson>();
-        foreach (var lesson in manifest.Aulas)
+        int removed = 0;
+        var source = removeDuplicateUrls && !organizeOnly ? manifest.Aulas.OrderBy(a => a?.Ordem ?? 0).ToList() : manifest.Aulas;
+        foreach (var lesson in source)
         {
             if (lesson is null || lesson.Ordem < 1 || !orders.Add(lesson.Ordem) || string.IsNullOrWhiteSpace(lesson.Titulo))
                 throw new FormatException("Ordem inválida/repetida ou título vazio.");
@@ -134,11 +141,27 @@ public sealed record CourseManifest(string Curso, string? Modulo, List<Lesson> A
                 headers=RequestHeaders.Normalize(lesson.Cabecalhos);
             }
             catch(FormatException ex){throw new FormatException($"Aula {lesson.Ordem}: {ex.Message}");}
-            if (!urls.Add(url)) throw new FormatException($"URL repetida na aula {lesson.Ordem}.");
+            if (!urls.Add(url))
+            {
+                if (removeDuplicateUrls) { removed++; continue; }
+                throw new FormatException($"URL repetida na aula {lesson.Ordem}. Marque \"Remover links repetidos\" para importar só a primeira ocorrência.");
+            }
             normalized.Add(lesson with { Url = url, Tipo = tipo, Cabecalhos = headers });
         }
-        return manifest with { Aulas = normalized.OrderBy(a => a.Ordem).ToList() };
+        var ordered = normalized.OrderBy(a => a.Ordem).ToList();
+        if (removed > 0) ordered = Renumber(ordered);
+        return manifest with { Aulas = ordered, UrlsRepetidasRemovidas = manifest.UrlsRepetidasRemovidas + removed };
     }
+
+    /// <summary>Renumera 1..N mantendo a sequência; títulos automáticos "Aula NNN" acompanham o novo número.</summary>
+    private static List<Lesson> Renumber(List<Lesson> lessons) => lessons.Select((a, i) =>
+    {
+        var title = a.Titulo;
+        var auto = Regex.Match(title, @"^Aula (\d{3,})$", RegexOptions.None, TimeSpan.FromSeconds(1));
+        if (auto.Success && int.TryParse(auto.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out int n) && n == a.Ordem)
+            title = $"Aula {i + 1:D3}";
+        return a with { Ordem = i + 1, Titulo = title };
+    }).ToList();
 
     public static string SafeName(string value)
     {
@@ -173,4 +196,14 @@ public sealed record CourseManifest(string Curso, string? Modulo, List<Lesson> A
             Modulo = $"{prefix.Trim()} {checked(start + i / perModule)}"
         }).ToList();
     }
+}
+public static class CourseManifestText
+{
+    /// <summary>Complemento para mensagens de importação, como " (3 links repetidos removidos)".</summary>
+    public static string DuplicatesRemoved(CourseManifest manifest) => manifest.UrlsRepetidasRemovidas switch
+    {
+        0 => "",
+        1 => " (1 link repetido removido)",
+        var n => $" ({n} links repetidos removidos)"
+    };
 }

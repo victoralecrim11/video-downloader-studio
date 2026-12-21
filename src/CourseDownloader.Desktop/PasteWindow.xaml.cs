@@ -7,9 +7,11 @@ namespace CourseDownloader.Desktop;
 public partial class PasteWindow : Window
 {
     private readonly string course;
+    private readonly bool removeDuplicateUrls;
     public CourseManifest? Result { get; private set; }
-    public PasteWindow(string course, string initialText = "")
+    public PasteWindow(string course, string initialText = "", bool removeDuplicateUrls = false)
     {
+        this.removeDuplicateUrls = removeDuplicateUrls;
         this.course = string.IsNullOrWhiteSpace(course) ? "Curso" : course;
         InitializeComponent();
         Input.Text = initialText;
@@ -21,9 +23,9 @@ public partial class PasteWindow : Window
         if (Input == null || Preview == null || ImportButton == null || Message == null) return;
         try
         {
-            Result = CourseManifest.FromText(Input.Text, course);
+            Result = CourseManifest.FromText(Input.Text, course, removeDuplicateUrls);
             Preview.ItemsSource = Result.Aulas;
-            Message.Text = $"{Result.Aulas.Count} aulas válidas. A sequência das linhas define a ordem.";
+            Message.Text = $"{Result.Aulas.Count} aulas válidas{CourseManifestText.DuplicatesRemoved(Result)}. A sequência das linhas define a ordem.";
             ImportButton.IsEnabled = true;
         }
         catch (FormatException ex)

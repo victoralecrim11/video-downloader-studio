@@ -2,7 +2,8 @@ using System.Text.Json;
 
 namespace CourseDownloader.Core;
 
-public sealed record LibraryDestination(string Path,bool Direct,string? Course);
+/// <param name="RemoveDuplicateUrls">Ao importar listas, descarta links repetidos em vez de recusar o arquivo. Ausente = ligado.</param>
+public sealed record LibraryDestination(string Path,bool Direct,string? Course,bool RemoveDuplicateUrls=true);
 public static class LibraryPreferences
 {
     public static string DefaultPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),

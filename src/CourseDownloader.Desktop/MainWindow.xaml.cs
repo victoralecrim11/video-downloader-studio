@@ -221,6 +221,7 @@ public partial class MainWindow : Window
         Destination.Text=saved?.Path??Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos),"Cursos");
         DirectDestination.IsChecked=saved?.Direct??false;
         CourseName.Text=saved?.Course??"";
+        RemoveDuplicateUrls.IsChecked=saved?.RemoveDuplicateUrls??true;
         LessonGrid.ItemsSource = rows;
         DownloadFormat.ItemsSource = OutputFormats.Labels; DownloadFormat.SelectedIndex = 0;
         ThemeToggle.IsChecked = ThemePreferences.Load();
@@ -260,7 +261,7 @@ public partial class MainWindow : Window
         ModuleName.Text = manifest.Modulo ?? "";
         if (manifest.Formato != null) DownloadFormat.SelectedIndex = OutputFormats.All.ToList().IndexOf(OutputFormats.Parse(manifest.Formato));
         foreach (var lesson in manifest.Aulas) rows.Add(new(lesson));
-        Summary.Text = $"{rows.Count} aula(s) importada(s). Confira títulos e ordem.";
+        Summary.Text = $"{rows.Count} aula(s) importada(s){CourseManifestText.DuplicatesRemoved(manifest)}. Confira títulos e ordem.";
         Progress.Value = 0;
         Metrics.Text = "Ativos: 0 | Velocidade: - | Restante: -";
         ScanExisting();
@@ -396,7 +397,7 @@ public partial class MainWindow : Window
     private void SaveDestination()
     {
         if(!themeReady||verifyImport)return;
-        try{LibraryPreferences.Save(new(Root(),Direct,CourseName.Text));}catch(FormatException){}
+        try{LibraryPreferences.Save(new(Root(),Direct,CourseName.Text,RemoveDuplicates));}catch(FormatException){}
     }
     private void LoadLocalRows(string root)
     {
@@ -495,7 +496,9 @@ public partial class MainWindow : Window
             if (dialog.ShowDialog(this) == true) ImportFile(dialog.FileName);
         });
     }
-    private void ImportFile(string path) => LoadManifest(CourseManifest.Import(path, CourseName.Text, ModuleName.Text));
+    private bool RemoveDuplicates => RemoveDuplicateUrls.IsChecked == true;
+    private void SaveDestinationClick(object sender, RoutedEventArgs e) => SaveDestination();
+    private void ImportFile(string path) => LoadManifest(CourseManifest.Import(path, CourseName.Text, ModuleName.Text, RemoveDuplicates));
 
     // Real WPF rendering regression: a valid import must instantiate the progress cells.
     private void VerifyDialogThemes()
@@ -867,9 +870,9 @@ public partial class MainWindow : Window
             string initial = "";
             try { if (Clipboard.ContainsText()) initial = Clipboard.GetText(); }
             catch (System.Runtime.InteropServices.ExternalException) { }
-            var dialog = new PasteWindow(CourseName.Text, initial) { Owner = this };
+            var dialog = new PasteWindow(CourseName.Text, initial, RemoveDuplicates) { Owner = this };
             if (dialog.ShowDialog() != true || dialog.Result == null) return;
-            LoadManifest(CourseManifest.PreserveMetadata(dialog.Result, CourseName.Text, ModuleName.Text));
+            LoadManifest(CourseManifest.PreserveMetadata(dialog.Result, CourseName.Text, ModuleName.Text, removeDuplicateUrls: RemoveDuplicates));
         });
     }
     private void TitlesClick(object sender, RoutedEventArgs e)
