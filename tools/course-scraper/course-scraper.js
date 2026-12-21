@@ -187,15 +187,24 @@ function evaluateList(page, opts, mode = "read", extra = {}) {
   })})`);
 }
 
+/** Há um player de vídeo na página: iframe de serviço de vídeo conhecido ou um <video> em qualquer frame. */
+async function hasPlayer(page, listing) {
+  if (listing.player) return true;
+  for (const frame of page.frames()) {
+    try { if (await frame.evaluate(() => !!document.querySelector("video"))) return true; } catch { /* frame saiu */ }
+  }
+  return false;
+}
+
 async function waitForList(page, opts, timeoutSeconds) {
   const deadline = now() + timeoutSeconds;
   let last = {};
   while (now() < deadline) {
     try {
       last = await evaluateList(page, opts);
-      // Com --login, só aceita a lista de uma aula aberta (linhas com duração ou player na página), para não
-      // confundir os links da página inicial/login com aulas enquanto você ainda está entrando.
-      if ((last.aulas || []).length >= 2 && (!opts.login || last.source === "lista" || last.player)) {
+      // Com --login, só aceita a lista de uma aula aberta (com player de vídeo na página), para não confundir
+      // links ou cards da página inicial (eventos com horário "19:00") com aulas enquanto você ainda está entrando.
+      if ((last.aulas || []).length >= 2 && (!opts.login || (await hasPlayer(page, last)))) {
         await sleep(1000); // a lista costuma terminar de renderizar logo depois
         return await evaluateList(page, opts);
       }
@@ -204,7 +213,8 @@ async function waitForList(page, opts, timeoutSeconds) {
     }
     await sleep(1000);
   }
-  return last;
+  // Lista que não passou nos critérios (ex.: sem player com --login) não vale.
+  return opts.login ? { ...last, aulas: [] } : last;
 }
 
 /** Abre seções recolhidas (aria-expanded=false) para que todas as aulas apareçam na tela. */
@@ -341,9 +351,9 @@ async function run(opts) {
     const capture = new NetworkCapture(context);
     log(`Abrindo ${opts.url}`);
     await page.goto(opts.url, { waitUntil: "domcontentloaded" });
-    let listTimeout = opts.tempoLista;
+    let listTimeout = opts.tempoLista ?? 30;
     if (opts.login) {
-      listTimeout = Math.max(listTimeout, 900);
+      listTimeout = opts.tempoLista ?? 900;
       log("Faça login e abra uma aula do curso, com a lista de aulas visível, na janela do navegador."
         + " A captura começa sozinha quando a lista aparecer (espera até 15 min).");
     }
@@ -385,16 +395,20 @@ async function run(opts) {
     }
 
     const manifest = buildManifest(course, results, opts.formato);
+    const ok = manifest.aulas.length;
+    if (!ok) {
+      log(`\nNenhuma das ${picked.length} aulas teve link; nenhum JSON foi gravado.`);
+      return 4;
+    }
     const out = opts.saida ? path.resolve(opts.saida) : path.join(process.cwd(), `${safeFileName(course)}.json`);
     fs.writeFileSync(out, JSON.stringify(manifest, null, 2), "utf8");
-    const ok = manifest.aulas.length;
     log(`\n${ok} de ${picked.length} aulas com link. JSON salvo em: ${out}`);
     const failed = results.filter((r) => !r.url);
     if (failed.length) log(`Sem link: ${failed.map((r) => pad(r.ordem)).join(", ")}  (rode de novo com --aulas para tentar só essas)`);
     const expiries = results.map((r) => r.expira).filter(Boolean).sort();
     if (expiries.length) log(`Os links expiram a partir de ${expiries[0]} (UTC). Importe no Studio e baixe antes disso.`);
     log("O arquivo contém cookies da sua sessão: não compartilhe e apague depois de importar.");
-    return ok ? 0 : 4;
+    return 0;
   } finally {
     await close();
   }
@@ -415,7 +429,7 @@ Captura a lista de aulas e os links HLS/DASH de um curso e gera o JSON do Video 
   --cdp URL                Conecta a um Chrome já aberto com --remote-debugging-port (ex.: http://127.0.0.1:9222)
   --headless               Sem janela (só depois que o login estiver salvo no perfil)
   --tempo S                Segundos de espera pela playlist de cada aula (padrão: 25)
-  --tempo-lista S          Segundos de espera pela lista de aulas (padrão: 30)
+  --tempo-lista S          Segundos de espera pela lista de aulas (padrão: 30; com --login, 900)
   --pausa S                Pausa entre aulas, em segundos (padrão: 1)
   --seletor-aulas CSS      Seletor CSS das aulas, se a lista não for detectada sozinha
   --seletor-modulos CSS    Seletor CSS dos títulos de módulo
@@ -451,7 +465,7 @@ function parseCli(argv) {
   return {
     url: positionals[0], curso: values.curso, saida: values.saida, aulas: values.aulas, login: !!values.login,
     perfil: path.resolve(values.perfil || DEFAULT_PROFILE), navegador, executavel: values.executavel, cdp: values.cdp,
-    headless: !!values.headless, tempo: number("tempo", 25), tempoLista: number("tempo-lista", 30), pausa: number("pausa", 1),
+    headless: !!values.headless, tempo: number("tempo", 25), tempoLista: number("tempo-lista", undefined), pausa: number("pausa", 1),
     seletorAulas: values["seletor-aulas"], seletorModulos: values["seletor-modulos"], expandirModulos: !!values["expandir-modulos"],
     tituloDaPagina: !!values["titulo-da-pagina"], formato: values.formato, somenteLista: !!values["somente-lista"],
   };

@@ -122,6 +122,11 @@ const HOME_HTML = `<!doctype html><title>Escola</title><nav><a href="/entrar">En
 <a href="/catalogo/contexto/tag/angular">Angular</a><a href="/catalogo/contexto/tag/ingles-2">Inglês</a></div>
 <iframe src="about:blank#consentcdn.cookiebot.com"></iframe>`;
 
+const EVENTS_HTML = `<!doctype html><title>Transforme sua carreira</title><h1>Olá</h1><section><h2>Eventos</h2><ul>
+<li><a href="#"><strong>Live de Node</strong><span>DEZ</span><span>19:00</span></a></li>
+<li><a href="#"><strong>Live de React</strong><span>DEZ</span><span>20:00</span></a></li>
+<li><a href="#"><strong>Live de IA</strong><span>DEZ</span><span>18:30</span></a></li></ul></section>`;
+
 function listen(handler) {
   return new Promise((resolve) => { const s = http.createServer(handler); s.listen(0, "127.0.0.1", () => resolve(s)); });
 }
@@ -152,7 +157,7 @@ test("ponta a ponta: lista de botões, player em outra origem que exige o Refere
   playerOrigin = `http://localhost:${player.address().port}`;
   const course = await listen((req, res) => {
     res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Set-Cookie": "sessao=abc; Path=/" });
-    res.end(req.url === "/" ? HOME_HTML : COURSE_HTML.replace("PLAYER", playerOrigin));
+    res.end(req.url === "/" ? HOME_HTML : req.url === "/eventos" ? EVENTS_HTML : COURSE_HTML.replace("PLAYER", playerOrigin));
   });
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "scraper-"));
   t.after(() => { player.close(); course.close(); fs.rmSync(tmp, { recursive: true, force: true }); });
@@ -184,4 +189,10 @@ test("ponta a ponta: lista de botões, player em outra origem que exige o Refere
 
   const home = [`http://127.0.0.1:${course.address().port}/`, ...base.slice(1), "--tempo-lista", "3"];
   assert.equal(await cs.main([...home, "--somente-lista"]), 3); // nenhuma lista de aulas na página inicial
+  // Página inicial logada com cards de eventos ("19:00"): sem player, --login não aceita como lista.
+  const events = [`http://127.0.0.1:${course.address().port}/eventos`, ...base.slice(1), "--tempo-lista", "3"];
+  assert.equal(await cs.main([...events, "--somente-lista"]), 0); // sem --login a lista "parece" de aulas
+  assert.equal(await cs.main([...events, "--somente-lista", "--login"]), 3);
+  // Com --login numa aula de verdade (player Bunny-like), segue normalmente.
+  assert.equal(await cs.main([...base, "--somente-lista", "--login", "--tempo-lista", "5"]), 0);
 });
