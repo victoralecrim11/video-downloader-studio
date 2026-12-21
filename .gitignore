@@ -310,3 +310,9 @@ nilaoda_N_m3u8DL-RE.md
 /ffmpeg.exe
 /ffprobe.exe
 /N_m3u8DL-RE.exe
+
+# Course scraper em Python (alternativa à extensão)
+!/tools/
+/tools/*
+!/tools/course-scraper/
+/tools/course-scraper/__pycache__/
