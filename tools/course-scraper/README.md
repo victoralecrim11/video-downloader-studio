@@ -1,4 +1,4 @@
-# Course Scraper (Python + Playwright)
+# Course Scraper (Node + Playwright)
 
 Alternativa à extensão **Video Downloader Capture**. Abre o curso num navegador controlado pelo Playwright,
 lê a lista de aulas da tela, abre aula por aula e registra pela rede, inclusive dentro do iframe do player
@@ -22,20 +22,23 @@ Continuam valendo os limites de qualquer ferramenta:
 
 ## Instalação (Windows ou Linux)
 
+Precisa do Node.js 18.3 ou mais novo.
+
 ```
 cd tools/course-scraper
-py -m pip install -r requirements.txt        # Linux: python3 -m pip install -r requirements.txt
+npm install
 ```
 
-Com `--navegador chrome` (padrão) ele usa o Google Chrome instalado. Para usar o Chromium do Playwright:
-`py -m playwright install chromium` e `--navegador chromium`.
+A dependência é só o `playwright-core`, que não baixa navegador nenhum: com `--navegador chrome` (padrão) ele usa
+o Google Chrome instalado; `--navegador msedge` usa o Edge. Para outro Chromium, `--navegador chromium --executavel <caminho>`.
+(Começou em Python; foi portado para Node porque redes corporativas costumam bloquear o PyPI e liberar o npm.)
 
 ## Uso
 
 Primeira vez (faz login num perfil próprio, que fica salvo em `~/.video-downloader-scraper/perfil`):
 
 ```
-py course_scraper.py "https://app.rocketseat.com.br/.../aula/primeira-aula" --login
+node course-scraper.js "https://app.rocketseat.com.br/.../aula/primeira-aula" --login
 ```
 
 1. A janela abre na URL. Faça login e abra uma aula do curso com a lista **Conteúdo** visível; a captura começa sozinha quando a lista aparece (espera até 15 minutos).
@@ -79,9 +82,9 @@ final para repetir com `--aulas`. O arquivo contém cookies da sua sessão: não
 ## Testes
 
 ```
-python3 -m unittest tools/course-scraper/test_course_scraper.py
+cd tools/course-scraper && npm test
 ```
 
 Os testes de ponta a ponta sobem um curso falso (lista de botões com duração, sem links, URL muda por aula) e um
-player em outra origem que só entrega a playlist com o Referer do player, como a Bunny. Eles exigem Playwright e um
-Chromium (`COURSE_SCRAPER_CHROMIUM` aponta um executável específico).
+player em outra origem que só entrega a playlist com o Referer do player, como a Bunny. Eles usam o Chrome instalado,
+ou o Chromium indicado em `COURSE_SCRAPER_CHROMIUM`.

@@ -139,7 +139,7 @@ video-downloader-studio/
 | --- | --- |
 | [Studio](docs/COURSE-STUDIO.md) | Importação, downloads, módulos, edição e compilação. |
 | [Extensão](docs/BROWSER-EXTENSION.md) | Instalação, permissões, Native Messaging e diagnóstico. |
-| [Course Scraper (Python)](tools/course-scraper/README.md) | Alternativa à extensão: Playwright lê a lista de aulas e captura a playlist de cada aula, gerando o JSON de importação. |
+| [Course Scraper (Node)](tools/course-scraper/README.md) | Alternativa à extensão: Playwright lê a lista de aulas e captura a playlist de cada aula, gerando o JSON de importação. |
 | [YouTube Studio](docs/YOUTUBE-INTEGRATION.md) | OAuth, fila persistente, playlists, limites e recuperação. |
 | [Linux / CachyOS](docs/LINUX.md) | Edição Avalonia, dependências e limitações. |
 | [Repositórios Linux](docs/LINUX-REPOSITORIES.md) | Instalar e atualizar por pacman, apt ou dnf. |

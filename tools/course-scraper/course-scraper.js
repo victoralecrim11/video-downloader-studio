@@ -1,0 +1,478 @@
+#!/usr/bin/env node
+// Captura a lista de aulas de um curso e o link HLS/DASH de cada aula, com Playwright (Node).
+//
+// Alternativa à extensão Video Downloader Capture: abre um navegador com um perfil próprio (onde você faz
+// login uma vez) ou se conecta a um Chrome já aberto com --remote-debugging-port, lê a lista de aulas da
+// tela, abre aula por aula e registra pela rede (inclusive dentro do iframe do player) a playlist de cada
+// aula com Referer, Origin, User-Agent e Cookie. O resultado é o JSON que o Video Downloader Studio importa
+// (curso, aulas[] com ordem, titulo, url, modulo, tipo e cabecalhos).
+//
+// Use somente em cursos que você tem direito de acessar. Conteúdo com DRM não é baixável e é sinalizado.
+"use strict";
+
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { parseArgs } = require("node:util");
+
+const LESSON_LIST_JS = fs.readFileSync(path.join(__dirname, "lesson_list.js"), "utf8");
+const DEFAULT_PROFILE = path.join(os.homedir(), ".video-downloader-scraper", "perfil");
+const KEPT_HEADERS = ["Referer", "Origin", "User-Agent", "Cookie"];
+const HLS_TYPES = new Set(["application/vnd.apple.mpegurl", "application/x-mpegurl", "audio/mpegurl", "audio/x-mpegurl"]);
+const DASH_TYPES = new Set(["application/dash+xml"]);
+const MEDIA_URL = /\.(m3u8|mpd)(?:$|[?#])/i;
+const DRM_MARKERS = ["SAMPLE-AES", "com.widevine", "com.apple.streamingkeydelivery", "skd://", "com.microsoft.playready",
+  "urn:uuid:edef8ba9", "urn:uuid:9a04f079", "cenc:default_KID"];
+const EXPIRY_KEYS = ["expires", "exp", "expiry", "Expires", "token_expires"];
+const FORMATS = ["mp4", "mkv", "webm", "mp3", "m4a", "opus"];
+const BROWSERS = ["chrome", "msedge", "chromium"];
+
+// ---------------------------------------------------------------- funções puras (testadas sem navegador)
+
+/** "hls" ou "dash" pela extensão do caminho ou pelo Content-Type; null para o resto (segmentos etc.). */
+function mediaKind(rawUrl, contentType) {
+  let url;
+  try { url = new URL(rawUrl); } catch { return null; }
+  if (!/^https?:$/.test(url.protocol) || url.username || url.password) return null;
+  const p = url.pathname.toLowerCase();
+  if (p.endsWith(".m3u8")) return "hls";
+  if (p.endsWith(".mpd")) return "dash";
+  if (/\.(ts|m4s|mp4|m4a|aac|vtt|key|js|css|json|html?|jpe?g|png|gif|svg|webp)$/.test(p)) return null;
+  const type = String(contentType || "").split(";")[0].trim().toLowerCase();
+  if (HLS_TYPES.has(type)) return "hls";
+  if (DASH_TYPES.has(type)) return "dash";
+  return null;
+}
+
+/** Mesma playlist com token renovado: só a query mudou. */
+function sameMediaPath(a, b) {
+  try { const x = new URL(a), y = new URL(b); return x.origin === y.origin && x.pathname === y.pathname; } catch { return false; }
+}
+
+const isMasterPlaylist = (body) => !!body && (body.includes("#EXT-X-STREAM-INF") || body.includes("<MPD"));
+const hasDrm = (body) => !!body && DRM_MARKERS.some((m) => body.toLowerCase().includes(m.toLowerCase()));
+
+/** Só Referer, Origin, User-Agent e Cookie (o Studio descarta o resto), sem quebras de linha. */
+function pickHeaders(raw, cookieFallback = "") {
+  const lower = {};
+  for (const [k, v] of Object.entries(raw || {})) lower[k.toLowerCase()] = v;
+  const out = {};
+  for (const name of KEPT_HEADERS) {
+    let value = String(lower[name.toLowerCase()] || "").trim();
+    if (name === "Cookie" && !value) value = String(cookieFallback || "").trim();
+    if (!value || /[\x00-\x1f\x7f]/.test(value)) continue;
+    if ((name === "Referer" || name === "Origin") && !/^https?:\/\//i.test(value)) continue;
+    out[name] = value.slice(0, name === "Cookie" ? 16384 : 4096);
+  }
+  return out;
+}
+
+const cookieHeader = (cookies) => (cookies || []).filter((c) => c.name).map((c) => `${c.name}=${c.value}`).join("; ");
+
+/** Data de expiração do token quando o link traz expires=<epoch> (Bunny, CloudFront, Akamai etc.). */
+function tokenExpiry(rawUrl) {
+  let url;
+  try { url = new URL(rawUrl); } catch { return null; }
+  for (const key of EXPIRY_KEYS) {
+    for (const value of url.searchParams.getAll(key)) {
+      if (/^\d+$/.test(value) && +value >= 1e9 && +value <= 99999999999) return new Date(+value * 1000);
+    }
+  }
+  return null;
+}
+
+function normalizeTitle(text) {
+  return String(text || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+/** "Aula 1 | Curso X | Rocketseat" -> "Curso X" quando há 3+ partes; senão a primeira parte. */
+function courseFromTitle(title) {
+  const parts = String(title || "").split(/\s+[|–—-]\s+/).map((p) => p.trim()).filter(Boolean);
+  if (parts.length >= 3) return parts[parts.length - 2];
+  return parts[0] || "";
+}
+
+/** "1-5,8,10-" -> índices 0-based. Vazio = todas. */
+function parseRange(spec, total) {
+  if (!spec) return [...Array(total).keys()];
+  const picked = [];
+  for (let chunk of spec.split(",")) {
+    chunk = chunk.trim();
+    if (!chunk) continue;
+    const m = /^(?:(\d+)?\s*-\s*(\d+)?|(\d+))$/.exec(chunk);
+    if (!m) throw new Error(`Intervalo inválido: "${chunk}". Use, por exemplo, 1-5,8,10-`);
+    const start = m[3] ? +m[3] : +(m[1] || 1);
+    const end = m[3] ? +m[3] : +(m[2] || total);
+    for (let n = Math.max(start, 1); n <= Math.min(end, total); n++) if (!picked.includes(n - 1)) picked.push(n - 1);
+  }
+  return picked;
+}
+
+/** JSON no formato do Studio. Aulas sem link ficam de fora (o Studio exige URL); a ordem original é mantida. */
+function buildManifest(course, lessons, format) {
+  const aulas = [];
+  for (const lesson of lessons) {
+    if (!lesson.url) continue;
+    const item = { ordem: lesson.ordem, titulo: lesson.titulo, url: lesson.url };
+    for (const key of ["duracao", "modulo", "tipo"]) if (lesson[key]) item[key] = lesson[key];
+    if (lesson.cabecalhos && Object.keys(lesson.cabecalhos).length) item.cabecalhos = lesson.cabecalhos;
+    aulas.push(item);
+  }
+  const manifest = { curso: course || "Curso", aulas };
+  if (format) manifest.formato = format;
+  return manifest;
+}
+
+function safeFileName(value) {
+  const name = String(value || "").replace(/[\x00-\x1f<>:"/\\|?*]/g, "_").trim().replace(/\.+$/, "");
+  return (name || "curso").slice(0, 100);
+}
+
+// ---------------------------------------------------------------- captura pela rede
+
+/** Ouve as requisições do contexto inteiro (página e iframes de outras origens, como o player Bunny). */
+class NetworkCapture {
+  constructor(context) {
+    this.context = context;
+    this.candidates = [];
+    this.active = false;
+    context.on("request", (request) => this.onRequest(request));
+    context.on("response", (response) => this.onResponse(response));
+  }
+  reset() { this.candidates = []; this.active = true; }
+  stop() { this.active = false; }
+  onRequest(request) {
+    if (!this.active) return;
+    const kind = mediaKind(request.url());
+    if (kind && !this.candidates.some((c) => c.url === request.url())) this.candidates.push({ url: request.url(), kind, request, response: null, body: undefined });
+  }
+  onResponse(response) {
+    if (!this.active) return;
+    const url = response.url();
+    const hit = this.candidates.find((c) => c.url === url);
+    if (hit) { hit.response = response; return; }
+    // Playlist sem extensão: decide pelo Content-Type.
+    const kind = mediaKind(url, response.headers()["content-type"]);
+    if (kind) this.candidates.push({ url, kind, request: response.request(), response, body: undefined });
+  }
+  fresh(taken) { return this.candidates.filter((c) => !taken.some((t) => sameMediaPath(c.url, t))); }
+}
+
+async function readBody(candidate) {
+  if (candidate.body !== undefined) return candidate.body;
+  candidate.body = null;
+  try {
+    if (candidate.response && candidate.response.status() === 200) candidate.body = (await candidate.response.text()).slice(0, 2_000_000);
+  } catch { /* corpo indisponível (iframe fechado etc.) */ }
+  return candidate.body;
+}
+
+/** Prefere a playlist mestre (todas as qualidades); senão a primeira vista. */
+async function choose(candidates) {
+  if (!candidates.length) return null;
+  for (const c of candidates) if (isMasterPlaylist(await readBody(c))) return c;
+  const named = candidates.find((c) => /\/(playlist|master|index)\.m3u8$|\/manifest\.mpd$/i.test(new URL(c.url).pathname));
+  return named || candidates[0];
+}
+
+// ---------------------------------------------------------------- navegador
+
+const log = (message) => console.log(message);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const now = () => performance.now() / 1000;
+
+function evaluateList(page, opts, mode = "read", extra = {}) {
+  return page.evaluate(`(${LESSON_LIST_JS.trim().replace(/;\s*$/, "")})(${JSON.stringify({
+    mode, lessonSelector: opts.seletorAulas || "", moduleSelector: opts.seletorModulos || "", ...extra,
+  })})`);
+}
+
+async function waitForList(page, opts, timeoutSeconds) {
+  const deadline = now() + timeoutSeconds;
+  let last = {};
+  while (now() < deadline) {
+    try {
+      last = await evaluateList(page, opts);
+      if ((last.aulas || []).length >= 2) {
+        await sleep(1000); // a lista costuma terminar de renderizar logo depois
+        return await evaluateList(page, opts);
+      }
+    } catch (error) {
+      if (String(error).includes("Seletor CSS")) throw error; // senão: navegação em andamento
+    }
+    await sleep(1000);
+  }
+  return last;
+}
+
+/** Abre seções recolhidas (aria-expanded=false) para que todas as aulas apareçam na tela. */
+function expandModules(page) {
+  return page.evaluate(() => {
+    let n = 0;
+    for (const el of document.querySelectorAll('[aria-expanded="false"]')) {
+      if (el.closest('header,nav[aria-label*="menu" i]')) continue;
+      el.click(); n++;
+    }
+    return n;
+  });
+}
+
+/** Alguns players só pedem a playlist ao dar play: clica no botão de play dentro dos frames. */
+async function tryPlay(page) {
+  for (const frame of page.frames()) {
+    for (const selector of ["button[aria-label*='play' i]", ".plyr__control--overlaid", ".vjs-big-play-button", "video"]) {
+      try {
+        const loc = frame.locator(selector).first();
+        if ((await loc.count()) && (await loc.isVisible())) { await loc.click({ timeout: 1500 }); return; }
+      } catch { /* tenta o próximo */ }
+    }
+  }
+}
+
+async function heading(page, timeout = 1000) {
+  try { return (await page.locator("h1").first().innerText({ timeout })).trim(); } catch { return ""; }
+}
+
+async function openLesson(page, opts, lesson, index) {
+  const beforeUrl = page.url();
+  const beforeH1 = await heading(page);
+  if (lesson.link) { await page.goto(lesson.link, { waitUntil: "domcontentloaded" }); return; }
+  if (!(await evaluateList(page, opts, "click", { title: lesson.titulo, index })))
+    throw new Error("não encontrei a linha da aula na lista para clicar");
+  const deadline = now() + 10;
+  while (now() < deadline) {
+    await sleep(300);
+    const h1 = await heading(page, 500);
+    if (page.url() !== beforeUrl || (h1 && h1 !== beforeH1)) return;
+  }
+}
+
+async function waitForPlaylist(page, capture, opts, taken) {
+  const deadline = now() + opts.tempo;
+  let played = false, firstSeen = null;
+  while (now() < deadline) {
+    await sleep(250);
+    const fresh = capture.fresh(taken);
+    if (fresh.length && firstSeen === null) firstSeen = now();
+    if (firstSeen !== null) {
+      // Espera um pouco depois da 1ª playlist para a mestre (se vier depois) entrar também.
+      if (now() - firstSeen > 2) return true;
+      for (const c of fresh) if (isMasterPlaylist(await readBody(c))) return true;
+    }
+    if (!played && now() > deadline - opts.tempo / 2) { await tryPlay(page); played = true; }
+  }
+  return capture.fresh(taken).length > 0;
+}
+
+async function isLocked(page, opts) {
+  try { return !!(await evaluateList(page, opts)).locked; } catch { return false; }
+}
+
+async function captureLesson(page, capture, opts, lesson, index, taken) {
+  capture.reset();
+  await openLesson(page, opts, lesson, index);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (attempt) {
+      if (await isLocked(page, opts)) break;
+      // A aula já estava aberta (ou o player não recarregou): recarrega a página uma vez.
+      await page.reload({ waitUntil: "domcontentloaded" });
+    }
+    if (await waitForPlaylist(page, capture, opts, taken)) break;
+  }
+  capture.stop();
+  const result = { ...lesson };
+  const h1 = await heading(page);
+  if (opts.tituloDaPagina && h1) result.titulo = h1.slice(0, 250);
+  const fresh = capture.fresh(taken);
+  const chosen = await choose(fresh);
+  if (!chosen) {
+    result.erro = (await isLocked(page, opts)) ? "aula bloqueada (sem acesso)" : "nenhuma playlist HLS/DASH apareceu na rede";
+    return result;
+  }
+  let headers = {};
+  try { headers = await chosen.request.allHeaders(); } catch { headers = chosen.request.headers(); }
+  const cookies = cookieHeader(await capture.context.cookies([chosen.url]));
+  Object.assign(result, { url: chosen.url, tipo: chosen.kind, cabecalhos: pickHeaders(headers, cookies) });
+  if (hasDrm(await readBody(chosen))) result.aviso = "a playlist indica DRM; o download provavelmente não vai funcionar";
+  const expiry = tokenExpiry(chosen.url);
+  if (expiry) result.expira = expiry.toISOString();
+  // Todas as playlists desta aula (mestre e qualidades) ficam reservadas para não irem para a próxima.
+  taken.push(...fresh.map((c) => c.url));
+  return result;
+}
+
+function loadPlaywright() {
+  for (const name of ["playwright-core", "playwright"]) {
+    try { return require(name); } catch { /* tenta o próximo */ }
+  }
+  return null;
+}
+
+async function launch(playwright, opts) {
+  const passThrough = (route) => route.continue();
+  if (opts.cdp) {
+    const browser = await playwright.chromium.connectOverCDP(opts.cdp);
+    const context = browser.contexts()[0] || (await browser.newContext());
+    const page = await context.newPage();
+    await context.route(MEDIA_URL, passThrough);
+    return { context, page, close: () => page.close() };
+  }
+  fs.mkdirSync(opts.perfil, { recursive: true });
+  const options = { headless: opts.headless, viewport: null, args: ["--autoplay-policy=no-user-gesture-required", "--mute-audio"] };
+  if (opts.navegador !== "chromium") options.channel = opts.navegador;
+  if (opts.executavel) options.executablePath = opts.executavel;
+  const context = await playwright.chromium.launchPersistentContext(opts.perfil, options);
+  // Com interceptação ativa o Chromium não usa o cache HTTP: as playlists voltam 200, nunca 304.
+  await context.route(MEDIA_URL, passThrough);
+  const page = context.pages()[0] || (await context.newPage());
+  return { context, page, close: () => context.close() };
+}
+
+async function run(opts) {
+  const playwright = loadPlaywright();
+  if (!playwright) {
+    log("Playwright não está instalado. Rode  npm install  nesta pasta (tools/course-scraper).");
+    return 2;
+  }
+  const { context, page, close } = await launch(playwright, opts);
+  try {
+    const capture = new NetworkCapture(context);
+    log(`Abrindo ${opts.url}`);
+    await page.goto(opts.url, { waitUntil: "domcontentloaded" });
+    let listTimeout = opts.tempoLista;
+    if (opts.login) {
+      listTimeout = Math.max(listTimeout, 900);
+      log("Faça login e abra uma aula do curso, com a lista de aulas visível, na janela do navegador."
+        + " A captura começa sozinha quando a lista aparecer (espera até 15 min).");
+    }
+    if (opts.expandirModulos) {
+      log(`Seções abertas: ${await expandModules(page)}`);
+      await sleep(1500);
+    }
+    const listing = await waitForList(page, opts, listTimeout);
+    const lessons = listing.aulas || [];
+    if (!lessons.length) {
+      log("Não encontrei a lista de aulas na tela. Abra uma aula com a lista lateral visível (use --login),"
+        + " ou informe --seletor-aulas com o seletor CSS das aulas.");
+      return 3;
+    }
+    const course = opts.curso || courseFromTitle(listing.title) || "Curso";
+    log(`Curso: ${course} | ${lessons.length} aulas encontradas (${listing.source})`);
+    lessons.forEach((lesson, i) => { lesson.ordem = i + 1; });
+    const pad = (n) => String(n).padStart(3, "0");
+    if (opts.somenteLista) {
+      for (const l of lessons) log(`${pad(l.ordem)}  ${(l.modulo || "-").slice(0, 30).padEnd(30)}  ${(l.duracao || "").padStart(8)}  ${l.titulo}`);
+      return 0;
+    }
+
+    const picked = parseRange(opts.aulas, lessons.length);
+    const results = [];
+    const taken = [];
+    for (const [n, idx] of picked.entries()) {
+      const lesson = lessons[idx];
+      let result;
+      try {
+        result = await captureLesson(page, capture, opts, lesson, idx, taken);
+      } catch (error) {
+        result = { ...lesson, erro: String(error.message || error).split("\n")[0].slice(0, 200) };
+      }
+      results.push(result);
+      const status = result.url ? `OK ${result.tipo.toUpperCase()}` : `FALHOU: ${result.erro}`;
+      log(`[${n + 1}/${picked.length}] ${pad(lesson.ordem)} ${lesson.titulo.slice(0, 70)} -> ${status}${result.aviso ? ` (${result.aviso})` : ""}`);
+      await sleep(opts.pausa * 1000);
+    }
+
+    const manifest = buildManifest(course, results, opts.formato);
+    const out = opts.saida ? path.resolve(opts.saida) : path.join(process.cwd(), `${safeFileName(course)}.json`);
+    fs.writeFileSync(out, JSON.stringify(manifest, null, 2), "utf8");
+    const ok = manifest.aulas.length;
+    log(`\n${ok} de ${picked.length} aulas com link. JSON salvo em: ${out}`);
+    const failed = results.filter((r) => !r.url);
+    if (failed.length) log(`Sem link: ${failed.map((r) => pad(r.ordem)).join(", ")}  (rode de novo com --aulas para tentar só essas)`);
+    const expiries = results.map((r) => r.expira).filter(Boolean).sort();
+    if (expiries.length) log(`Os links expiram a partir de ${expiries[0]} (UTC). Importe no Studio e baixe antes disso.`);
+    log("O arquivo contém cookies da sua sessão: não compartilhe e apague depois de importar.");
+    return ok ? 0 : 4;
+  } finally {
+    await close();
+  }
+}
+
+const HELP = `Uso: node course-scraper.js <url> [opções]
+
+Captura a lista de aulas e os links HLS/DASH de um curso e gera o JSON do Video Downloader Studio.
+
+  <url>                    Página de uma aula do curso, com a lista de aulas visível
+  --curso NOME             Nome do curso no JSON (padrão: tirado do título da página)
+  --saida ARQUIVO          Arquivo JSON de saída (padrão: <curso>.json na pasta atual)
+  --aulas 1-5,8,10-        Quais aulas capturar, pela posição na lista (padrão: todas)
+  --login                  Espera (até 15 min) você fazer login e abrir uma aula com a lista visível
+  --perfil PASTA           Pasta do perfil do navegador (padrão: ${DEFAULT_PROFILE})
+  --navegador NOME         chrome (padrão), msedge ou chromium
+  --executavel CAMINHO     Caminho de um Chromium/Chrome específico
+  --cdp URL                Conecta a um Chrome já aberto com --remote-debugging-port (ex.: http://127.0.0.1:9222)
+  --headless               Sem janela (só depois que o login estiver salvo no perfil)
+  --tempo S                Segundos de espera pela playlist de cada aula (padrão: 25)
+  --tempo-lista S          Segundos de espera pela lista de aulas (padrão: 30)
+  --pausa S                Pausa entre aulas, em segundos (padrão: 1)
+  --seletor-aulas CSS      Seletor CSS das aulas, se a lista não for detectada sozinha
+  --seletor-modulos CSS    Seletor CSS dos títulos de módulo
+  --expandir-modulos       Abre módulos recolhidos antes de ler a lista
+  --titulo-da-pagina       Usa o h1 da aula aberta como título, em vez do texto da lista
+  --formato F              Formato sugerido ao Studio: ${FORMATS.join(", ")}
+  --somente-lista          Só mostra a lista de aulas detectada, sem capturar links
+  -h, --help               Mostra esta ajuda`;
+
+function parseCli(argv) {
+  const { values, positionals } = parseArgs({
+    args: argv, allowPositionals: true, strict: true,
+    options: {
+      curso: { type: "string" }, saida: { type: "string" }, aulas: { type: "string" }, login: { type: "boolean" },
+      perfil: { type: "string" }, navegador: { type: "string" }, executavel: { type: "string" }, cdp: { type: "string" },
+      headless: { type: "boolean" }, tempo: { type: "string" }, "tempo-lista": { type: "string" }, pausa: { type: "string" },
+      "seletor-aulas": { type: "string" }, "seletor-modulos": { type: "string" }, "expandir-modulos": { type: "boolean" },
+      "titulo-da-pagina": { type: "boolean" }, formato: { type: "string" }, "somente-lista": { type: "boolean" },
+      help: { type: "boolean", short: "h" },
+    },
+  });
+  if (values.help) return { help: true };
+  if (positionals.length !== 1) throw new Error("Informe a URL da aula (uma só).");
+  const number = (name, fallback) => {
+    if (values[name] === undefined) return fallback;
+    const n = Number(values[name]);
+    if (!Number.isFinite(n) || n < 0) throw new Error(`--${name} precisa ser um número.`);
+    return n;
+  };
+  const navegador = values.navegador || "chrome";
+  if (!BROWSERS.includes(navegador)) throw new Error(`--navegador: use ${BROWSERS.join(", ")}.`);
+  if (values.formato && !FORMATS.includes(values.formato)) throw new Error(`--formato: use ${FORMATS.join(", ")}.`);
+  return {
+    url: positionals[0], curso: values.curso, saida: values.saida, aulas: values.aulas, login: !!values.login,
+    perfil: path.resolve(values.perfil || DEFAULT_PROFILE), navegador, executavel: values.executavel, cdp: values.cdp,
+    headless: !!values.headless, tempo: number("tempo", 25), tempoLista: number("tempo-lista", 30), pausa: number("pausa", 1),
+    seletorAulas: values["seletor-aulas"], seletorModulos: values["seletor-modulos"], expandirModulos: !!values["expandir-modulos"],
+    tituloDaPagina: !!values["titulo-da-pagina"], formato: values.formato, somenteLista: !!values["somente-lista"],
+  };
+}
+
+async function main(argv = process.argv.slice(2)) {
+  let opts;
+  try {
+    opts = parseCli(argv);
+  } catch (error) {
+    log(`${error.message}\n\n${HELP}`);
+    return 1;
+  }
+  if (opts.help) { log(HELP); return 0; }
+  return run(opts);
+}
+
+module.exports = {
+  mediaKind, sameMediaPath, isMasterPlaylist, hasDrm, pickHeaders, cookieHeader, tokenExpiry, normalizeTitle,
+  courseFromTitle, parseRange, buildManifest, safeFileName, parseCli, main,
+};
+
+if (require.main === module) {
+  process.on("SIGINT", () => { log("\nInterrompido."); process.exit(130); });
+  main().then((code) => { process.exitCode = code; }, (error) => { log(`Erro: ${error.stack || error}`); process.exitCode = 1; });
+}
