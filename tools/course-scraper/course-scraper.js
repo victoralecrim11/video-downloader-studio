@@ -258,10 +258,75 @@ async function heading(page, timeout = 1000) {
   try { return (await page.locator("h1").first().innerText({ timeout })).trim(); } catch { return ""; }
 }
 
+/** Lê a lista inteira da página: abre cada seção recolhível (sanfona que abre uma de cada vez) e junta as aulas. */
+async function readPage(page, opts) {
+  const sections = opts.seletorAulas ? [] : await evaluateList(page, opts, "sections");
+  if (!sections.length) return evaluateList(page, opts);
+  let base = null;
+  const aulas = [], seen = new Set();
+  for (const section of sections) {
+    if (await evaluateList(page, opts, "expand", { label: section.label })) await sleep(1200);
+    const listing = await evaluateList(page, opts);
+    base = base || listing;
+    for (const a of listing.aulas || []) {
+      // Seção da aula: a que tem o título de módulo lido junto da aula; senão a que acabou de abrir.
+      const owner = sections.find((s) => a.modulo && normalizeTitle(s.label).includes(normalizeTitle(a.modulo))) || section;
+      const key = `${normalizeTitle(owner.label)}|${normalizeTitle(a.titulo)}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      aulas.push({ ...a, secao: owner.label });
+    }
+  }
+  return { ...base, aulas, source: "seções" };
+}
+
+/** Nome do módulo de uma página do curso: "Fundamentos | Curso X | Escola" -> "Fundamentos". */
+function pageModule(listing) {
+  const parts = String(listing.title || "").split(/\s+[|–—]\s+/).map((p) => p.trim()).filter(Boolean);
+  return (parts.length >= 3 ? parts[0] : "") || String(listing.heading || "").trim();
+}
+
+/** Mesmo curso: os dois primeiros segmentos do caminho iguais (/jornada/curso-x/...). Evita seguir para outro curso. */
+function sameCourse(a, b) {
+  try {
+    const x = new URL(a), y = new URL(b);
+    if (x.origin !== y.origin) return false;
+    const px = x.pathname.split("/").filter(Boolean), py = y.pathname.split("/").filter(Boolean);
+    return px.length >= 2 && py.length >= 2 ? px[0] === py[0] && px[1] === py[1] : true;
+  } catch { return false; }
+}
+
+/** Percorre as páginas do curso pelo link "Próximo conteúdo - módulo" e lê a lista de cada uma. */
+async function readCourse(page, opts, first) {
+  const pages = [];
+  const visited = new Set();
+  const start = page.url();
+  let listing = first;
+  for (let hop = 0; hop < 40; hop++) {
+    visited.add(page.url().split("#")[0]);
+    if ((listing.aulas || []).length) {
+      const full = await readPage(page, opts);
+      pages.push({ url: page.url(), modulo: pageModule(full), listing: full });
+      log(`Página ${pages.length}: ${pageModule(full) || "(sem nome)"} - ${full.aulas.length} aulas`);
+      emit({ tipo: "modulo", nome: pageModule(full), aulas: full.aulas.length, pagina: pages.length });
+    }
+    if (opts.soEstaPagina) break;
+    let next = "";
+    try { next = await evaluateList(page, opts, "next"); } catch { /* página trocando */ }
+    // O link pode ser um atalho que redireciona (/classroom/x -> /jornada/curso/sala/x): o curso é conferido depois.
+    if (!next || visited.has(next.split("#")[0])) break;
+    await page.goto(next, { waitUntil: "domcontentloaded" });
+    if (!sameCourse(start, page.url()) || visited.has(page.url().split("#")[0])) break;
+    listing = await waitForList(page, { ...opts, login: false }, 30);
+  }
+  return pages;
+}
+
 async function openLesson(page, opts, lesson, index) {
   const beforeUrl = page.url();
   const beforeH1 = await heading(page);
   if (lesson.link) { await page.goto(lesson.link, { waitUntil: "domcontentloaded" }); return; }
+  if (lesson.secao && (await evaluateList(page, opts, "expand", { label: lesson.secao }))) await sleep(800);
   if (!(await evaluateList(page, opts, "click", { title: lesson.titulo, index })))
     throw new Error("não encontrei a linha da aula na lista para clicar");
   const deadline = now() + 10;
@@ -376,15 +441,20 @@ async function run(opts) {
       await sleep(1500);
     }
     const listing = await waitForList(page, opts, listTimeout);
-    const lessons = listing.aulas || [];
-    if (!lessons.length) {
+    if (!(listing.aulas || []).length) {
       log("Não encontrei a lista de aulas na tela. Abra uma aula com a lista lateral visível (use --login),"
         + " ou informe --seletor-aulas com o seletor CSS das aulas.");
       return 3;
     }
     const course = opts.curso || courseFromTitle(listing.title) || "Curso";
-    log(`Curso: ${course} | ${lessons.length} aulas encontradas (${listing.source})`);
-    emit({ tipo: "lista", curso: course, aulas: lessons.length });
+    // Abre as seções recolhidas e segue "Próximo conteúdo - módulo" até a última página do curso.
+    const pages = await readCourse(page, opts, listing);
+    const lessons = [];
+    pages.forEach((p, pageIndex) => p.listing.aulas.forEach((lesson, rowIndex) => lessons.push({ ...lesson, pagina: pageIndex, linha: rowIndex,
+      // Curso em várias páginas (níveis): o módulo é a página; numa página só, o título de seção da lista.
+      modulo: pages.length > 1 ? p.modulo || lesson.modulo : lesson.modulo })));
+    log(`Curso: ${course} | ${lessons.length} aulas encontradas em ${pages.length} página(s) (${listing.source})`);
+    emit({ tipo: "lista", curso: course, aulas: lessons.length, paginas: pages.length });
     lessons.forEach((lesson, i) => { lesson.ordem = i + 1; });
     cleanModules(lessons, !opts.semModulos);
     const pad = (n) => String(n).padStart(3, "0");
@@ -397,11 +467,17 @@ async function run(opts) {
     emit({ tipo: "inicio", total: picked.length });
     const results = [];
     const taken = [];
+    let current = pages.length - 1; // a leitura terminou na última página
     for (const [n, idx] of picked.entries()) {
       const lesson = lessons[idx];
       let result;
       try {
-        result = await captureLesson(page, capture, opts, lesson, idx, taken);
+        if (lesson.pagina !== current) {
+          await page.goto(pages[lesson.pagina].url, { waitUntil: "domcontentloaded" });
+          await waitForList(page, { ...opts, login: false }, 30);
+          current = lesson.pagina;
+        }
+        result = await captureLesson(page, capture, opts, lesson, lesson.linha, taken);
       } catch (error) {
         result = { ...lesson, erro: String(error.message || error).split("\n")[0].slice(0, 200) };
       }
@@ -457,6 +533,7 @@ Captura a lista de aulas e os links HLS/DASH de um curso e gera o JSON do Video 
   --expandir-modulos       Abre módulos recolhidos antes de ler a lista
   --titulo-da-pagina       Usa o h1 da aula aberta como título, em vez do texto da lista
   --sem-modulos            Não preenche módulo: todas as aulas ficam direto na pasta escolhida no Studio
+  --so-esta-pagina         Não segue o link "Próximo conteúdo - módulo" (curso dividido em várias páginas)
   --formato F              Formato sugerido ao Studio: ${FORMATS.join(", ")}
   --somente-lista          Só mostra a lista de aulas detectada, sem capturar links
   --eventos                Também escreve o progresso em linhas JSON (${EVENT_PREFIX}{...}), para o Studio
@@ -471,7 +548,7 @@ function parseCli(argv) {
       headless: { type: "boolean" }, tempo: { type: "string" }, "tempo-lista": { type: "string" }, pausa: { type: "string" },
       "seletor-aulas": { type: "string" }, "seletor-modulos": { type: "string" }, "expandir-modulos": { type: "boolean" },
       "titulo-da-pagina": { type: "boolean" }, "sem-modulos": { type: "boolean" }, formato: { type: "string" }, "somente-lista": { type: "boolean" },
-      eventos: { type: "boolean" }, help: { type: "boolean", short: "h" },
+      eventos: { type: "boolean" }, "so-esta-pagina": { type: "boolean" }, help: { type: "boolean", short: "h" },
     },
   });
   if (values.help) return { help: true };
@@ -491,7 +568,7 @@ function parseCli(argv) {
     headless: !!values.headless, tempo: number("tempo", 25), tempoLista: number("tempo-lista", undefined), pausa: number("pausa", 1),
     seletorAulas: values["seletor-aulas"], seletorModulos: values["seletor-modulos"], expandirModulos: !!values["expandir-modulos"],
     tituloDaPagina: !!values["titulo-da-pagina"], formato: values.formato, somenteLista: !!values["somente-lista"], semModulos: !!values["sem-modulos"],
-    eventos: !!values.eventos,
+    eventos: !!values.eventos, soEstaPagina: !!values["so-esta-pagina"],
   };
 }
 
@@ -510,7 +587,7 @@ async function main(argv = process.argv.slice(2)) {
 
 module.exports = {
   mediaKind, sameMediaPath, isMasterPlaylist, hasDrm, pickHeaders, cookieHeader, tokenExpiry, normalizeTitle,
-  courseFromTitle, parseRange, buildManifest, cleanModules, safeFileName, parseCli, main, EVENT_PREFIX,
+  courseFromTitle, parseRange, buildManifest, cleanModules, safeFileName, parseCli, main, EVENT_PREFIX, pageModule, sameCourse,
 };
 
 if (require.main === module) {

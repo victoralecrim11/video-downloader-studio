@@ -137,6 +137,36 @@ const EVENTS_HTML = `<!doctype html><title>Transforme sua carreira</title><h1>Ol
 <li><a href="#"><strong>Live de React</strong><span>DEZ</span><span>20:00</span></a></li>
 <li><a href="#"><strong>Live de IA</strong><span>DEZ</span><span>18:30</span></a></li></ul></section>`;
 
+// Curso em níveis (como a jornada da Rocketseat): cada nível é uma página (/jornada/c/sala/<n>), as aulas ficam em
+// seções que abrem uma de cada vez, e o fim da lista tem "Próximo conteúdo - módulo".
+function levelHtml(level, player) {
+  const sections = level === 1
+    ? [["Fundamentos", ["Introdução", "Arquitetura"]], ["API Gateway", ["Gateway A", "Gateway B", "Gateway C"]]]
+    : [["Mensageria", ["Fila", "Retry"]]];
+  const next = level === 1 ? '<a href="/classroom/nivel-2">Próximo conteúdo - módulo<br>Nível dois</a>'
+    : '<a href="/jornada/outro-curso/visao-geral">Próximo conteúdo - módulo<br>Outro curso</a>';
+  let n = 0;
+  const html = sections.map(([name, lessons], i) => `<div class="sec"><button class="toggle" aria-expanded="${i === 0}" data-i="${i}">` +
+    `<div>${i + 1}</div><div>${name}</div><div>${lessons.length} aulas</div><div>10:00</div></button><div class="body" ${i === 0 ? "" : "hidden"}>` +
+    lessons.map((t) => `<button class="lesson" data-n="${level * 10 + ++n}"><span>${t}</span><span>00:0${n}:00</span></button>`).join("") + "</div></div>").join("");
+  return `<!doctype html><html><head><title>Nível ${level} | Curso em Níveis | Escola</title></head><body>
+<main><h1 id="h">Nível ${level}</h1><div id="player"></div></main><aside><h3>Conteúdo</h3>${html}${next}</aside>
+<script>
+for (const t of document.querySelectorAll(".toggle")) t.addEventListener("click", () => {
+  for (const o of document.querySelectorAll(".toggle")) { const open = o === t; o.setAttribute("aria-expanded", open); o.nextElementSibling.hidden = !open; }
+});
+function open(n, title) {
+  document.getElementById("h").textContent = title;
+  const f = document.createElement("iframe"); f.src = "PLAYER/embed/" + n;
+  const p = document.getElementById("player"); p.innerHTML = ""; p.appendChild(f);
+}
+for (const b of document.querySelectorAll(".lesson")) b.addEventListener("click", () => {
+  history.pushState({}, "", location.pathname.split("/aula/")[0] + "/aula/" + b.dataset.n); open(+b.dataset.n, b.querySelector("span").textContent);
+});
+open(${level * 10 + 1}, "x");
+</script></body></html>`.replace(/PLAYER/g, player);
+}
+
 function listen(handler) {
   return new Promise((resolve) => { const s = http.createServer(handler); s.listen(0, "127.0.0.1", () => resolve(s)); });
 }
@@ -205,7 +235,8 @@ test("ponta a ponta: lista de botões, player em outra origem que exige o Refere
   finally { console.log = original; }
   assert.equal(code, 0);
   const events = lines.filter((l) => l.startsWith(cs.EVENT_PREFIX)).map((l) => JSON.parse(l.slice(cs.EVENT_PREFIX.length)));
-  assert.deepEqual(events.map((e) => e.tipo), ["lista", "inicio", "aula", "aula", "fim"]);
+  assert.deepEqual(events.map((e) => e.tipo), ["modulo", "lista", "inicio", "aula", "aula", "fim"]);
+  events.shift();
   assert.deepEqual(events[2], { tipo: "aula", atual: 1, total: 2, ordem: 3, titulo: "Aula bloqueada", ok: false, erro: "aula bloqueada (sem acesso)", aviso: "" });
   assert.equal(events[3].ok, true);
   assert.deepEqual([events[4].ok, events[4].total, events[4].semLink, events[4].arquivo], [1, 2, [3], path.join(tmp, "eventos.json")]);
@@ -219,4 +250,52 @@ test("ponta a ponta: lista de botões, player em outra origem que exige o Refere
   assert.equal(await cs.main([...eventsPage, "--somente-lista", "--login"]), 3);
   // Com --login numa aula de verdade (player Bunny-like), segue normalmente.
   assert.equal(await cs.main([...base, "--somente-lista", "--login", "--tempo-lista", "5"]), 0);
+});
+
+test("ponta a ponta: curso em níveis com seções em sanfona e próximo módulo", { skip: !hasPlaywright() && "playwright-core não instalado" }, async (t) => {
+  let playerOrigin = "";
+  const player = await listen((req, res) => {
+    const parts = req.url.split("?")[0].split("/");
+    if (req.url.startsWith("/embed/")) { res.writeHead(200, { "Content-Type": "text/html" }); res.end(EMBED_HTML.replace(/N/g, parts[2])); return; }
+    if (req.url.startsWith("/v/") && String(req.headers.referer || "").startsWith(playerOrigin + "/embed/")) {
+      res.writeHead(200, { "Content-Type": "application/vnd.apple.mpegurl" });
+      res.end(req.url.split("?")[0].endsWith("playlist.m3u8") ? "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000\n720p/video.m3u8\n" : "#EXTM3U\n#EXTINF:4,\nseg0.ts\n#EXT-X-ENDLIST\n");
+      return;
+    }
+    res.writeHead(403); res.end();
+  });
+  playerOrigin = `http://localhost:${player.address().port}`;
+  const site = await listen((req, res) => {
+    const path = req.url.split("?")[0];
+    if (path === "/classroom/nivel-2") { res.writeHead(302, { Location: "/jornada/curso/sala/nivel-2" }); res.end(); return; }
+    const m = /^\/jornada\/curso\/sala\/nivel-(\d)/.exec(path);
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+    res.end(m ? levelHtml(+m[1], playerOrigin) : "<!doctype html><title>Outro</title><p>Outro curso</p>");
+  });
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "scraper-niveis-"));
+  t.after(() => { player.close(); site.close(); fs.rmSync(tmp, { recursive: true, force: true }); });
+  const base = [`http://127.0.0.1:${site.address().port}/jornada/curso/sala/nivel-1`, "--headless", "--perfil", path.join(tmp, "perfil"), "--tempo", "8", "--pausa", "0.1"];
+  if (process.env.COURSE_SCRAPER_CHROMIUM) base.push("--navegador", "chromium", "--executavel", process.env.COURSE_SCRAPER_CHROMIUM);
+
+  const out = path.join(tmp, "niveis.json");
+  assert.equal(await cs.main([...base, "--saida", out]), 0);
+  const aulas = JSON.parse(fs.readFileSync(out, "utf8")).aulas;
+  assert.deepEqual(aulas.map((a) => a.titulo), ["Introdução", "Arquitetura", "Gateway A", "Gateway B", "Gateway C", "Fila", "Retry"]);
+  assert.deepEqual(aulas.map((a) => a.ordem), [1, 2, 3, 4, 5, 6, 7]);
+  assert.deepEqual(aulas.map((a) => a.modulo), ["Nível 1", "Nível 1", "Nível 1", "Nível 1", "Nível 1", "Nível 2", "Nível 2"]);
+  assert.deepEqual(aulas.map((a) => new URL(a.url).pathname), [11, 12, 13, 14, 15, 21, 22].map((n) => `/v/${n}/playlist.m3u8`));
+
+  // Só a primeira página, com as seções como módulos.
+  const one = path.join(tmp, "um.json");
+  assert.equal(await cs.main([...base, "--saida", one, "--so-esta-pagina", "--aulas", "3"]), 0);
+  assert.deepEqual(JSON.parse(fs.readFileSync(one, "utf8")).aulas.map((a) => [a.ordem, a.titulo, a.modulo, new URL(a.url).pathname]),
+    [[3, "Gateway A", "API Gateway", "/v/13/playlist.m3u8"]]);
+});
+
+test("pageModule e sameCourse", () => {
+  assert.equal(cs.pageModule({ title: "Fundamentos | Microsserviços com Node | Rocketseat" }), "Fundamentos");
+  assert.equal(cs.pageModule({ title: "Curso", heading: "Aula 1" }), "Aula 1");
+  assert.ok(cs.sameCourse("https://a.com/jornada/x/sala/1", "https://a.com/jornada/x/sala/2"));
+  assert.ok(!cs.sameCourse("https://a.com/jornada/x/sala/1", "https://a.com/jornada/y/visao-geral"));
+  assert.ok(!cs.sameCourse("https://a.com/jornada/x/sala/1", "https://b.com/jornada/x/sala/2"));
 });

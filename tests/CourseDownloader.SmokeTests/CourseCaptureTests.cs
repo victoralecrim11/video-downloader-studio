@@ -18,6 +18,7 @@ internal static class CourseCaptureTests
         check(lesson is { Kind: "aula", Current: 2, Total: 8, Title: "Aula B", Ok: false } && lesson.Text.Contains("sem link (aula bloqueada", StringComparison.Ordinal), "Capture lesson event parsed");
         var end = CourseCapture.ParseEvent("::studio::{\"tipo\":\"fim\",\"ok\":7,\"total\":8,\"semLink\":[3],\"expira\":\"2026-12-22T01:00:00.000Z\"}");
         check(end is { Kind: "fim", Current: 7, Total: 8 } && end.Missing.SequenceEqual([3]) && end.Expires == new DateTimeOffset(2026, 12, 22, 1, 0, 0, TimeSpan.Zero), "Capture end event parsed");
+        check(CourseCapture.ParseEvent("::studio::{\"tipo\":\"modulo\",\"nome\":\"Fundamentos\",\"aulas\":28,\"pagina\":1}")?.Text == "Módulo 1: Fundamentos (28 aulas).", "Capture module event parsed");
         check(CourseCapture.ParseEvent("Abrindo https://x") == null && CourseCapture.ParseEvent("::studio::{quebrado") == null && CourseCapture.ParseEvent("::studio::{\"tipo\":\"x\"}") == null,
             "Plain log lines and broken events are not events");
         check(CourseCapture.ParseNodeVersion("v22.23.5\n") == new Version(22, 23, 5) && CourseCapture.ParseNodeVersion("v24.0.0-nightly") == new Version(24, 0, 0) &&

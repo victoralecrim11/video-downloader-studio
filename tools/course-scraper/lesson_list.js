@@ -1,6 +1,8 @@
-// Injected by course_scraper.py into the course page. Self-contained: evaluated as `(fn)(request)`.
+// Injected by course-scraper.js into the course page. Self-contained: evaluated as `(fn)(request)`.
 // request.mode = "read"  -> returns the lesson list shown on screen (rows with a duration, or lesson links).
 // request.mode = "click" -> clicks the lesson row whose title matches request.title (lists without links).
+// request.mode = "sections" / "expand" -> collapsible sections ("API Gateway 24 aulas") and opening one by label.
+// request.mode = "next" -> same-site link "Próximo conteúdo - módulo" (courses split into several pages).
 // It reads only titles, durations, modules and same-site page links; never video URLs, tokens or cookies.
 (request) => {
   const MAX = 3000;
@@ -150,5 +152,37 @@
     return true;
   }
 
-  return request.mode === "click" ? click() : read();
+  // Seções recolhíveis da lista ("2 API Gateway 24 aulas"), que às vezes abrem uma de cada vez (sanfona).
+  const SECTION = /\b\d+\s+(aulas?|li[cç][oõ]es|lessons?|v[ií]deos?)\b/i;
+  function sectionToggles() {
+    return [...document.querySelectorAll("[aria-expanded]")].filter((el) => SECTION.test(el.innerText || "") &&
+      !el.closest("header,nav") && !el.querySelector("[aria-expanded]"));
+  }
+  function sections() {
+    return sectionToggles().map((el) => ({ label: clean(el.innerText), expanded: el.getAttribute("aria-expanded") === "true" }));
+  }
+  function expand() {
+    const want = norm(request.label);
+    const el = sectionToggles().find((t) => norm(t.innerText) === want);
+    if (!el) return false;
+    if (el.getAttribute("aria-expanded") !== "true") { el.scrollIntoView({ block: "center" }); el.click(); }
+    return true;
+  }
+  // Link "Próximo conteúdo - módulo" / "Próximo módulo" / "Next module" no fim da lista.
+  function next() {
+    for (const a of document.querySelectorAll("a[href]")) {
+      if (!/pr[oó]xim[oa]\s+(conte[uú]do|m[oó]dulo|n[ií]vel|se[cç][aã]o)|next\s+(module|section|chapter)/i.test(a.innerText || "")) continue;
+      const href = sameSite(a.getAttribute("href"));
+      if (href) return href;
+    }
+    return "";
+  }
+
+  switch (request.mode) {
+    case "click": return click();
+    case "sections": return sections();
+    case "expand": return expand();
+    case "next": return next();
+    default: return read();
+  }
 }

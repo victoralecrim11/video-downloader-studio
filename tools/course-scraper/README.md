@@ -14,7 +14,8 @@ O Studio usa este scraper no botão **Capturar curso pelo navegador**: roda `nod
 | `tipo` | Campos |
 | --- | --- |
 | `login` | `segundos` (espera pela lista com `--login`) |
-| `lista` | `curso`, `aulas` |
+| `modulo` | `nome`, `aulas`, `pagina` (uma por página do curso) |
+| `lista` | `curso`, `aulas`, `paginas` |
 | `inicio` | `total` (aulas a capturar) |
 | `aula` | `atual`, `total`, `ordem`, `titulo`, `ok`, `erro`, `aviso` |
 | `fim` | `arquivo`, `ok`, `total`, `semLink` (ordens), `expira` (ISO, o primeiro link a expirar) |
@@ -56,7 +57,7 @@ node course-scraper.js "https://app.rocketseat.com.br/.../aula/primeira-aula" --
 ```
 
 1. A janela abre na URL. Faça login e abra uma aula do curso com a lista **Conteúdo** visível; a captura começa sozinha quando a lista aparece (espera até 15 minutos).
-2. Ele lê a lista (título, duração, módulo), clica aula por aula e espera a playlist de cada uma.
+2. Ele lê a lista (título, duração, módulo), abrindo as seções recolhidas (sanfona que abre uma por vez) e seguindo o link “Próximo conteúdo - módulo” quando o curso é dividido em várias páginas (níveis), sem sair do curso. Depois clica aula por aula e espera a playlist de cada uma. Num curso em várias páginas, o módulo de cada aula é o nome da página (nível).
 3. Grava `<curso>.json` na pasta atual. Importe no Studio.
 
 Depois do primeiro login o perfil lembra a sessão; dá para rodar sem `--login` (e até com `--headless`).
@@ -71,6 +72,7 @@ Opções úteis:
 | `--curso "Nome"` / `--saida arquivo.json` | Nome do curso e arquivo de saída |
 | `--expandir-modulos` | Abre módulos recolhidos antes de ler a lista |
 | `--titulo-da-pagina` | Usa o h1 da aula aberta como título |
+| `--so-esta-pagina` | Não segue o link “Próximo conteúdo - módulo” (curso dividido em várias páginas) |
 | `--sem-modulos` | Não preenche módulo (sem subpastas no Studio). Mesmo sem ela, um título genérico como “Conteúdo” ou um módulo único não viram pasta |
 | `--seletor-aulas CSS` / `--seletor-modulos CSS` | Quando a lista não é detectada sozinha |
 | `--tempo 25` | Segundos de espera pela playlist de cada aula |

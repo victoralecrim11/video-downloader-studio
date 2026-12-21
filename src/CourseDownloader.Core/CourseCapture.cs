@@ -17,6 +17,7 @@ public sealed record CaptureEvent(string Kind, int Current = 0, int Total = 0, s
     public string Text => Kind switch
     {
         "login" => "Faça login (se pedir) e abra uma aula com a lista de aulas visível na janela do navegador.",
+        "modulo" => $"Módulo {Current}: {Title} ({Total} aulas).",
         "lista" => $"{Total} aulas encontradas em {Title}.",
         "inicio" => $"Capturando {Total} aulas...",
         "aula" => $"[{Current}/{Total}] {Title}: " + (Ok ? "link capturado" : "sem link (" + Error + ")"),
@@ -92,6 +93,7 @@ public static class CourseCapture
             return kind switch
             {
                 "login" => new(kind),
+                "modulo" => new(kind, Int("pagina"), Int("aulas"), Str("nome")),
                 "lista" => new(kind, Total: Int("aulas"), Title: Str("curso")),
                 "inicio" => new(kind, Total: Int("total")),
                 "aula" => new(kind, Int("atual"), Int("total"), Str("titulo"),
