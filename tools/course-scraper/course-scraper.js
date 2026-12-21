@@ -524,8 +524,9 @@ async function run(opts) {
     const results = [];
     const taken = [];
     let current = pages.length - 1; // a leitura terminou na última página
-    const missing = (opts.aulas ? parseRange(opts.aulas, 100000) : []).filter((i) => i >= lessons.length).map((i) => i + 1);
-    if (missing.length) log(`Aviso: estas posições não existem na lista (${lessons.length} aulas): ${missing.join(", ")}`);
+    // Números escritos em --aulas além do fim da lista (faixas abertas como "10-" não contam).
+    const missing = [...String(opts.aulas || "").matchAll(/\d+/g)].map((m) => +m[0]).filter((n) => n > lessons.length);
+    if (missing.length) log(`Aviso: a lista tem ${lessons.length} aulas; estas posições não existem: ${[...new Set(missing)].join(", ")}`);
     for (const [n, idx] of picked.entries()) {
       const lesson = lessons[idx];
       let result;
