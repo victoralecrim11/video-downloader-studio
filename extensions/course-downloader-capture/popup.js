@@ -180,7 +180,7 @@ function renderStructure(){
  if(!structure){$("structureState").textContent="Nenhuma estrutura lida.";return;}
  const p=structureProgress(structure,items);
  const next=p.pending[0];
- $("structureState").textContent="Estrutura: "+p.total+" aula(s)"+(p.modules?" em "+p.modules+" módulo(s)":"")+" ("+(structure.source==="json"?"dados da página":"links da página")+(structure.limitada?", limitada às primeiras":"")+") · "+p.captured+" capturada(s) · "+(next?"próxima pendente: "+String(next.ordem).padStart(3,"0")+" "+next.titulo:"todas capturadas")+".";
+ $("structureState").textContent="Estrutura: "+p.total+" aula(s)"+(p.modules?" em "+p.modules+" módulo(s)":"")+" ("+({json:"dados da página",lista:"lista de aulas da página"}[structure.source]||"links da página")+(structure.limitada?", limitada às primeiras":"")+") · "+p.captured+" capturada(s) · "+(next?"próxima pendente: "+String(next.ordem).padStart(3,"0")+" "+next.titulo:"todas capturadas")+".";
 }
 bind("readStructure",async()=>{
  if(!$("authorized").checked)throw Error("Confirme a autorização antes de ler a estrutura.");
@@ -200,11 +200,17 @@ bind("readStructure",async()=>{
 });
 bind("nextLesson",async()=>{
  if(!structure)throw Error("Leia a estrutura do curso primeiro.");
- const next=structureProgress(structure,items).pending.find(a=>a.link);
- if(!next)throw Error(structureProgress(structure,items).pending.length?"As aulas pendentes não têm link na página. Abra-as pelo menu do curso.":"Todas as aulas já foram capturadas.");
+ const next=structureProgress(structure,items).pending[0];
+ if(!next)throw Error("Todas as aulas já foram capturadas.");
  const [tab]=await chrome.tabs.query({active:true,currentWindow:true});
- if(!tab?.url||httpOrigin(tab.url)!==new URL(next.link).origin)throw Error("Abra esta extensão na aba do curso.");
- await chrome.tabs.update(tab.id,{url:next.link});
+ if(!tab?.url||(structure.pagina&&httpOrigin(tab.url)!==httpOrigin(structure.pagina)))throw Error("Abra esta extensão na aba do curso.");
+ // The next playlist seen in this tab belongs to this lesson when the page itself does not say which one is open.
+ await request("expect",{value:next.ordem});
+ if(next.link&&httpOrigin(next.link)===httpOrigin(tab.url))await chrome.tabs.update(tab.id,{url:next.link});
+ else{
+  const [clicked]=await chrome.scripting.executeScript({target:{tabId:tab.id,frameIds:[0]},args:[next.titulo],func:clickLessonRow});
+  if(!clicked?.result)throw Error("Não achei \""+next.titulo+"\" na lista da página. Clique nela manualmente; o próximo vídeo capturado vai para essa aula.");
+ }
  message("Abrindo "+String(next.ordem).padStart(3,"0")+" "+next.titulo+". Reproduza o vídeo para capturar.");
 });
 bind("clearStructure",async()=>{if(confirm("Limpar a estrutura do curso? As aulas capturadas continuam na lista.")){await mutate("clearStructure");render();message("Estrutura removida.");}});

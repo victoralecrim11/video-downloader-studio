@@ -60,7 +60,28 @@ async function readCoursePage(options){
   links.push({href:url.origin+url.pathname+url.search,text:clean(a.textContent||a.getAttribute("title")||a.getAttribute("aria-label")),module:moduleOf(a)});
  }
  stats.links=links.length;
- return {url:location.href,title:clean(document.title),heading:clean(document.querySelector("h1")?.textContent),json,links,custom:!!options?.lessonSelector,stats};
+ // Lesson rows that are not links (buttons/divs) but show a duration, like "Aula X 00:20:31".
+ const DURATION=/^\d{1,2}:\d{2}(:\d{2})?$/;
+ const groups=new Map();
+ for(const el of document.body.querySelectorAll("*")){
+  if(el.children.length||!DURATION.test((el.textContent||"").trim()))continue;
+  let row=el.parentElement;
+  for(let d=0;row&&row!==document.body&&d<6;d++,row=row.parentElement){
+   const lines=(row.innerText||"").split("\n").map(t=>t.trim()).filter(t=>t&&!DURATION.test(t));
+   if(lines.some(t=>/[A-Za-zÀ-ÿ]{3}/.test(t)))break;
+  }
+  if(!row||row===document.body||!row.parentElement)continue;
+  const list=groups.get(row.parentElement)||[];if(!list.includes(row))list.push(row);groups.set(row.parentElement,list);
+ }
+ const best=[...groups.values()].sort((a,b)=>b.length-a.length)[0]||[];
+ const rows=best.length>=2?best.slice(0,MAX_LINKS).map(row=>{
+  const lines=(row.innerText||"").replace(/(?<![\d:])\d{1,2}:\d{2}(?::\d{2})?(?![\d:])/g,"\n").split("\n").map(t=>t.trim()).filter(Boolean);
+  const a=row.closest("a[href]")||row.querySelector("a[href]");
+  let href="";if(a){try{const u=new URL(a.getAttribute("href"),document.baseURI);if(u.origin===location.origin)href=u.origin+u.pathname+u.search;}catch{}}
+  return {text:clean(lines.sort((x,y)=>y.length-x.length)[0]),href,module:moduleOf(row)};
+ }):[];
+ stats.rows=rows.length;
+ return {url:location.href,title:clean(document.title),heading:clean(document.querySelector("h1")?.textContent),json,links,rows,visible:(document.body.innerText||"").slice(0,400000),custom:!!options?.lessonSelector,stats};
 }
 
 const STRUCTURE_LIMIT=2000;
@@ -114,14 +135,20 @@ function jsonCandidates(root){
  })(root,null,0);
  return candidates;
 }
-function pickJsonStructure(texts){
+function titleKey(t){return normalizeTitle(t).slice(0,20).trim();}
+// When the visible page text is known, a JSON list only counts if at least two of its lesson titles are
+// on screen; this drops site-wide lists (banners, menus, plans) that also look like lessons.
+function pickJsonStructure(texts,visible){
  let best=null;
+ const screen=typeof visible==="string"&&visible?" "+normalizeTitle(visible)+" ":null;
  for(const text of texts||[]){
   let root;try{root=JSON.parse(text);}catch{continue;}
   for(const c of jsonCandidates(root)){
-   if(c.count<3)continue;
+   const seen=screen?c.modules.reduce((n,m)=>n+m.aulas.filter(a=>{const k=titleKey(titleOf(a));return k.length>=4&&screen.includes(" "+k);}).length,0):0;
+   // A module tree with one visible title (the open lesson) is still accepted; flat lists need two.
+   if(screen?seen<(c.nested&&c.modules.length>1?1:2):c.count<3)continue;
    // A module tree wins over a flat list unless the flat list is clearly bigger.
-   const score=c.count*(c.nested&&c.modules.length>1?1.25:1);
+   const score=(screen?seen*1000:0)+c.count*(c.nested&&c.modules.length>1?1.25:1);
    if(!best||score>best.score)best={...c,score};
   }
  }
@@ -153,16 +180,17 @@ function domStructure(raw){
 function buildCourseStructure(raw){
  if(!raw||typeof raw!=="object")throw Error("Não foi possível ler a página.");
  let result=null;
- const best=raw.custom?null:pickJsonStructure(raw.json);
+ const best=raw.custom?null:pickJsonStructure(raw.json,raw.visible);
  if(best){
   const aulas=[];
   for(const m of best.modules)for(const a of m.aulas)aulas.push({titulo:titleOf(a),modulo:m.titulo,link:resolveLink(linkOf(a),raw.url,raw.links||[],idsOf(a)),ids:idsOf(a)});
   result={source:"json",curso:best.curso||"",aulas};
  }
+ if(!result&&!raw.custom&&(raw.rows||[]).length>=2)result={source:"lista",curso:"",aulas:raw.rows.map(r=>({titulo:r.text,modulo:r.module||"",link:r.href||"",ids:[]}))};
  result??=domStructure(raw);
  if(!result||!result.aulas.length){
   const st=raw.stats||{};
-  throw Error("Não encontrei a lista de aulas nesta página. Abra uma aula com a lista lateral de aulas aberta e tente de novo, ou informe o seletor CSS dos links das aulas. Diagnóstico: "+(st.jsonScripts??0)+" JSON na página, "+(st.rscChunks??0)+" blocos Next.js, "+(st.apiJson??0)+"/"+(st.apiTried??0)+" respostas JSON relidas, "+(st.links??0)+" links.");
+  throw Error("Não encontrei a lista de aulas nesta página. Abra uma aula com a lista lateral de aulas aberta e tente de novo, ou informe o seletor CSS dos links das aulas. Diagnóstico: "+(st.jsonScripts??0)+" JSON na página, "+(st.rscChunks??0)+" blocos Next.js, "+(st.apiJson??0)+"/"+(st.apiTried??0)+" respostas JSON relidas, "+(st.rows??0)+" linhas com duração, "+(st.links??0)+" links.");
  }
  const aulas=result.aulas.slice(0,STRUCTURE_LIMIT).map((a,i)=>({ordem:i+1,titulo:(a.titulo||"Aula "+(i+1)).slice(0,250),modulo:(a.modulo||"").slice(0,150),link:a.link||"",ids:(a.ids||[]).slice(0,4).map(x=>x.slice(0,200))}));
  return {source:result.source,curso:(result.curso||"").slice(0,250),pagina:pathOf(raw.url),aulas,limitada:result.aulas.length>STRUCTURE_LIMIT};
@@ -175,7 +203,7 @@ function sanitizeStructure(value){
   let link=str(a?.link,4000);try{if(link&&!/^https?:$/.test(new URL(link).protocol))link="";}catch{link="";}
   return {ordem:i+1,titulo:str(a?.titulo,250).trim()||"Aula "+(i+1),modulo:str(a?.modulo,150).trim(),link,ids:Array.isArray(a?.ids)?a.ids.slice(0,4).map(x=>str(x,200)):[]};
  });
- return {source:value.source==="json"?"json":"pagina",curso:str(value.curso,250).trim(),pagina:str(value.pagina,4000),aulas,limitada:!!value.limitada};
+ return {source:["json","lista"].includes(value.source)?value.source:"pagina",curso:str(value.curso,250).trim(),pagina:str(value.pagina,4000),aulas,limitada:!!value.limitada};
 }
 function normalizeTitle(t){return String(t||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();}
 // Finds the lesson open in the tab: same page link, then a unique id/slug in the path, then the title.
@@ -213,3 +241,18 @@ function sortByStructure(items){
  return next;
 }
 if(typeof module!=="undefined")module.exports={readCoursePage,buildCourseStructure,sanitizeStructure,matchLesson,sameMediaPath,structureProgress,sortByStructure,normalizeTitle};
+
+// Injected: clicks the lesson row whose text matches the title (lists without links). Self-contained.
+function clickLessonRow(title){
+ const norm=t=>String(t||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
+ const want=norm(title);if(!want)return false;
+ let best=null;
+ for(const el of document.body.querySelectorAll("a,button,[role=button],[role=link],li,div")){
+  const text=norm(el.innerText);if(!text.includes(want.slice(0,40)))continue;
+  if(!best||el.innerText.length<best.innerText.length)best=el;
+ }
+ if(!best)return false;
+ (best.closest("a,button,[role=button],[role=link]")||best).click();
+ return true;
+}
+if(typeof module!=="undefined")module.exports.clickLessonRow=clickLessonRow;

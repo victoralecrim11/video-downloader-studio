@@ -117,7 +117,16 @@ chrome.webRequest.onCompleted.addListener(details => {
     const seconds = Number.isFinite(meta.duration) ? Math.floor(meta.duration) : 0;
     const duration = seconds > 0 ? [Math.floor(seconds/3600),Math.floor(seconds%3600/60),seconds%60].map(v=>String(v).padStart(2,"0")).join(":") : null;
     // Guided capture: the lesson open in the tab gets the playlist, with the course title and module.
-    const lessonIndex = cache.structure ? matchLesson(cache.structure, tab.url, meta.title || tab.title) : -1;
+    let lessonIndex = cache.structure ? matchLesson(cache.structure, tab.url, meta.title || tab.title) : -1;
+    if (cache.structure && lessonIndex < 0) {
+      // Lesson opened with "Abrir próxima aula pendente" on a list without links: trust it for 15 minutes.
+      const {expect} = await chrome.storage.session.get("expect");
+      // It is tied to the page where its first playlist showed up, so a lesson opened by hand later is not mixed in.
+      if (expect && Date.now() - expect.at < 15*60*1000 && (!expect.url || expect.url === tab.url)) {
+        lessonIndex = cache.structure.aulas.findIndex(a => a.ordem === expect.ordem);
+        if (!expect.url) await chrome.storage.session.set({expect:{...expect,url:tab.url}});
+      }
+    }
     const lesson = lessonIndex >= 0 ? cache.structure.aulas[lessonIndex] : null;
     let result = "Registrada";
     const existing = lesson ? items.find(x => x.aula === lesson.ordem) : null;
@@ -144,7 +153,7 @@ chrome.tabs.onRemoved.addListener(id=>{
  });
 });
 chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
- if(sender.id!==chrome.runtime.id||sender.tab||!msg||!["get","settings","edit","move","remove","clear","session","export","manifest","structure","clearStructure"].includes(msg.action))return;
+ if(sender.id!==chrome.runtime.id||sender.tab||!msg||!["get","settings","edit","move","remove","clear","session","export","manifest","structure","clearStructure","expect"].includes(msg.action))return;
  chain=chain.catch(()=>{}).then(async()=>{
   const cache=await loadCache();const {items}=cache;
   const {session}=await chrome.storage.session.get("session");
@@ -157,6 +166,10 @@ chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
    cache.items=sortByStructure(items);
    if(!cache.settings.course&&cache.structure.curso)cache.settings={...cache.settings,course:cache.structure.curso};
    await saveCache(cache);return {structure:cache.structure};
+  }
+  if(msg.action==="expect"){
+   if(!cache.structure?.aulas.some(a=>a.ordem===msg.value))throw Error("Aula não encontrada na estrutura.");
+   await chrome.storage.session.set({expect:{ordem:msg.value,at:Date.now()}});return {};
   }
   if(msg.action==="clearStructure"){cache.structure=null;for(const x of items)delete x.aula;await saveCache(cache);return {};}
   if(msg.action==="settings"){

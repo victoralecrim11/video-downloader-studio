@@ -203,3 +203,27 @@ test("API-like JSON with name/items is read as modules and lessons",()=>{
  assert.equal(structureLib.matchLesson(s,"https://example.test/x/lesson/c3d4","?"),1);
  assert.throws(()=>structureLib.buildCourseStructure({url:"https://example.test/",json:[],links:[],stats:{links:1}}),/Diagnóstico: 0 JSON/);
 });
+test("JSON lists that are not on screen are ignored; lesson rows with durations are used",()=>{
+ const banners=JSON.stringify({banners:[{id:"b1",title:"Usuários não pagantes (Não alunos)"},{id:"b2",title:"Black Friday"},{id:"b3",title:"[TOPBANNER] Do zero ao deploy"}]});
+ const visible="Conteúdo\n8 aulas\nIntrodução e Análise de Mercado\n00:20:31\nPersona e Jornada de Usuário\n00:10:07\nPlataforma\n00:24:10";
+ const rows=[{text:"Introdução e Análise de Mercado",href:"",module:"Conteúdo"},{text:"Persona e Jornada de Usuário",href:"",module:"Conteúdo"},{text:"Plataforma",href:"",module:"Conteúdo"}];
+ const s=structureLib.buildCourseStructure({url:"https://example.test/x",json:[banners],links:[],rows,visible});
+ assert.equal(s.source,"lista");assert.deepEqual(s.aulas.map(a=>a.titulo),rows.map(r=>r.text));
+ const lessons=JSON.stringify({lessons:[{id:"les1",title:"Introdução e Análise de Mercado e Concorrentes"},{id:"les2",title:"Persona e Jornada de Usuário"},{id:"les3",title:"Plataforma"},{id:"les4",title:"Aula de outro módulo"}]});
+ const j=structureLib.buildCourseStructure({url:"https://example.test/x",json:[banners,lessons],links:[],rows,visible});
+ assert.equal(j.source,"json");assert.equal(j.aulas.length,4);assert.equal(j.aulas[0].titulo,"Introdução e Análise de Mercado e Concorrentes");
+});
+test("next pending lesson opened from the popup receives the playlist when the page does not identify it",async()=>{
+ const f=fixture();
+ const structure={source:"lista",aulas:[{titulo:"Aula A",modulo:"M"},{titulo:"Aula B",modulo:"M"}]};
+ await f.send("structure",{value:structure});
+ f.chrome.tabs.get=async()=>({url:"https://example.test/curso",title:"Curso"});
+ assert.equal((await f.send("expect",{value:2})).ok,true);
+ await f.emit("https://media.example.test/b/master.m3u8");
+ await f.emit("https://media.example.test/b/720.m3u8");
+ assert.deepEqual(f.local[KEY].items.map(x=>[x.aula,x.titulo]),[[2,"Aula B"]]);
+ f.chrome.tabs.get=async()=>({url:"https://example.test/outra",title:"Curso"});
+ await f.emit("https://media.example.test/c/master.m3u8");
+ assert.equal(f.local[KEY].items[1].aula,undefined);
+ assert.equal((await f.send("expect",{value:9})).ok,false);
+});
