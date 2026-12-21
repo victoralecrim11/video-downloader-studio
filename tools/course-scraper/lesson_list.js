@@ -183,6 +183,7 @@
     case "sections": return sections();
     case "expand": return expand();
     case "next": return next();
+    case "hrefs": return [...document.querySelectorAll("a[href]")].map((a) => sameSite(a.getAttribute("href"))).filter(Boolean);
     default: return read();
   }
 }

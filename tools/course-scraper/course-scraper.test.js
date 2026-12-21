@@ -142,8 +142,11 @@ const EVENTS_HTML = `<!doctype html><title>Transforme sua carreira</title><h1>Ol
 function levelHtml(level, player) {
   const sections = level === 1
     ? [["Fundamentos", ["Introdução", "Arquitetura"]], ["API Gateway", ["Gateway A", "Gateway B", "Gateway C"]]]
-    : [["Mensageria", ["Fila", "Retry"]]];
+    : level === 2 ? [["Mensageria", ["Fila", "Retry"]]] : [["Testes", ["Unitários", "Ponta a ponta"]]];
+  // Como na Rocketseat: o nível 1 aponta um atalho que mostra o nível 2 sem mudar a URL, o nível 2 aponta a
+  // página de conteúdos (em inglês), e o nível 3 aponta outro curso.
   const next = level === 1 ? '<a href="/classroom/nivel-2">Próximo conteúdo - módulo<br>Nível dois</a>'
+    : level === 2 ? '<a href="/journey/curso/contents">Próximo conteúdo - módulo<br>Quiz</a>'
     : '<a href="/jornada/outro-curso/visao-geral">Próximo conteúdo - módulo<br>Outro curso</a>';
   let n = 0;
   const html = sections.map(([name, lessons], i) => `<div class="sec"><button class="toggle" aria-expanded="${i === 0}" data-i="${i}">` +
@@ -267,9 +270,13 @@ test("ponta a ponta: curso em níveis com seções em sanfona e próximo módulo
   playerOrigin = `http://localhost:${player.address().port}`;
   const site = await listen((req, res) => {
     const path = req.url.split("?")[0];
-    if (path === "/classroom/nivel-2") { res.writeHead(302, { Location: "/jornada/curso/sala/nivel-2" }); res.end(); return; }
-    const m = /^\/jornada\/curso\/sala\/nivel-(\d)/.exec(path);
+    const m = /^\/jornada\/curso\/sala\/nivel-(\d)/.exec(path) || /^\/classroom\/nivel-(\d)/.exec(path);
     res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+    if (path === "/journey/curso/contents") {
+      res.end(`<!doctype html><title>Curso em Níveis</title><h1>Conteúdos</h1>${[1, 2, 3].map((n) => `<a href="/jornada/curso/sala/nivel-${n}">Nível ${n}</a>`).join("")}
+        <a href="/jornada/outro-curso/visao-geral">Outro curso</a>`);
+      return;
+    }
     res.end(m ? levelHtml(+m[1], playerOrigin) : "<!doctype html><title>Outro</title><p>Outro curso</p>");
   });
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "scraper-niveis-"));
@@ -280,10 +287,10 @@ test("ponta a ponta: curso em níveis com seções em sanfona e próximo módulo
   const out = path.join(tmp, "niveis.json");
   assert.equal(await cs.main([...base, "--saida", out]), 0);
   const aulas = JSON.parse(fs.readFileSync(out, "utf8")).aulas;
-  assert.deepEqual(aulas.map((a) => a.titulo), ["Introdução", "Arquitetura", "Gateway A", "Gateway B", "Gateway C", "Fila", "Retry"]);
-  assert.deepEqual(aulas.map((a) => a.ordem), [1, 2, 3, 4, 5, 6, 7]);
-  assert.deepEqual(aulas.map((a) => a.modulo), ["Nível 1", "Nível 1", "Nível 1", "Nível 1", "Nível 1", "Nível 2", "Nível 2"]);
-  assert.deepEqual(aulas.map((a) => new URL(a.url).pathname), [11, 12, 13, 14, 15, 21, 22].map((n) => `/v/${n}/playlist.m3u8`));
+  assert.deepEqual(aulas.map((a) => a.titulo), ["Introdução", "Arquitetura", "Gateway A", "Gateway B", "Gateway C", "Fila", "Retry", "Unitários", "Ponta a ponta"]);
+  assert.deepEqual(aulas.map((a) => a.ordem), [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  assert.deepEqual(aulas.map((a) => a.modulo), ["Nível 1", "Nível 1", "Nível 1", "Nível 1", "Nível 1", "Nível 2", "Nível 2", "Nível 3", "Nível 3"]);
+  assert.deepEqual(aulas.map((a) => new URL(a.url).pathname), [11, 12, 13, 14, 15, 21, 22, 31, 32].map((n) => `/v/${n}/playlist.m3u8`));
 
   // Só a primeira página, com as seções como módulos.
   const one = path.join(tmp, "um.json");
@@ -298,4 +305,11 @@ test("pageModule e sameCourse", () => {
   assert.ok(cs.sameCourse("https://a.com/jornada/x/sala/1", "https://a.com/jornada/x/sala/2"));
   assert.ok(!cs.sameCourse("https://a.com/jornada/x/sala/1", "https://a.com/jornada/y/visao-geral"));
   assert.ok(!cs.sameCourse("https://a.com/jornada/x/sala/1", "https://b.com/jornada/x/sala/2"));
+});
+
+test("moduleKey e orderModules", () => {
+  assert.deepEqual(cs.moduleKey("https://a.com/jornada/x/sala/fund/grupo/g/aula/1"), { template: "https://a.com/jornada/x/sala/", key: "https://a.com/jornada/x/sala/fund" });
+  assert.equal(cs.moduleKey("https://a.com/classroom/x"), null);
+  assert.deepEqual(cs.orderModules("s/2", [["s/2"], ["s/1", "s/2", "s/3"]]), ["s/1", "s/2", "s/3"]);
+  assert.deepEqual(cs.orderModules("s/1", [["s/1"]]), ["s/1"]);
 });
