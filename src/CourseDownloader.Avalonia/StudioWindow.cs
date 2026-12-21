@@ -278,6 +278,8 @@ public sealed class StudioWindow : Window
     private readonly NumericUpDown groupSize = new(){Minimum=1,Maximum=9999,Value=7};
     private readonly CheckBox selectedOnly=new(){Content="Aplicar apenas às aulas selecionadas"};
     private readonly CheckBox renameLocal = new(){Content="Renomear/mover MP4 locais (sem sobrescrever)"};
+    private readonly CheckBox removeDuplicateUrls=new(){Content="Remover links repetidos ao importar",IsChecked=true,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(8,0)};
+    private bool RemoveDuplicates=>removeDuplicateUrls.IsChecked==true;
 
     public StudioWindow()
     {
@@ -289,6 +291,9 @@ public sealed class StudioWindow : Window
         root.Text=saved?.Path??(string.IsNullOrWhiteSpace(defaultVideos)?Path.Combine(home,"Videos"):defaultVideos);
         direct.IsChecked=saved?.Direct??false;
         course.Text=saved?.Course??"";
+        removeDuplicateUrls.IsChecked=saved?.RemoveDuplicateUrls??true;
+        ToolTip.SetTip(removeDuplicateUrls,"Ao importar TXT, CSV, JSON ou colar links, mantém só a primeira aula de cada URL repetida e renumera as demais, em vez de recusar a lista.");
+        removeDuplicateUrls.IsCheckedChanged+=(_,_)=>SaveDestination();
         list.ItemsSource = rows;
         BuildLibraryColumns();
         rows.CollectionChanged+=(_,_)=>emptyLibrary.IsVisible=rows.Count==0;
@@ -377,7 +382,7 @@ public sealed class StudioWindow : Window
             ActionButton("Remover selecionadas",()=>RunSync(RemoveSelected)),
             ActionButton("Limpar tabela",ClearTableConfirmed),
             ActionButton("Selecionar todas",()=>RunSync(()=>{list.SelectedItems.Clear();foreach(var r in rows)list.SelectedItems.Add(r);Refresh();})),
-            focusLibrary,hideLibrary
+            focusLibrary,hideLibrary,removeDuplicateUrls
         }};
         var tableOptions=new WrapPanel{Children={showUrl,showTelemetry,followDownload}};
         ToolTip.SetTip(showUrl,"Mostra o endereço de origem de cada aula.");
@@ -594,7 +599,7 @@ public sealed class StudioWindow : Window
         course.Text=manifest.Curso;module.Text=manifest.Modulo;rows.Clear();
         if(manifest.Formato!=null)downloadFormat.SelectedIndex=OutputFormats.All.ToList().IndexOf(OutputFormats.Parse(manifest.Formato));
         foreach(var lesson in manifest.Aulas)rows.Add(new(lesson));
-        Refresh();status.Text=$"{rows.Count} aulas importadas.";if(!Program.VerifyUi)ScanDestination();
+        Refresh();status.Text=$"{rows.Count} aulas importadas{CourseManifestText.DuplicatesRemoved(manifest)}.";if(!Program.VerifyUi)ScanDestination();
     }
     private async Task PickFolder()
     {
@@ -610,7 +615,7 @@ public sealed class StudioWindow : Window
             FileTypeFilter=[new FilePickerFileType("Listas"){Patterns=["*.txt","*.csv","*.json"]}]
         });
         if(selected.FirstOrDefault()?.TryGetLocalPath() is string path)
-            SetManifest(CourseManifest.Import(path,course.Text,module.Text));
+            SetManifest(CourseManifest.Import(path,course.Text,module.Text,RemoveDuplicates));
     }
     private async Task ImportTextFile()
     {
@@ -620,7 +625,7 @@ public sealed class StudioWindow : Window
         paste.Text=CourseDownloader.Core.StudioHelp.ReadTextList(path);
         status.Text="TXT carregado no editor. Revise e clique em Adicionar à biblioteca.";
     }
-    private void ImportPaste() => SetManifest(CourseManifest.FromText(paste.Text??"",CourseName()) with {Modulo=module.Text});
+    private void ImportPaste() => SetManifest(CourseManifest.FromText(paste.Text??"",CourseName(),RemoveDuplicates) with {Modulo=module.Text});
     private async Task ExportFile()
     {
         var manifest=Snapshot();
@@ -635,7 +640,7 @@ public sealed class StudioWindow : Window
         if(Program.VerifyUi)return;
         try
         {
-            if(!LibraryPreferences.Save(new(Root(),direct.IsChecked==true,course.Text)))
+            if(!LibraryPreferences.Save(new(Root(),direct.IsChecked==true,course.Text,RemoveDuplicates)))
                 status.Text="Não foi possível salvar a pasta de destino.";
         }
         catch(FormatException){}
@@ -1075,6 +1080,9 @@ public sealed class StudioWindow : Window
         if(list.Columns.Count!=8||urlColumn?.IsVisible!=false||batchSettings?.IsExpanded!=false||courseSettings?.HorizontalContentAlignment!=HorizontalAlignment.Stretch)throw new InvalidOperationException("Library layout regression.");
         SetManifest(CourseManifest.FromText("Aula A | https://example.com/a.m3u8\nAula B | https://example.com/b.m3u8","Synthetic"));
         if(emptyLibrary.IsVisible||rows.Count!=2||Snapshot().Aulas[1].Ordem!=2)throw new InvalidOperationException("Importação da interface falhou.");
+        if(removeDuplicateUrls.IsChecked!=true||!removeDuplicateUrls.IsVisible)throw new InvalidOperationException("Opção de remover links repetidos ausente.");
+        var pasted=paste.Text;paste.Text="https://example.com/a.m3u8\nhttps://example.com/a.m3u8\nhttps://example.com/b.m3u8";ImportPaste();paste.Text=pasted;
+        if(rows.Count!=2||!status.Text!.Contains("1 link repetido removido",StringComparison.Ordinal))throw new InvalidOperationException("Importação com link repetido falhou.");
         showUrl.IsChecked=true;if(urlColumn?.IsVisible!=true)throw new InvalidOperationException("URL toggle failed.");showUrl.IsChecked=false;
         list.SelectedItems.Add(rows[0]);list.SelectedItems.Add(rows[1]);if(list.SelectedItems.Count!=2)throw new InvalidOperationException("Library selection failed.");
         SetLibraryView("expanded");UpdateLayout();
