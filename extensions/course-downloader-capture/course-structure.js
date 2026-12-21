@@ -35,14 +35,17 @@ async function readCoursePage(options){
   }
  }
  const headingSelector=options?.moduleSelector||"h2,h3,h4,h5,h6,summary,[role=heading],button,strong";
+ // Lesson rows are never module titles (row lists made of buttons would otherwise name each other).
+ let rowSet=new Set();
  function moduleOf(anchor){
   let node=anchor.parentElement;
   for(let depth=0;node&&node!==document.body&&depth<10;depth++,node=node.parentElement){
    for(const h of node.querySelectorAll(headingSelector)){
-    if(h.contains(anchor)||anchor.contains(h))continue;
+    if(h.contains(anchor)||anchor.contains(h)||[...rowSet].some(r=>r.contains(h)||h.contains(r)))continue;
     // Only headings placed before the link inside this container.
     if(!(h.compareDocumentPosition(anchor)&Node.DOCUMENT_POSITION_FOLLOWING))continue;
-    const text=clean(h.textContent);
+    // First line only, without durations or "8 aulas" counters.
+    const text=clean(String(h.innerText||h.textContent||"").split("\n").map(t=>t.trim()).find(t=>/[A-Za-zÀ-ÿ]{2}/.test(t)&&!/^\d+\s+aulas?\b/i.test(t))?.replace(/(?<![\d:])\d{1,2}:\d{2}(?::\d{2})?(?![\d:])/g,""));
     if(text)return text.slice(0,150);
    }
   }
@@ -74,6 +77,7 @@ async function readCoursePage(options){
   const list=groups.get(row.parentElement)||[];if(!list.includes(row))list.push(row);groups.set(row.parentElement,list);
  }
  const best=[...groups.values()].sort((a,b)=>b.length-a.length)[0]||[];
+ rowSet=new Set(best.length>=2?best:[]);
  const rows=best.length>=2?best.slice(0,MAX_LINKS).map(row=>{
   const lines=(row.innerText||"").replace(/(?<![\d:])\d{1,2}:\d{2}(?::\d{2})?(?![\d:])/g,"\n").split("\n").map(t=>t.trim()).filter(Boolean);
   const a=row.closest("a[href]")||row.querySelector("a[href]");
