@@ -94,6 +94,8 @@
       parts[parts.length - 1] = "*";
       // Links de primeiro nível (/entrar, /cadastro, /planos) nunca são uma lista de aulas.
       if (parts.length < 3) continue;
+      // Etiquetas, categorias e buscas do catálogo também não.
+      if (parts.some((p) => /^(tags?|categorias?|category|categories|catalogo|catalog|busca|search|blog|autor|author)$/i.test(p))) continue;
       const key = parts.join("/");
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(l);
@@ -119,7 +121,9 @@
       url: location.href,
       title: clean(document.title),
       heading: clean(document.querySelector("h1")?.innerText),
-      player: !!document.querySelector("iframe[src], video"),
+      // Só conta como player um <video> ou um iframe de serviço de vídeo (não banners de cookies etc.).
+      player: !!document.querySelector("video") || [...document.querySelectorAll("iframe[src]")].some((f) =>
+        /mediadelivery\.net|b-cdn\.net|vimeo\.com|youtube(-nocookie)?\.com|pandavideo|wistia|jwplayer|vdocipher|cloudflarestream|mux\.com|vturb|scaleup|spotlightr|kinescope|brightcove|kaltura/i.test(f.getAttribute("src") || "")),
       locked: /desbloquear agora|assine para assistir|conte[uú]do bloqueado/i.test((document.querySelector("main") || document.body).innerText || ""),
       aulas: aulas.map((a, i) => ({ ...a, titulo: a.titulo || "Aula " + (i + 1) })),
     };

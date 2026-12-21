@@ -117,7 +117,10 @@ fetch("/v/N/playlist.m3u8?token=t&expires=1798000000").then(r => r.text()).then(
 
 // Página inicial antes do login: links de primeiro nível não podem virar "aulas".
 const HOME_HTML = `<!doctype html><title>Escola</title><nav><a href="/entrar">Entrar</a><a href="/cadastro">Comece grátis</a>
-<a href="/planos">Planos</a><a href="/blog">Blog</a></nav>`;
+<a href="/planos">Planos</a><a href="/blog">Blog</a></nav>
+<div><a href="/catalogo/contexto/tag/beginner">Iniciante</a><a href="/catalogo/contexto/tag/intermediate">Intermediário</a>
+<a href="/catalogo/contexto/tag/angular">Angular</a><a href="/catalogo/contexto/tag/ingles-2">Inglês</a></div>
+<iframe src="about:blank#consentcdn.cookiebot.com"></iframe>`;
 
 function listen(handler) {
   return new Promise((resolve) => { const s = http.createServer(handler); s.listen(0, "127.0.0.1", () => resolve(s)); });
