@@ -196,3 +196,10 @@ test("a stored structure is sanitized",()=>{
  assert.equal(s.source,"pagina");assert.equal(s.aulas[0].titulo,"Aula 1");assert.equal(s.aulas[0].link,"");assert.equal(s.aulas[1].ordem,2);
  assert.throws(()=>structureLib.sanitizeStructure({aulas:[]}),/vazia/);
 });
+test("API-like JSON with name/items is read as modules and lessons",()=>{
+ const api=JSON.stringify({data:{modules:[{title:"M1",items:[{id:"a1b2",name:"Aula A"},{id:"c3d4",name:"Aula B"}]},{title:"M2",items:[{id:"e5f6",name:"Aula C"}]}]}});
+ const s=structureLib.buildCourseStructure({url:"https://example.test/x/lesson/c3d4",json:[JSON.stringify({user:{name:"V"}}),api],links:[]});
+ assert.deepEqual(s.aulas.map(a=>[a.titulo,a.modulo]),[["Aula A","M1"],["Aula B","M1"],["Aula C","M2"]]);
+ assert.equal(structureLib.matchLesson(s,"https://example.test/x/lesson/c3d4","?"),1);
+ assert.throws(()=>structureLib.buildCourseStructure({url:"https://example.test/",json:[],links:[],stats:{links:1}}),/Diagnóstico: 0 JSON/);
+});

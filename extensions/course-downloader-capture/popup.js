@@ -195,7 +195,8 @@ bind("readStructure",async()=>{
  if(settings.course)$("course").value=settings.course;
  render();
  const p=structureProgress(structure,items);
- message("Estrutura lida: "+p.total+" aula(s)"+(p.modules?" em "+p.modules+" módulo(s)":"")+". Revise o resumo; se não for a lista de aulas, informe o seletor CSS dos links e leia de novo.");
+ const first=structure.aulas[0],last=structure.aulas[structure.aulas.length-1];
+ message("Estrutura lida: "+p.total+" aula(s)"+(p.modules?" em "+p.modules+" módulo(s)":"")+", de \""+first.titulo+"\" até \""+last.titulo+"\". Se não for a lista de aulas do curso, abra uma aula com a lista lateral aberta ou informe o seletor CSS dos links e leia de novo.");
 });
 bind("nextLesson",async()=>{
  if(!structure)throw Error("Leia a estrutura do curso primeiro.");

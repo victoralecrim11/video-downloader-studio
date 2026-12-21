@@ -2,14 +2,37 @@
 // captured playlist lands on the right lesson (guided capture). Nothing here reads video URLs or tokens.
 
 // Injected into the main frame of the tab. Must stay self-contained (no outside references).
-function readCoursePage(options){
- const MAX_JSON=5000000,MAX_TOTAL=8000000,MAX_LINKS=3000;
+// Sources, in order: JSON embedded in the page, the Next.js App Router payload (self.__next_f), JSON
+// responses the page already requested (re-read with GET, same credentials, no extra headers) and links.
+async function readCoursePage(options){
+ const MAX_JSON=5000000,MAX_TOTAL=16000000,MAX_LINKS=3000,MAX_API=40;
  const clean=t=>String(t||"").replace(/\s+/g," ").trim().slice(0,250);
  const json=[];let total=0;
- for(const s of document.querySelectorAll('script#__NEXT_DATA__,script[type="application/json"],script[type="application/ld+json"]')){
-  const text=s.textContent||"";
-  if(text.length<20||text.length>MAX_JSON||total+text.length>MAX_TOTAL)continue;
-  total+=text.length;json.push(text);
+ const stats={jsonScripts:0,rscChunks:0,apiTried:0,apiJson:0,links:0};
+ function keep(text){if(typeof text!=="string"||text.length<20||text.length>MAX_JSON||total+text.length>MAX_TOTAL)return false;total+=text.length;json.push(text);return true;}
+ for(const s of document.querySelectorAll('script#__NEXT_DATA__,script[type="application/json"],script[type="application/ld+json"]'))if(keep(s.textContent||""))stats.jsonScripts++;
+ let rsc="";
+ for(const s of document.scripts){
+  const text=s.textContent||"";if(!text.includes("__next_f"))continue;
+  for(const m of text.matchAll(/self\.__next_f\.push\(\[1,("(?:[^"\\]|\\.)*")\]\)/g)){try{rsc+=JSON.parse(m[1]);stats.rscChunks++;}catch{}}
+ }
+ // Flight payload lines look like `1a:{...}` or `2:["$","div",...]`; keep the JSON ones.
+ for(const line of rsc.split("\n")){const i=line.indexOf(":");const body=i>0&&i<8?line.slice(i+1):"";if(/^[\[{]/.test(body))keep(body);}
+ if(options?.api!==false){
+  const seen=new Set();
+  const entries=performance.getEntriesByType("resource").filter(e=>["fetch","xmlhttprequest"].includes(e.initiatorType)).reverse();
+  for(const e of entries){
+   if(seen.size>=MAX_API)break;
+   let url;try{url=new URL(e.name);}catch{continue;}
+   if(!/^https?:$/.test(url.protocol)||seen.has(url.href)||/\.(m3u8|mpd|ts|m4s|mp4|js|css|png|jpe?g|gif|svg|webp|woff2?)$/i.test(url.pathname)||/analytics|collect|track|sentry|hotjar|segment|clarity|google|facebook|doubleclick/i.test(url.hostname+url.pathname))continue;
+   seen.add(url.href);stats.apiTried++;
+   try{
+    const ctrl=new AbortController();const timer=setTimeout(()=>ctrl.abort(),8000);
+    const r=await fetch(url.href,{credentials:"include",signal:ctrl.signal,headers:{accept:"application/json"}});
+    clearTimeout(timer);
+    if(r.ok&&/json/i.test(r.headers.get("content-type")||"")&&keep(await r.text()))stats.apiJson++;
+   }catch{}
+  }
  }
  const headingSelector=options?.moduleSelector||"h2,h3,h4,h5,h6,summary,[role=heading],button,strong";
  function moduleOf(anchor){
@@ -36,7 +59,8 @@ function readCoursePage(options){
   if(url.origin!==location.origin)continue;
   links.push({href:url.origin+url.pathname+url.search,text:clean(a.textContent||a.getAttribute("title")||a.getAttribute("aria-label")),module:moduleOf(a)});
  }
- return {url:location.href,title:clean(document.title),heading:clean(document.querySelector("h1")?.textContent),json,links,custom:!!options?.lessonSelector};
+ stats.links=links.length;
+ return {url:location.href,title:clean(document.title),heading:clean(document.querySelector("h1")?.textContent),json,links,custom:!!options?.lessonSelector,stats};
 }
 
 const STRUCTURE_LIMIT=2000;
@@ -136,7 +160,10 @@ function buildCourseStructure(raw){
   result={source:"json",curso:best.curso||"",aulas};
  }
  result??=domStructure(raw);
- if(!result||!result.aulas.length)throw Error("Não encontrei a lista de aulas nesta página. Abra a página do curso com a lista de aulas visível ou informe o seletor CSS dos links das aulas.");
+ if(!result||!result.aulas.length){
+  const st=raw.stats||{};
+  throw Error("Não encontrei a lista de aulas nesta página. Abra uma aula com a lista lateral de aulas aberta e tente de novo, ou informe o seletor CSS dos links das aulas. Diagnóstico: "+(st.jsonScripts??0)+" JSON na página, "+(st.rscChunks??0)+" blocos Next.js, "+(st.apiJson??0)+"/"+(st.apiTried??0)+" respostas JSON relidas, "+(st.links??0)+" links.");
+ }
  const aulas=result.aulas.slice(0,STRUCTURE_LIMIT).map((a,i)=>({ordem:i+1,titulo:(a.titulo||"Aula "+(i+1)).slice(0,250),modulo:(a.modulo||"").slice(0,150),link:a.link||"",ids:(a.ids||[]).slice(0,4).map(x=>x.slice(0,200))}));
  return {source:result.source,curso:(result.curso||"").slice(0,250),pagina:pathOf(raw.url),aulas,limitada:result.aulas.length>STRUCTURE_LIMIT};
 }
