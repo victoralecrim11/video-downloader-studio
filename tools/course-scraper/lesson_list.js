@@ -1,0 +1,147 @@
+// Injected by course_scraper.py into the course page. Self-contained: evaluated as `(fn)(request)`.
+// request.mode = "read"  -> returns the lesson list shown on screen (rows with a duration, or lesson links).
+// request.mode = "click" -> clicks the lesson row whose title matches request.title (lists without links).
+// It reads only titles, durations, modules and same-site page links; never video URLs, tokens or cookies.
+(request) => {
+  const MAX = 3000;
+  const DURATION = /^\d{1,2}:\d{2}(:\d{2})?$/;
+  const INLINE_DURATION = /(?<![\d:])\d{1,2}:\d{2}(?::\d{2})?(?![\d:])/g;
+  const clean = (t) => String(t || "").replace(/\s+/g, " ").trim().slice(0, 250);
+  const norm = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const headingSelector = request.moduleSelector || "h2,h3,h4,h5,h6,summary,[role=heading],button,strong";
+
+  function sameSite(href) {
+    try {
+      const u = new URL(href, document.baseURI);
+      return /^https?:$/.test(u.protocol) && u.origin === location.origin ? u.origin + u.pathname + u.search : "";
+    } catch { return ""; }
+  }
+
+  // Rows that are not links (buttons/divs) but show a duration, like "Aula X 00:20:31" (Rocketseat).
+  function durationRows() {
+    const groups = new Map();
+    for (const el of document.body.querySelectorAll("*")) {
+      if (el.children.length || !DURATION.test((el.textContent || "").trim())) continue;
+      let row = el.parentElement;
+      for (let d = 0; row && row !== document.body && d < 6; d++, row = row.parentElement) {
+        const lines = (row.innerText || "").split("\n").map((t) => t.trim()).filter((t) => t && !DURATION.test(t));
+        if (lines.some((t) => /[A-Za-zÀ-ÿ]{3}/.test(t))) break;
+      }
+      if (!row || row === document.body || !row.parentElement) continue;
+      const list = groups.get(row.parentElement) || [];
+      if (!list.includes(row)) list.push(row);
+      groups.set(row.parentElement, list);
+    }
+    // Each module usually has its own list container: join the lists whose rows look the same
+    // (same tag and class) and keep page order.
+    const signature = (row) => row.tagName + "." + String(row.className || "") + ">" + row.parentElement.tagName + "." + String(row.parentElement.className || "");
+    const bySignature = new Map();
+    for (const list of groups.values()) {
+      if (list.length < 1) continue;
+      const key = signature(list[0]);
+      bySignature.set(key, (bySignature.get(key) || []).concat(list));
+    }
+    const best = [...bySignature.values()].sort((a, b) => b.length - a.length)[0] || [];
+    best.sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+    return best.length >= 2 ? best.slice(0, MAX) : [];
+  }
+
+  function rowTitle(row) {
+    const lines = (row.innerText || "").replace(INLINE_DURATION, "\n").split("\n").map((t) => t.trim()).filter(Boolean);
+    return clean(lines.sort((x, y) => y.length - x.length)[0]);
+  }
+  function rowDuration(row) {
+    const m = (row.innerText || "").match(INLINE_DURATION);
+    return m ? m[0] : "";
+  }
+
+  function moduleOf(anchor, rowSet) {
+    let node = anchor.parentElement;
+    for (let depth = 0; node && node !== document.body && depth < 10; depth++, node = node.parentElement) {
+      for (const h of node.querySelectorAll(headingSelector)) {
+        if (h.contains(anchor) || anchor.contains(h)) continue;
+        if ([...rowSet].some((r) => r.contains(h) || h.contains(r))) continue;
+        if (!(h.compareDocumentPosition(anchor) & Node.DOCUMENT_POSITION_FOLLOWING)) continue;
+        const first = String(h.innerText || h.textContent || "").split("\n").map((t) => t.trim())
+          .find((t) => /[A-Za-zÀ-ÿ]{2}/.test(t) && !/^\d+\s+aulas?\b/i.test(t));
+        const text = clean(String(first || "").replace(INLINE_DURATION, ""));
+        if (text) return text.slice(0, 150);
+      }
+    }
+    return "";
+  }
+
+  function lessonLinks() {
+    let anchors;
+    try {
+      anchors = request.lessonSelector
+        ? [...document.querySelectorAll(request.lessonSelector)].map((n) => (n.matches("a[href]") ? n : n.querySelector("a[href]"))).filter(Boolean)
+        : [...document.querySelectorAll("a[href]")];
+    } catch { throw Error("Seletor CSS das aulas inválido."); }
+    const unique = [];
+    const seen = new Set();
+    for (const a of anchors) {
+      const href = sameSite(a.getAttribute("href"));
+      if (!href || seen.has(href.split("?")[0])) continue;
+      seen.add(href.split("?")[0]);
+      unique.push({ a, href });
+    }
+    if (request.lessonSelector) return unique;
+    // Lesson links usually share one path template (/curso/x/aula/*); keep the biggest group.
+    const groups = new Map();
+    for (const l of unique) {
+      const parts = new URL(l.href).pathname.replace(/\/+$/, "").split("/");
+      parts[parts.length - 1] = "*";
+      const key = parts.join("/");
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(l);
+    }
+    const best = [...groups.values()].sort((a, b) => b.length - a.length)[0] || [];
+    return best.length >= 3 ? best.slice(0, MAX) : [];
+  }
+
+  function read() {
+    let rows = request.lessonSelector ? [] : durationRows();
+    const rowSet = new Set(rows);
+    let aulas = rows.map((row) => {
+      const a = row.closest("a[href]") || row.querySelector("a[href]");
+      return { titulo: rowTitle(row), duracao: rowDuration(row), modulo: moduleOf(row, rowSet), link: a ? sameSite(a.getAttribute("href")) : "" };
+    });
+    let source = "lista";
+    if (!aulas.length) {
+      source = "links";
+      aulas = lessonLinks().map((l) => ({ titulo: clean(l.a.innerText || l.a.textContent || l.a.getAttribute("title") || l.a.getAttribute("aria-label")).replace(INLINE_DURATION, "").trim(), duracao: rowDuration(l.a), modulo: moduleOf(l.a, rowSet), link: l.href }));
+    }
+    return {
+      source,
+      url: location.href,
+      title: clean(document.title),
+      heading: clean(document.querySelector("h1")?.innerText),
+      locked: /desbloquear agora|assine para assistir|conte[uú]do bloqueado/i.test((document.querySelector("main") || document.body).innerText || ""),
+      aulas: aulas.map((a, i) => ({ ...a, titulo: a.titulo || "Aula " + (i + 1) })),
+    };
+  }
+
+  function click() {
+    const want = norm(request.title);
+    const rows = request.lessonSelector ? [] : durationRows();
+    let target = rows.find((r) => norm(rowTitle(r)) === want);
+    if (!target && want) {
+      let best = null;
+      for (const el of document.body.querySelectorAll("a,button,[role=button],[role=link],li")) {
+        const text = norm(el.innerText);
+        if (!text.includes(want.slice(0, 60))) continue;
+        if (!best || el.innerText.length < best.innerText.length) best = el;
+      }
+      target = best;
+    }
+    if (!target && Number.isInteger(request.index) && rows[request.index]) target = rows[request.index];
+    if (!target) return false;
+    const clickable = target.closest("a,button,[role=button],[role=link]") || target.querySelector("a,button,[role=button],[role=link]") || target;
+    clickable.scrollIntoView({ block: "center" });
+    clickable.click();
+    return true;
+  }
+
+  return request.mode === "click" ? click() : read();
+}
