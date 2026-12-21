@@ -1,5 +1,5 @@
 <!doctype html><html lang="pt-BR"><meta charset="utf-8"><link rel="stylesheet" href="style.css"><title>Video Downloader Capture</title><body>
-<header><strong>Video Downloader Capture</strong><small>Studio Companion · Chrome / Edge / Chromium · 0.2.0</small></header>
+<header><strong>Video Downloader Capture</strong><small>Studio Companion · Chrome / Edge / Chromium · 0.4.0</small></header>
 <label>Curso<input id="course" placeholder="Nome do curso (opcional para exportar)"></label>
 <label><input type="checkbox" id="auto" checked> Sugerir módulo a partir da página</label>
 <label>Seletor CSS do título do módulo (opcional)<input id="moduleSelector" placeholder="[data-module-title]"></label><label>Módulo padrão (opcional)<input id="module" placeholder="Sem módulo definido"></label>
@@ -16,7 +16,12 @@
 <small>Requisições sem vínculo com a aba (tabId -1) são ignoradas. Nenhum acesso a Web Workers, cookies, chaves ou conteúdo protegido. Eventos não visíveis por falta de permissão não aparecem neste painel.</small>
 </details><label><input type="checkbox" id="authorized"> Tenho autorização para identificar e baixar este conteúdo, sem contornar proteção.</label>
 <div class="actions"><button id="start">Iniciar nesta aba</button><button id="stop">Pausar</button><button id="clear">Limpar lista</button></div>
+<fieldset id="structureBox"><legend>Estrutura do curso (captura guiada)</legend>
+<small>Na página do curso, com a lista de aulas visível, clique Ler estrutura. Depois abra as aulas: cada vídeo capturado entra na aula certa, com título e módulo do curso, e cada aula recebe um link só. A leitura usa os dados da página, os links visíveis e relê (só leitura) as respostas JSON que a página já pediu.</small>
+<label>Seletor CSS dos links das aulas (opcional)<input id="lessonSelector" placeholder="nav a[href*='/aula/']"></label>
+<div class="actions"><button id="readStructure">Ler estrutura do curso</button><button id="nextLesson">Abrir próxima aula pendente</button><button id="clearStructure">Limpar estrutura</button></div>
+<p id="structureState" role="status">Nenhuma estrutura lida.</p></fieldset>
 <p id="captureState" role="status"></p><small id="permissionState" aria-live="polite"></small><p id="status" role="status"></p><small id="scope" class="scope-lines"></small><small id="networkState" aria-live="polite"></small><small>Captura playlists HLS (.m3u8) e DASH (.mpd) e arquivos de vídeo ou áudio carregados pelo player (MP4, WebM, MKV, MOV, MP3, M4A, AAC, Ogg, Opus, WAV, FLAC). Inicie antes de reproduzir uma aula autorizada. Se o vídeo já estava aberto, reproduza novamente ou recarregue a página. A captura depende das permissões das origens do player e da mídia.</small><div class="actions"><button id="ping">Testar conexão com Studio</button></div><p id="connection" role="status">Conexão ainda não testada.</p><section id="items"></section>
 <div class="actions"><button id="txt">Exportar TXT</button><button id="json">Exportar JSON</button><button id="send">Enviar ao Studio</button></div>
 <small>A lista fica no armazenamento local do navegador por até 24h sem alterações (limpeza na próxima utilização). URLs podem conter tokens e não são criptografadas pela extensão. Use Limpar lista ao terminar. O JSON preserva módulos; TXT não. Sem nome de curso, o JSON usa Curso.</small>
-<script src="diagnostics.js"></script><script src="frame-diagnostics.js"></script><script src="session-status.js"></script><script src="media-types.js"></script><script src="origins.js"></script><script src="popup.js"></script></body></html>
+<script src="diagnostics.js"></script><script src="frame-diagnostics.js"></script><script src="session-status.js"></script><script src="media-types.js"></script><script src="origins.js"></script><script src="course-structure.js"></script><script src="popup.js"></script></body></html>

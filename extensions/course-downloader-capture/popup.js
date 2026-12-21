@@ -1,11 +1,11 @@
 const $=id=>document.getElementById(id);
-let items=[],session=null,settings={},statusRevision=0,lastActiveHere=false,registered=[];
+let items=[],session=null,settings={},structure=null,statusRevision=0,lastActiveHere=false,registered=[];
 function message(t){$("status").textContent=t;}
 async function refresh(){
  const data=await request("get");
- items=data.items||[];session=data.session||null;settings=data.settings||{};
+ items=data.items||[];session=data.session||null;settings=data.settings||{};structure=data.structure||null;
 }
-async function saveSettings(){settings={course:$("course").value.trim(),module:$("module").value.trim(),auto:$("auto").checked,moduleSelector:$("moduleSelector").value.trim(),origin:$("origin").value.trim(),formato:normalizeDownloadFormat($("formato").value)};await request("settings",{value:settings});}
+async function saveSettings(){settings={course:$("course").value.trim(),module:$("module").value.trim(),auto:$("auto").checked,moduleSelector:$("moduleSelector").value.trim(),lessonSelector:$("lessonSelector").value.trim(),origin:$("origin").value.trim(),formato:normalizeDownloadFormat($("formato").value)};await request("settings",{value:settings});}
 async function refreshRegistered(){
  registered=await loadOrigins(chrome.storage.local);
  $("registered").textContent="Origens cadastradas nas configurações: "+(registered.length?registered.join(", "):"nenhuma")+". Elas entram no escopo quando você inicia nesta aba.";
@@ -21,12 +21,13 @@ function render(){
  items.forEach((x,i)=>{
   if(x.modulo!==module){module=x.modulo;const h=document.createElement("h3");h.textContent=module||"Sem módulo definido";root.append(h);}
   const a=document.createElement("article");
-  const c=document.createElement("input");c.type="checkbox";c.checked=x.selected!==false;c.onchange=()=>edit(x.url,"selected",c.checked);a.append(c,document.createTextNode(" "+String(i+1).padStart(3,"0")+" · "+mediaLabel(x.tipo)));
+  const c=document.createElement("input");c.type="checkbox";c.checked=x.selected!==false;c.onchange=()=>edit(x.url,"selected",c.checked);a.append(c,document.createTextNode(" "+String(Number.isInteger(x.aula)?x.aula:i+1).padStart(3,"0")+" · "+mediaLabel(x.tipo)+(structure&&!Number.isInteger(x.aula)?" · fora da estrutura":"")));
   for(const [key,label] of [["titulo","Título"],["modulo","Módulo"]]){const l=document.createElement("label");l.textContent=label;const input=document.createElement("input");input.value=x[key]||"";input.onchange=()=>edit(x.url,key,input.value.trim());l.append(input);a.append(l);}
   for(const [label,delta] of [["↑",-1],["↓",1]]){const b=document.createElement("button");b.textContent=label;b.disabled=i+delta<0||i+delta>=items.length;b.onclick=()=>move(x.url,delta);a.append(b);}
   const b=document.createElement("button");b.textContent="Remover";b.onclick=()=>remove(x.url);a.append(b);root.append(a);
  });
 
+ renderStructure();
  updatePermissionStatus().catch(()=>{$("permissionState").textContent="Não foi possível verificar as permissões.";});
 }
 async function updatePermissionStatus(restoreAuthorization=false){
@@ -79,8 +80,8 @@ async function exportList(format){
 bind("txt",()=>exportList("txt"));bind("json",()=>exportList("json"));
 bind("send",async()=>{const result=await chrome.runtime.sendNativeMessage("com.coursestudio.capture",{type:"import",manifest:await manifest()});if(!result?.ok)throw Error(result?.error||"Host não aceitou a lista. Exporte JSON.");message("Lista enviada. Abra a aba Extensão do Studio e atualize a caixa de entrada.");});
 for(const f of DOWNLOAD_FORMATS){const o=document.createElement("option");o.value=f.id;o.textContent=f.label;$("formato").append(o);}
-(async()=>{await refresh();await refreshRegistered();for(const k of ["course","module","origin","moduleSelector"])$(k).value=settings[k]||"";$("formato").value=normalizeDownloadFormat(settings.formato);$("auto").checked=settings.auto!==false;render();await updatePermissionStatus(true);})().catch(e=>message(e.message));
-for(const k of ["course","module","origin","moduleSelector","auto","formato"])$(k).addEventListener("change",()=>saveSettings().then(updatePermissionStatus).catch(e=>message(e.message)));
+(async()=>{await refresh();await refreshRegistered();for(const k of ["course","module","origin","moduleSelector","lessonSelector"])$(k).value=settings[k]||"";$("formato").value=normalizeDownloadFormat(settings.formato);$("auto").checked=settings.auto!==false;render();await updatePermissionStatus(true);})().catch(e=>message(e.message));
+for(const k of ["course","module","origin","moduleSelector","lessonSelector","auto","formato"])$(k).addEventListener("change",()=>saveSettings().then(updatePermissionStatus).catch(e=>message(e.message)));
 bind("options",()=>chrome.runtime.openOptionsPage());
 
 $("ping").onclick=async()=>{
@@ -175,3 +176,41 @@ $("frameInventory").onclick=async()=>{
   message("Inventário concluído. Nenhuma permissão de origem foi concedida automaticamente.");
  }catch(e){message("Diagnóstico indisponível: "+e.message);}
 };
+function renderStructure(){
+ if(!structure){$("structureState").textContent="Nenhuma estrutura lida.";return;}
+ const p=structureProgress(structure,items);
+ const next=p.pending[0];
+ $("structureState").textContent="Estrutura: "+p.total+" aula(s)"+(p.modules?" em "+p.modules+" módulo(s)":"")+" ("+({json:"dados da página",lista:"lista de aulas da página"}[structure.source]||"links da página")+(structure.limitada?", limitada às primeiras":"")+") · "+p.captured+" capturada(s) · "+(next?"próxima pendente: "+String(next.ordem).padStart(3,"0")+" "+next.titulo:"todas capturadas")+".";
+}
+bind("readStructure",async()=>{
+ if(!$("authorized").checked)throw Error("Confirme a autorização antes de ler a estrutura.");
+ const [tab]=await chrome.tabs.query({active:true,currentWindow:true});
+ if(!tab?.url||!/^https?:/.test(tab.url))throw Error("Abra a página do curso (HTTP/HTTPS).");
+ await saveSettings();
+ const [result]=await chrome.scripting.executeScript({target:{tabId:tab.id,frameIds:[0]},args:[{lessonSelector:settings.lessonSelector||"",moduleSelector:settings.moduleSelector||""}],func:readCoursePage});
+ if(!result?.result)throw Error("Não foi possível ler a página. Recarregue a aba e tente de novo.");
+ const built=buildCourseStructure(result.result);
+ await request("structure",{value:built});
+ await refresh();
+ if(settings.course)$("course").value=settings.course;
+ render();
+ const p=structureProgress(structure,items);
+ const first=structure.aulas[0],last=structure.aulas[structure.aulas.length-1];
+ message("Estrutura lida: "+p.total+" aula(s)"+(p.modules?" em "+p.modules+" módulo(s)":"")+", de \""+first.titulo+"\" até \""+last.titulo+"\". Se não for a lista de aulas do curso, abra uma aula com a lista lateral aberta ou informe o seletor CSS dos links e leia de novo.");
+});
+bind("nextLesson",async()=>{
+ if(!structure)throw Error("Leia a estrutura do curso primeiro.");
+ const next=structureProgress(structure,items).pending[0];
+ if(!next)throw Error("Todas as aulas já foram capturadas.");
+ const [tab]=await chrome.tabs.query({active:true,currentWindow:true});
+ if(!tab?.url||(structure.pagina&&httpOrigin(tab.url)!==httpOrigin(structure.pagina)))throw Error("Abra esta extensão na aba do curso.");
+ // The next playlist seen in this tab belongs to this lesson when the page itself does not say which one is open.
+ await request("expect",{value:next.ordem});
+ if(next.link&&httpOrigin(next.link)===httpOrigin(tab.url))await chrome.tabs.update(tab.id,{url:next.link});
+ else{
+  const [clicked]=await chrome.scripting.executeScript({target:{tabId:tab.id,frameIds:[0]},args:[next.titulo],func:clickLessonRow});
+  if(!clicked?.result)throw Error("Não achei \""+next.titulo+"\" na lista da página. Clique nela manualmente; o próximo vídeo capturado vai para essa aula.");
+ }
+ message("Abrindo "+String(next.ordem).padStart(3,"0")+" "+next.titulo+". Reproduza o vídeo para capturar.");
+});
+bind("clearStructure",async()=>{if(confirm("Limpar a estrutura do curso? As aulas capturadas continuam na lista.")){await mutate("clearStructure");render();message("Estrutura removida.");}});
