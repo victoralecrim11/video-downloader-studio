@@ -115,6 +115,10 @@ const EMBED_HTML = `<!doctype html><html><body><video></video><script>
 fetch("/v/N/playlist.m3u8?token=t&expires=1798000000").then(r => r.text()).then(() => fetch("/v/N/720p/video.m3u8?token=t"));
 </script></body></html>`;
 
+// Página inicial antes do login: links de primeiro nível não podem virar "aulas".
+const HOME_HTML = `<!doctype html><title>Escola</title><nav><a href="/entrar">Entrar</a><a href="/cadastro">Comece grátis</a>
+<a href="/planos">Planos</a><a href="/blog">Blog</a></nav>`;
+
 function listen(handler) {
   return new Promise((resolve) => { const s = http.createServer(handler); s.listen(0, "127.0.0.1", () => resolve(s)); });
 }
@@ -145,7 +149,7 @@ test("ponta a ponta: lista de botões, player em outra origem que exige o Refere
   playerOrigin = `http://localhost:${player.address().port}`;
   const course = await listen((req, res) => {
     res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Set-Cookie": "sessao=abc; Path=/" });
-    res.end(COURSE_HTML.replace("PLAYER", playerOrigin));
+    res.end(req.url === "/" ? HOME_HTML : COURSE_HTML.replace("PLAYER", playerOrigin));
   });
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "scraper-"));
   t.after(() => { player.close(); course.close(); fs.rmSync(tmp, { recursive: true, force: true }); });
@@ -174,4 +178,7 @@ test("ponta a ponta: lista de botões, player em outra origem que exige o Refere
   assert.equal(await cs.main([...base, "--aulas", "4", "--saida", partial, "--curso", "X"]), 0);
   assert.deepEqual(JSON.parse(fs.readFileSync(partial, "utf8")).aulas.map((a) => [a.ordem, a.titulo]), [[4, "Primeiro projeto"]]);
   assert.equal(await cs.main([...base, "--somente-lista"]), 0);
+
+  const home = [`http://127.0.0.1:${course.address().port}/`, ...base.slice(1), "--tempo-lista", "3"];
+  assert.equal(await cs.main([...home, "--somente-lista"]), 3); // nenhuma lista de aulas na página inicial
 });

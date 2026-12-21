@@ -92,6 +92,8 @@
     for (const l of unique) {
       const parts = new URL(l.href).pathname.replace(/\/+$/, "").split("/");
       parts[parts.length - 1] = "*";
+      // Links de primeiro nível (/entrar, /cadastro, /planos) nunca são uma lista de aulas.
+      if (parts.length < 3) continue;
       const key = parts.join("/");
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(l);
@@ -117,6 +119,7 @@
       url: location.href,
       title: clean(document.title),
       heading: clean(document.querySelector("h1")?.innerText),
+      player: !!document.querySelector("iframe[src], video"),
       locked: /desbloquear agora|assine para assistir|conte[uú]do bloqueado/i.test((document.querySelector("main") || document.body).innerText || ""),
       aulas: aulas.map((a, i) => ({ ...a, titulo: a.titulo || "Aula " + (i + 1) })),
     };

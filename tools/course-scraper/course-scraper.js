@@ -193,7 +193,9 @@ async function waitForList(page, opts, timeoutSeconds) {
   while (now() < deadline) {
     try {
       last = await evaluateList(page, opts);
-      if ((last.aulas || []).length >= 2) {
+      // Com --login, só aceita a lista de uma aula aberta (linhas com duração ou player na página), para não
+      // confundir os links da página inicial/login com aulas enquanto você ainda está entrando.
+      if ((last.aulas || []).length >= 2 && (!opts.login || last.source === "lista" || last.player)) {
         await sleep(1000); // a lista costuma terminar de renderizar logo depois
         return await evaluateList(page, opts);
       }
