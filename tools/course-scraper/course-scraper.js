@@ -407,7 +407,9 @@ async function run(opts) {
     if (failed.length) log(`Sem link: ${failed.map((r) => pad(r.ordem)).join(", ")}  (rode de novo com --aulas para tentar só essas)`);
     const expiries = results.map((r) => r.expira).filter(Boolean).sort();
     if (expiries.length) log(`Os links expiram a partir de ${expiries[0]} (UTC). Importe no Studio e baixe antes disso.`);
-    log("O arquivo contém cookies da sua sessão: não compartilhe e apague depois de importar.");
+    const withCookie = manifest.aulas.some((a) => a.cabecalhos && a.cabecalhos.Cookie);
+    log(withCookie ? "O arquivo contém cookies da sua sessão e links com token: não compartilhe e apague depois de importar."
+      : "Os links têm token de acesso: não compartilhe o arquivo e apague depois de importar.");
     return 0;
   } finally {
     await close();
