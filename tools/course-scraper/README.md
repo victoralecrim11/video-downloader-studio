@@ -38,7 +38,7 @@ Primeira vez (faz login num perfil próprio, que fica salvo em `~/.video-downloa
 py course_scraper.py "https://app.rocketseat.com.br/.../aula/primeira-aula" --login
 ```
 
-1. A janela abre na URL. Faça login, abra uma aula do curso com a lista **Conteúdo** visível e pressione Enter no terminal.
+1. A janela abre na URL. Faça login e abra uma aula do curso com a lista **Conteúdo** visível; a captura começa sozinha quando a lista aparece (espera até 15 minutos).
 2. Ele lê a lista (título, duração, módulo), clica aula por aula e espera a playlist de cada uma.
 3. Grava `<curso>.json` na pasta atual. Importe no Studio.
 

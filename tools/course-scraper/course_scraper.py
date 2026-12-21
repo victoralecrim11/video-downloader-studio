@@ -417,13 +417,15 @@ def run(args: argparse.Namespace) -> int:
                 context.route(MEDIA_URL, lambda route: route.continue_())
             log(f"Abrindo {args.url}")
             page.goto(args.url, wait_until="domcontentloaded")
+            list_timeout = args.tempo_lista
             if args.login:
-                log("Faça login e abra a página do curso (com a lista de aulas visível) na janela do navegador.")
-                input("Quando a lista de aulas estiver na tela, pressione Enter aqui... ")
+                list_timeout = max(list_timeout, 900)
+                log("Faça login e abra uma aula do curso, com a lista de aulas visível, na janela do navegador."
+                    " A captura começa sozinha quando a lista aparecer (espera até 15 min).")
             if args.expandir_modulos:
                 log(f"Seções abertas: {expand_modules(page)}")
                 page.wait_for_timeout(1500)
-            listing = wait_for_list(page, args, args.tempo_lista)
+            listing = wait_for_list(page, args, list_timeout)
             lessons = listing.get("aulas", [])
             if not lessons:
                 log("Não encontrei a lista de aulas na tela. Abra uma aula com a lista lateral visível (use --login),"
@@ -476,7 +478,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--curso", help="Nome do curso no JSON (padrão: tirado do título da página)")
     ap.add_argument("--saida", help="Arquivo JSON de saída (padrão: <curso>.json na pasta atual)")
     ap.add_argument("--aulas", help="Quais aulas capturar, pela posição na lista: 1-5,8,10-  (padrão: todas)")
-    ap.add_argument("--login", action="store_true", help="Pausa para você fazer login e abrir o curso antes de começar")
+    ap.add_argument("--login", action="store_true", help="Espera (até 15 min) você fazer login e abrir uma aula com a lista visível")
     ap.add_argument("--perfil", default=str(DEFAULT_PROFILE), help=f"Pasta do perfil do navegador (padrão: {DEFAULT_PROFILE})")
     ap.add_argument("--navegador", default="chrome", choices=["chrome", "msedge", "chromium"], help="Navegador instalado a usar (padrão: chrome)")
     ap.add_argument("--executavel", help="Caminho de um Chromium/Chrome específico")
