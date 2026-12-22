@@ -188,6 +188,20 @@ public sealed record CourseManifest(string Curso, string? Modulo, List<Lesson> A
         return ordered.Select(a=>selected.Contains(a.Ordem)?a with {Modulo=$"{prefix.Trim()} {number}"}:a).ToList();
     }
 
+    /// <summary>Prefixa cada módulo com a ordem em que ele aparece no curso: "01 - Fundamentos", "02 - Comunicação".
+    /// Módulos vazios e já numerados ("1 - x", "01. x", "Módulo 3") ficam como estão.</summary>
+    public static List<Lesson> NumberModules(IEnumerable<Lesson> lessons)
+    {
+        var list = lessons.ToList();
+        var names = list.Select(a => a.Modulo?.Trim()).Where(n => !string.IsNullOrEmpty(n)).Distinct(StringComparer.Ordinal).ToList();
+        if (names.Count == 0 || names.All(AlreadyNumbered)) return list;
+        var width = Math.Max(2, names.Count.ToString(System.Globalization.CultureInfo.InvariantCulture).Length);
+        var numbered = names.Select((n, i) => (n!, $"{(i + 1).ToString(System.Globalization.CultureInfo.InvariantCulture).PadLeft(width, '0')} - {n}"))
+            .ToDictionary(p => p.Item1, p => p.Item2, StringComparer.Ordinal);
+        return list.Select(a => a.Modulo?.Trim() is { Length: > 0 } n ? a with { Modulo = numbered[n] } : a).ToList();
+    }
+    private static bool AlreadyNumbered(string? name) => name != null && System.Text.RegularExpressions.Regex.IsMatch(name, @"^\d+\s*[-.)_]|\b(m[oó]dulo|n[ií]vel|module|level)\s+\d+\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
     public static List<Lesson> ApplyModules(IEnumerable<Lesson> lessons, string prefix, int start, int perModule)
     {
         if (string.IsNullOrWhiteSpace(prefix) || start < 1 || perModule < 1)

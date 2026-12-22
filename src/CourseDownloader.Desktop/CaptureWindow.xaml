@@ -12,6 +12,7 @@
         <ComboBox x:Name="Browser" MinWidth="180" SelectedIndex="0" AutomationProperties.Name="Navegador"><ComboBoxItem Content="Google Chrome"/><ComboBoxItem Content="Microsoft Edge"/></ComboBox>
         <CheckBox x:Name="Modules" Foreground="{DynamicResource StudioText}" Content="Separar as aulas em subpastas por módulo" VerticalAlignment="Center" Margin="20,0,0,0" ToolTip="Desmarcado (padrão): todas as aulas ficam direto na pasta escolhida. Marcado: uma subpasta por módulo do curso."/>
       </WrapPanel>
+      <CheckBox x:Name="NumberModules" Foreground="{DynamicResource StudioText}" Content="Numerar as subpastas na ordem do curso (01 - , 02 - ...)" IsChecked="True" IsEnabled="{Binding IsChecked, ElementName=Modules}" Margin="0,8,0,0" ToolTip="Ex.: &quot;01 - Fundamentos de Microsserviços&quot;, &quot;02 - Comunicação entre microsserviços&quot;. Assim as pastas ficam na ordem do curso."/>
       <ProgressBar x:Name="Progress" Height="8" Margin="0,12,0,0" Minimum="0" Maximum="1"/>
       <TextBlock x:Name="Message" Foreground="{DynamicResource StudioText}" TextWrapping="Wrap" Margin="0,8,0,8"/>
     </StackPanel>

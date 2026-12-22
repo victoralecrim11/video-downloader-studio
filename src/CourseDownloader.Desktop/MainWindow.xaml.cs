@@ -261,6 +261,9 @@ public partial class MainWindow : Window
         ModuleName.Text = manifest.Modulo ?? "";
         if (manifest.Formato != null) DownloadFormat.SelectedIndex = OutputFormats.All.ToList().IndexOf(OutputFormats.Parse(manifest.Formato));
         foreach (var lesson in manifest.Aulas) rows.Add(new(lesson));
+        var (titleWeight, moduleWeight) = LibraryColumns.Weights(manifest.Aulas);
+        TitleColumn.Width = new System.Windows.Controls.DataGridLength(titleWeight, System.Windows.Controls.DataGridLengthUnitType.Star);
+        ModuleColumn.Width = new System.Windows.Controls.DataGridLength(moduleWeight, System.Windows.Controls.DataGridLengthUnitType.Star);
         Summary.Text = $"{rows.Count} aula(s) importada(s){CourseManifestText.DuplicatesRemoved(manifest)}. Confira títulos e ordem.";
         Progress.Value = 0;
         Metrics.Text = "Ativos: 0 | Velocidade: - | Restante: -";
@@ -488,18 +491,29 @@ public partial class MainWindow : Window
         LessonGrid.Items.Refresh(); ScanExisting();
         Summary.Text = $"{modules.Count} aulas distribuídas; {moved} MP4 movidos. Confira os módulos antes de baixar.";
     });
+    private CaptureWindow? captureWindow;
     private void CaptureClick(object sender, RoutedEventArgs e)
     {
         Try(() =>
         {
             if (cancellation != null) { MessageBox.Show(this, "Aguarde o término dos downloads."); return; }
-            var dialog = new CaptureWindow(InstalledVersion, RemoveDuplicates) { Owner = this };
-            if (dialog.ShowDialog() != true || dialog.Result is not { } result) return;
+            if (captureWindow != null) { captureWindow.Activate(); return; }
+            // Janela não modal: o Studio continua livre (mover, redimensionar) enquanto o navegador captura.
+            var dialog = captureWindow = new CaptureWindow(InstalledVersion, RemoveDuplicates) { Owner = this };
+            dialog.Closed += (_, _) => { captureWindow = null; Try(() => ImportCapture(dialog)); };
+            dialog.Show();
+        });
+    }
+    private void ImportCapture(CaptureWindow dialog)
+    {
+        {
+            if (dialog.Result is not { } result) return;
+            if (cancellation != null) { Summary.Text = "Captura descartada: há downloads em andamento. Capture de novo quando terminarem."; return; }
             if (rows.Count > 0 && MessageBox.Show(this, $"Substituir a lista atual por {result.Manifest.Aulas.Count} aulas de {result.Manifest.Curso}? Nenhum vídeo será excluído.", "Importar captura", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
             { Summary.Text = "Captura descartada; a lista atual foi mantida."; return; }
             LoadManifest(result.Manifest);
             Summary.Text = result.Summary;
-        });
+        }
     }
     private void ImportClick(object sender, RoutedEventArgs e)
     {

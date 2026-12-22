@@ -26,7 +26,8 @@ public sealed record CaptureEvent(string Kind, int Current = 0, int Total = 0, s
     };
 }
 
-public sealed record CaptureOptions(string Url, string Browser = "chrome", bool Modules = false);
+/// <param name="NumberModules">Com <paramref name="Modules"/>, prefixa cada módulo com a posição dele no curso ("01 - Fundamentos").</param>
+public sealed record CaptureOptions(string Url, string Browser = "chrome", bool Modules = false, bool NumberModules = true);
 
 public sealed record CaptureResult(CourseManifest Manifest, int Captured, int Total, IReadOnlyList<int> Missing, DateTimeOffset? Expires)
 {
@@ -324,6 +325,7 @@ public static class CourseCapture
             var imported = JsonSerializer.Deserialize<CourseManifest>(await File.ReadAllTextAsync(output, token),
                 new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? throw new FormatException("JSON vazio.");
             var manifest = CourseManifest.PreserveMetadata(imported, null, null, removeDuplicateUrls: removeDuplicateUrls);
+            if (options.Modules && options.NumberModules) manifest = manifest with { Aulas = CourseManifest.NumberModules(manifest.Aulas) };
             var total = finished?.Total ?? manifest.Aulas.Count;
             return new(manifest, manifest.Aulas.Count, total, finished?.Missing ?? [], finished?.Expires);
         }
