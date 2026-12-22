@@ -18,6 +18,8 @@ Para publicação local, defina a variável de ambiente CourseStudioOAuthConfig 
 
 ## Atualizador
 
+A versão instalada aparece no cabeçalho do Studio, em todas as abas, e em Configurações como **Versão instalada**, no Windows e no Linux.
+
 A consulta lê o arquivo `SHA256SUMS.txt` da última release estável pelo endereço público de download (`releases/latest/download/SHA256SUMS.txt`), que não usa a API REST do GitHub e, por isso, não consome a cota de 60 consultas por hora por IP. O redirecionamento informa a versão, o arquivo informa o SHA-256 de cada pacote e o tamanho vem do cabeçalho do próprio pacote. A API continua apenas como reserva, quando esse caminho não dá uma resposta definitiva (por exemplo, repositório renomeado). Todas as releases precisam continuar publicando `SHA256SUMS.txt`. Versões instaladas anteriores a essa mudança ainda consultam somente a API até serem atualizadas. A instalação de motores externos (FFmpeg e N_m3u8DL-RE) também continua usando a API.
 
 Na reserva pela API, a consulta distingue ausência de release oficial (HTTP 404), ausência de atualização compatível, limite da API (HTTP 403 com cota esgotada ou 429), acesso recusado, indisponibilidade, falha de rede e resposta inválida. Quando a cota se esgota, exibe o horário de nova tentativa informado pelo GitHub e evita novas consultas até esse horário durante a execução do Studio. Não use tokens pessoais embutidos. A página de releases pode abrir normalmente mesmo quando a API está temporariamente limitada. Builds do Actions não são releases estáveis.

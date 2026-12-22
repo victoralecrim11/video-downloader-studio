@@ -14,7 +14,7 @@ public sealed record ReleaseCheckResult(ReleaseCheckState State,StudioUpdate? Up
     {
         ReleaseCheckState.NoPublishedRelease=>$"Versão {installed.ToString(3)}. Nenhuma release oficial disponível no GitHub.",
         ReleaseCheckState.NoCompatibleUpdate=>$"Versão {installed.ToString(3)}. Nenhuma versão estável mais recente com pacote compatível.",
-        ReleaseCheckState.Available when Update!=null=>$"Nova versão {Update.Version} disponível ({Update.Size/1048576d:0.#} MiB).",
+        ReleaseCheckState.Available when Update!=null=>$"Nova versão {Update.Version} disponível ({Update.Size/1048576d:0.#} MiB). Você está na {installed.ToString(3)}.",
         ReleaseCheckState.RateLimited=>RetryAt is { } retry?$"Limite de consultas do GitHub atingido. Tente novamente após {retry.ToLocalTime():dd/MM HH:mm}.":"Limite de consultas do GitHub atingido. Tente novamente mais tarde.",
         ReleaseCheckState.AccessDenied=>"A API do GitHub recusou o acesso. Confira permissões ou restrições da rede.",
         ReleaseCheckState.ServiceUnavailable=>"O serviço de atualizações do GitHub está temporariamente indisponível.",

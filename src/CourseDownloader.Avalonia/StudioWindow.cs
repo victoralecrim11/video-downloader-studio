@@ -186,6 +186,7 @@ public sealed class StudioWindow : Window
         return new ScrollViewer{Content=new StackPanel{Margin=new Thickness(18),Spacing=12,Children={
             new TextBlock{Text="Atualizações e preferências",FontSize=22,FontWeight=Avalonia.Media.FontWeight.SemiBold},
             Help("Verifique, baixe e instale versões estáveis do GitHub. Passe o mouse nos controles para saber o que cada opção faz."),
+            new TextBlock{Text="Versão instalada: "+InstalledVersion.ToString(3),FontWeight=Avalonia.Media.FontWeight.SemiBold},
             updateStatus,updateProgress,new WrapPanel{Children={checkUpdate,downloadUpdate,installUpdate,cancelUpdate,copyUpdateCommand,releases,notices,dependencies}},dependencyStatus,
             new TextBlock{Text="Somente versões estáveis oficiais. O pacote é baixado do GitHub e verificado automaticamente no cache local. Arquivos portáteis ZIP/TAR.GZ exigem um destino de instalação separado. Ao clicar em Instalar atualização, guarde alterações da biblioteca: nos formatos não portáteis, o aplicativo fechará e abrirá o instalador. Pacotes Arch/DEB substituem a versão instalada, removendo os arquivos obsoletos, e pedem confirmação e senha pelo gerenciador do sistema. Com o repositório assinado configurado, a instalação nativa também atualiza pelo terminal: sudo pacman -Syu (Arch/CachyOS), sudo apt update && sudo apt full-upgrade (Debian, Ubuntu, Kubuntu, Mint) ou sudo dnf upgrade --refresh video-downloader-studio (Fedora); feche o Studio antes. Executável único e AppImage mantêm backup. TAR.GZ instala em uma nova pasta ao lado do pacote baixado, preservando a edição atual.",TextWrapping=Avalonia.Media.TextWrapping.Wrap}
         }}};
@@ -439,7 +440,7 @@ public sealed class StudioWindow : Window
         theme.Click += (_, _) => { if (Application.Current is { } app) {app.RequestedThemeVariant = app.RequestedThemeVariant == ThemeVariant.Dark ? ThemeVariant.Light : ThemeVariant.Dark; if(!Program.VerifyUi)SaveTheme(app.RequestedThemeVariant);} };
         DockPanel.SetDock(theme,Dock.Right); header.Children.Add(theme);
         updatesHeader.Click+=(_,_)=>tabs.SelectedIndex=3;DockPanel.SetDock(updatesHeader,Dock.Right);header.Children.Add(updatesHeader);
-        header.Children.Add(new StackPanel{Spacing=2,Children={new TextBlock { Text = "VIDEO DOWNLOADER STUDIO", FontSize = 19, FontWeight = Avalonia.Media.FontWeight.Bold },new TextBlock{Text="Linux • "+Program.AppVersion.ToString(3)+" • Prévia multiplataforma",FontSize=12}}});
+        header.Children.Add(new StackPanel{Spacing=2,Children={new TextBlock { Text = "VIDEO DOWNLOADER STUDIO", FontSize = 19, FontWeight = Avalonia.Media.FontWeight.Bold },new TextBlock{Text="Versão "+InstalledVersion.ToString(3)+" • Linux • Prévia multiplataforma",FontSize=12}}});
         var layout = new DockPanel(); DockPanel.SetDock(header,Dock.Top); layout.Children.Add(header); layout.Children.Add(tabs);
         Content = layout; Refresh();
         destinationReady=true;

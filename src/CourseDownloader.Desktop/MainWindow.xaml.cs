@@ -210,6 +210,8 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        HeaderVersion.Text="Versão "+InstalledVersion.ToString(3)+" • "+HeaderVersion.Text;
+        SettingsVersion.Text="Versão instalada: "+InstalledVersion.ToString(3);
         RefreshDependencyButton();
         Activated+=(_,_)=>{if(!dependencyInstalling)RefreshDependencyButton();};
         LibraryLayout.SizeChanged+=(_,_)=>ResizeLibrarySettings();

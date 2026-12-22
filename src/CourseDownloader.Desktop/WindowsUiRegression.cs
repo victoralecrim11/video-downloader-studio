@@ -83,6 +83,10 @@ internal static class WindowsUiRegression
                 Require(Part<Border>(check,"CheckChrome").ActualHeight>=16,"Checkbox collapsed.");
                 var start=(Button)window.FindName("StartButton");
                 Require(Color(Part<Border>(start,"ButtonChrome").Background)=="#ff1d4ed8","Primary action palette mismatch.");
+                var installed=window.GetType().Assembly.GetName().Version!.ToString(3);
+                var headerVersion=(TextBlock)window.FindName("HeaderVersion");
+                Require(headerVersion.Text.StartsWith("Versão "+installed+" ",StringComparison.Ordinal)&&headerVersion.ActualHeight>0,"Installed version missing from header: "+headerVersion.Text);
+                Require(((TextBlock)window.FindName("SettingsVersion")).Text=="Versão instalada: "+installed,"Installed version missing from settings.");
                 var header=Part<System.Windows.Controls.Primitives.TabPanel>(tabs,"HeaderPanel");
                 foreach(TabItem item in tabs.Items)
                 {
