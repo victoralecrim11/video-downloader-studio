@@ -620,6 +620,9 @@ public partial class MainWindow : Window
                     }
                     finally { dialog.Close(); }
                 }
+                var capture = new CaptureWindow(InstalledVersion, RemoveDuplicates) { Owner = this, ShowInTaskbar = false };
+                try { capture.Show(); WindowsUiRegression.VerifyCapture(capture, dark); }
+                finally { capture.Close(); }
             }
         }
         finally { ApplyTheme(original); }

@@ -63,6 +63,31 @@ internal static class WindowsUiRegression
         using var output=File.Create(Path.Combine(folder,name+".png"));
         encoder.Save(output);
     }
+    /// <summary>Janela de captura: botões do rodapé alinhados, com a mesma altura e, como os campos, inteiros dentro da margem.</summary>
+    internal static void VerifyCapture(Window window,bool dark)
+    {
+        foreach(var (width,height) in new[]{(window.Width,window.Height),(window.MinWidth,window.MinHeight)})
+        {
+            window.Width=width;window.Height=height;Layout(window);
+            var root=(FrameworkElement)window.Content; // o Grid: ActualWidth/Height já sem a margem da janela
+            Rect Bounds(string name)
+            {
+                var element=(FrameworkElement)window.FindName(name);
+                return element.TransformToAncestor(root).TransformBounds(new Rect(element.RenderSize));
+            }
+            var close=Bounds("CloseButton");var start=Bounds("StartButton");
+            Require(Math.Abs(close.Top-start.Top)<0.6&&Math.Abs(close.Height-start.Height)<0.6,$"Capture buttons misaligned: {close} / {start}");
+            Require(Math.Abs(start.Right-Bounds("Url").Right)<0.6,$"Capture button not aligned to the fields: {start} / {Bounds("Url")}");
+            foreach(var name in new[]{"Url","Browser","OpenBrowser","SetupUrl","CopySetupUrl","Log","CloseButton","StartButton"})
+            {
+                var bounds=Bounds(name);
+                Require(bounds.Width>0&&bounds.Height>0&&bounds.Left>=-0.6&&bounds.Top>=-0.6&&bounds.Right<=root.ActualWidth+0.6&&bounds.Bottom<=root.ActualHeight+0.6,
+                    $"Capture control clipped at {width}x{height}: {name} {bounds} in {root.ActualWidth}x{root.ActualHeight}");
+            }
+            Require(Bounds("Log").Height>=60,$"Capture log collapsed at {width}x{height}: {Bounds("Log")}");
+            Save(window,$"capture-{width:0}x{height:0}-{(dark?"dark":"light")}");
+        }
+    }
     internal static void Verify(Window window,TabControl tabs,Action<bool> theme,FrameworkElement extension,FrameworkElement youtube,bool originalTheme)
     {
         var oldWidth=window.Width;var oldHeight=window.Height;var oldState=window.WindowState;var oldTab=tabs.SelectedIndex;
