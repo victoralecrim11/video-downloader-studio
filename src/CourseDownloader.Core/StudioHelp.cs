@@ -86,6 +86,7 @@ public static class StudioHelp
         "Abrir GitHub Releases" => "Abre as releases oficiais no navegador.",
         "Copiar comando de atualização" => "Copia o comando de terminal que atualiza a instalação nativa (pacman, apt ou dnf) pelo repositório assinado do Studio.",
         "Salvar avisos de licenças" => "Exporta os avisos e licenças das dependências.",
+        "Nova janela" => "Abre outra janela com lista, pasta de destino e downloads próprios, para baixar em várias pastas ao mesmo tempo. O limite de downloads simultâneos vale para cada janela.",
         "Alternar tema" => "Troca entre os temas claro e escuro.",
         _ => option
     };

@@ -54,6 +54,12 @@ Use o switch arredondado de tema no cabeçalho (lua e indicador roxo no modo esc
 ## Fila dinamica de downloads
 No Windows, o seletor aceita qualquer número inteiro positivo ou Ilimitado. No Linux, oferece 1, 2, 3, 4, 6, 8, 16, Ilimitado e Personalizado (inteiro positivo). O padrao e 2; acima de 8 e no modo ilimitado ha confirmacao de risco. A fila libera uma vaga assim que uma aula termina; os nomes numerados preservam a ordem original. Cada motor usa 4 threads por aula. O limite opcional em Mbps é por download HLS, não global. As novas tentativas sao configuraveis de 0 a 3, com espera crescente.
 Selecione uma aula e use Pausar aula ou Retomar aula. Pausar encerra o processo daquela aula e conserva os fragmentos existentes; retomar reinicia o motor e o reaproveitamento dos fragmentos depende dele. Cancelar encerra a fila inteira. A telemetria usa a saida do motor: quando nao houver dados, mostra um traco; a estimativa agregada considera apenas downloads ativos e nao a fila inteira. O progresso individual pode refletir a faixa de audio ou video atualmente reportada, nao uma estimativa exata de todo o arquivo. O modo ilimitado nao remove cotas ou limites do servidor, da rede, do sistema ou do dispositivo.
+## Várias pastas ao mesmo tempo
+
+Clique em **Nova janela**, no cabeçalho, para baixar outro curso em outra pasta enquanto a janela atual continua baixando. Cada janela tem lista, pasta de destino, fila, pausa e cancelamento próprios, e o título mostra a pasta escolhida. O limite de downloads simultâneos vale para cada janela: duas janelas com limite 2 baixam até 4 aulas ao mesmo tempo.
+
+A nova janela começa vazia. Se a janela de origem usa a própria pasta do curso, a nova sugere a pasta acima dela; escolha outra em Procurar. O Studio recusa iniciar um download, união ou renomeação numa pasta que outra janela está usando. YouTube Studio, atualizações, dependências e a pasta lembrada para a próxima abertura ficam só na janela principal. Fechar a principal fecha as extras; se alguma ainda estiver baixando, o Studio avisa e mantém tudo aberto.
+
 ## Versão portátil
 Consulte [PORTABLE.md](PORTABLE.md) para baixar a publicação self-contained Windows x64 gerada no GitHub Actions.
 

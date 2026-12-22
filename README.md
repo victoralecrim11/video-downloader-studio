@@ -29,6 +29,7 @@ Capturas reais da interface Windows (WPF) e Linux (Avalonia) são produzidas pel
 | --- | --- |
 | Biblioteca | Importação TXT, CSV e JSON; edição em lote de títulos e módulos; organização e renomeação de MP4 locais. |
 | Downloads | Fila simultânea configurável, progresso, velocidade, tempo restante, pausa, cancelamento e limpeza de temporários concluídos. |
+| Várias pastas ao mesmo tempo | O botão **Nova janela** abre outra janela com lista, pasta de destino e downloads próprios, enquanto as outras continuam baixando. Duas janelas não gravam na mesma pasta ao mesmo tempo. |
 | Ao vivo | Detecta playlists HLS ao vivo (sem `#EXT-X-ENDLIST`), manifestos DASH ao vivo (`.mpd` com `type="dynamic"`) e lives do YouTube em andamento; grava em tempo real com N_m3u8DL-RE ou yt-dlp e salva com **Parar e salvar** ou quando a live termina. Veja [docs/LIVE-RECORDING.md](docs/LIVE-RECORDING.md). |
 | Outros sites | Na aba **YouTube e sites**, cole a página de um vídeo ou playlist de outro site (Vimeo, Twitch, Dailymotion e os demais suportados pelo [yt-dlp](https://github.com/yt-dlp/yt-dlp)); o yt-dlp acha o vídeo e baixa direto, sem precisar capturar o `.m3u8` com a extensão. Links de página colados na biblioteca (TXT/CSV/JSON) também vão para o yt-dlp, inclusive lives (gravadas com **Parar e salvar**). Conteúdo com DRM continua fora de escopo. |
 | Compilação | MP4 por aula, um MP4 por módulo ou um MP4 do curso; junção de arquivos existentes com FFmpeg, preservando os originais. |

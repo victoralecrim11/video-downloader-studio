@@ -70,6 +70,21 @@ public partial class MainWindow : Window
     private string? downloadedUpdatePath;
     private PreparedUpdate? pendingInstall;
     private CancellationTokenSource? updateOperation;
+    // Janela extra: lista, pasta e downloads próprios. Conta do YouTube, atualizações e preferências ficam só na principal.
+    private readonly MainWindow? primary;
+    private readonly int windowNumber=1;
+    private readonly List<MainWindow> extraWindows=[];
+    private MainWindow Main=>primary??this;
+    private bool ExtraWindowBusy=>extraWindows.Any(w=>w.cancellation!=null);
+    private void NewWindowClick(object sender,RoutedEventArgs e)=>Try(()=>Main.OpenExtraWindow(this).Show());
+    private MainWindow OpenExtraWindow(MainWindow source)
+    {
+        var window=new MainWindow(this,ExtraWindows.NextNumber(extraWindows.Select(w=>w.windowNumber)),source);
+        extraWindows.Add(window);
+        window.Closed+=(_,_)=>extraWindows.Remove(window);
+        return window;
+    }
+    private void UpdateWindowTitle(){if(primary!=null)Title=ExtraWindows.Title(windowNumber,Destination.Text);}
     private Version InstalledVersion=>typeof(MainWindow).Assembly.GetName().Version??new Version(1,1,1);
     private void UpdatesOpenClick(object sender,RoutedEventArgs e)=>StudioTabs.SelectedItem=SettingsTab;
     private async void CheckUpdateClick(object sender,RoutedEventArgs e)=>await CheckUpdatesAsync();
@@ -120,6 +135,7 @@ public partial class MainWindow : Window
     private async void InstallUpdateClick(object sender,RoutedEventArgs e)
     {
         if(updateOperation!=null||downloadedUpdate==null||downloadedUpdatePath==null)return;
+        if(ExtraWindowBusy){UpdateStatus.Text=ExtraWindows.CloseBlocked;return;}
         if(cancellation!=null||PublicationPanel.IsBusy){UpdateStatus.Text="Finalize os downloads e operações do YouTube antes de atualizar.";return;}
         if(MessageBox.Show("O Studio será fechado para a instalação do EXE único. No ZIP, a nova versão será extraída em outra pasta ao lado do pacote baixado, sem fechar ou alterar a edição atual. Guarde alterações da biblioteca antes de continuar. Continuar?","Instalar atualização",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;
         updateOperation=new CancellationTokenSource(TimeSpan.FromMinutes(5));
@@ -187,6 +203,7 @@ public partial class MainWindow : Window
     }
     private async void InstallDependenciesClick(object sender,RoutedEventArgs e)
     {
+        if(ExtraWindowBusy){DependencyStatus.Text=ExtraWindows.CloseBlocked;return;}
         if(dependencyInstalling||cancellation!=null||PublicationPanel.IsBusy||updateOperation!=null)return;
         var reinstall=RefreshDependencyButton();
         if(!ConfirmDependencyInstall(reinstall))return;
@@ -207,8 +224,10 @@ public partial class MainWindow : Window
     {
         try{Process.Start(new ProcessStartInfo(ReleaseUpdater.ReleasesPage){UseShellExecute=true});}catch{UpdateStatus.Text=ReleaseUpdater.ReleasesPage;}
     }
-    public MainWindow()
+    public MainWindow():this(null,1,null){}
+    private MainWindow(MainWindow? primary,int number,MainWindow? source)
     {
+        this.primary=primary;windowNumber=number;
         InitializeComponent();
         HeaderVersion.Text="Versão "+InstalledVersion.ToString(3)+" • "+HeaderVersion.Text;
         SettingsVersion.Text="Versão instalada: "+InstalledVersion.ToString(3);
@@ -219,26 +238,41 @@ public partial class MainWindow : Window
         LibraryFooter.SizeChanged+=(_,_)=>ResizeLibrarySettings();
         LibraryViewControls.SizeChanged+=(_,_)=>ResizeLibrarySettings();
         LibraryFooterActions.SizeChanged+=(_,_)=>ResizeLibrarySettings();
-        var saved=verifyImport?null:LibraryPreferences.Load();
+        var saved=verifyImport||primary!=null?null:LibraryPreferences.Load();
         Destination.Text=saved?.Path??Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos),"Cursos");
         DirectDestination.IsChecked=saved?.Direct??false;
         CourseName.Text=saved?.Course??"";
         RemoveDuplicateUrls.IsChecked=saved?.RemoveDuplicateUrls??true;
         LessonGrid.ItemsSource = rows;
         DownloadFormat.ItemsSource = OutputFormats.Labels; DownloadFormat.SelectedIndex = 0;
-        ThemeToggle.IsChecked = ThemePreferences.Load();
-        ApplyTheme(ThemeToggle.IsChecked == true);
+        if(primary==null)
+        {
+            ThemeToggle.IsChecked = ThemePreferences.Load();
+            ApplyTheme(ThemeToggle.IsChecked == true);
+        }
+        else SetUpExtraWindow(source??primary);
         CapturePanel.Import = manifest =>
         {
             if (cancellation != null) { MessageBox.Show("Aguarde o término dos downloads."); return false; }
             if (rows.Count > 0 && MessageBox.Show(this, $"Substituir a lista atual por {manifest.Aulas.Count} aulas de {manifest.Curso}? Nenhum vídeo será excluído.", "Importar da extensão", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return false;
             LoadManifest(manifest); StudioTabs.SelectedIndex = 0; return true;
         };
-        YouTubeDownloadsTab.Content=new YouTubeImportPanel(this,manifest=>CapturePanel.Import?.Invoke(manifest)==true,PublicationPanel.DownloadPlaylistCatalog,()=>PublicationPanel.DownloadCatalogChannel,PublicationPanel.InspectOwnedPlaylist);
+        YouTubeDownloadsTab.Content=new YouTubeImportPanel(this,manifest=>CapturePanel.Import?.Invoke(manifest)==true,Main.PublicationPanel.DownloadPlaylistCatalog,()=>Main.PublicationPanel.DownloadCatalogChannel,Main.PublicationPanel.InspectOwnedPlaylist);
         PublicationPanel.Course = () => CourseName.Text;
         PublicationPanel.Library = GetUploadRows;
         themeReady = true;
         ScanExisting(loadWhenEmpty: saved!=null);
+    }
+    private void SetUpExtraWindow(MainWindow source)
+    {
+        WindowState=WindowState.Normal;
+        StudioTabs.Items.Remove(PublicationTab);StudioTabs.Items.Remove(SettingsTab);
+        UpdatesHeader.Visibility=ThemeToggle.Visibility=Visibility.Collapsed;
+        HeaderVersion.Text=$"Janela {windowNumber} • lista, pasta e downloads independentes";
+        Destination.Text=ExtraWindows.InitialRoot(source.Destination.Text,source.Direct);
+        RemoveDuplicateUrls.IsChecked=source.RemoveDuplicateUrls.IsChecked;
+        Concurrency.Text=source.Concurrency.Text;SpeedLimit.Text=source.SpeedLimit.Text;RetryCount.SelectedIndex=source.RetryCount.SelectedIndex;
+        UpdateWindowTitle();
     }
     private void ThemeChanged(object sender, RoutedEventArgs e)
     {
@@ -341,6 +375,7 @@ public partial class MainWindow : Window
     {
         if (!themeReady || cancellation != null || scanningDestination) return;
         scanningDestination=true;
+        UpdateWindowTitle();
         try
         {
             var root = Root();
@@ -401,7 +436,7 @@ public partial class MainWindow : Window
 
     private void SaveDestination()
     {
-        if(!themeReady||verifyImport)return;
+        if(!themeReady||verifyImport||primary!=null)return;
         try{LibraryPreferences.Save(new(Root(),Direct,CourseName.Text,RemoveDuplicates));}catch(FormatException){}
     }
     private void LoadLocalRows(string root)
@@ -493,7 +528,8 @@ public partial class MainWindow : Window
         LessonGrid.Items.Refresh(); ScanExisting();
         Summary.Text = $"{modules.Count} aulas distribuídas; {moved} MP4 movidos. Confira os módulos antes de baixar.";
     });
-    private CaptureWindow? captureWindow;
+    // Uma captura por vez no Studio inteiro; o resultado vai para a janela que a abriu.
+    private static CaptureWindow? captureWindow;
     private void CaptureClick(object sender, RoutedEventArgs e)
     {
         Try(() =>
@@ -687,6 +723,7 @@ public partial class MainWindow : Window
         var testRoot = Path.Combine(Path.GetTempPath(), "course-studio-ui-" + Guid.NewGuid().ToString("N"));
         try
         {
+            VerifyExtraWindow(testRoot);
             Destination.Text = testRoot;
             CourseName.Text = "Curso de teste";
             ModuleName.Text = "Padrao";
@@ -808,6 +845,34 @@ public partial class MainWindow : Window
             if (history.Read(finalPath) != null) throw new InvalidOperationException("Stale cache accepted.");
         }
         finally { if (Directory.Exists(testRoot)) Directory.Delete(testRoot, true); }
+    }
+    private void VerifyExtraWindow(string folder)
+    {
+        var (savedDestination,savedDirect,savedRows,savedTitle)=(Destination.Text,DirectDestination.IsChecked,rows.Count,Title);
+        themeReady=false;
+        try
+        {
+            Destination.Text=Path.Combine(folder,"Curso A");DirectDestination.IsChecked=true;
+            var second=OpenExtraWindow(this);second.ShowInTaskbar=false;second.Show();second.UpdateLayout();
+            var third=second.Main.OpenExtraWindow(second);third.ShowInTaskbar=false;third.Show();
+            if(second.windowNumber!=2||third.windowNumber!=3||third.primary!=this||extraWindows.Count!=2)throw new InvalidOperationException("Extra window numbering failed.");
+            if(second.Destination.Text!=folder||second.Direct||second.rows.Count!=0||second.StudioTabs.Items.Count!=3||second.ThemeToggle.IsVisible||!second.NewWindowButton.IsVisible||Title!=savedTitle)
+                throw new InvalidOperationException("Extra window initial state failed.");
+            second.LoadManifest(new CourseManifest("Curso B",null,[new Lesson(1,"Aula","https://example.com/z.mp4")]));
+            if(rows.Count!=savedRows||third.rows.Count!=0)throw new InvalidOperationException("Extra windows share the lesson list.");
+            var manifest=second.Current();
+            using(DestinationClaims.Claim(manifest,second.Root(),false))
+            {
+                using(DestinationClaims.Claim([Path.Combine(folder,"Curso A")])){}
+                try{using var same=DestinationClaims.Claim(manifest,second.Root(),false);throw new InvalidOperationException("Same folder accepted twice.");}catch(FormatException){}
+            }
+            third.Close();second.cancellation=new();
+            if(!ExtraWindowBusy)throw new InvalidOperationException("Busy extra window not detected.");
+            second.cancellation.Dispose();second.cancellation=null;second.Close();
+            if(extraWindows.Count!=0)throw new InvalidOperationException("Closed extra window still tracked.");
+        }
+        finally{Destination.Text=savedDestination;DirectDestination.IsChecked=savedDirect;themeReady=true;}
+        Console.WriteLine("PASS: extra windows with independent lists, folders and folder reservation");
     }
     private static System.Windows.Controls.ProgressBar? FindProgressBar(DependencyObject element)
     {
@@ -1022,6 +1087,7 @@ public partial class MainWindow : Window
             var manifest = BatchManifest();
             var root = Root(); var direct = Direct; var height = CompilationHeight;
             if (MessageBox.Show(this, $"Unir {manifest.Aulas.Count} vídeos locais em {height}p? Os MP4 originais serão preservados. A conversão pode consumir espaço e CPU.", "Compilar vídeos", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+            using var claim = DestinationClaims.Claim(manifest, root, direct);
             cancellation = new(); SetBusy(true);
             await CompileFiles(manifest,root,direct,mode,height,cancellation.Token);
         }
@@ -1043,6 +1109,7 @@ public partial class MainWindow : Window
             var root = Root();
             var direct = Direct;
             var mode = SelectedCompilation; var height = CompilationHeight; var format = SelectedFormat;
+            using var claim = DestinationClaims.Claim(manifest, root, direct);
             OutputFormats.EnsureCompatible(format, mode, manifest.Aulas.Select(a => a.Url));
             var existing = manifest.Aulas.ToDictionary(a => a.Ordem, a => ExistingVideos.Find(root, manifest, a, direct, OutputFormats.Extension(format)));
             var ambiguous = existing.Values.Count(m => m is { Exact: false });
@@ -1260,7 +1327,15 @@ public partial class MainWindow : Window
         if(updateOperation!=null){updateOperation.Cancel();e.Cancel=true;return;}
         if (PublicationPanel.IsBusy) { e.Cancel = true; MessageBox.Show("Cancele ou aguarde a operação do YouTube."); return; }
         if (cancellation != null) { e.Cancel = true; if(pendingInstall==null)cancellation.Cancel(); Summary.Text = "Finalize a operação antes de fechar."; return; }
+        if(primary!=null)return;
+        if(extraWindows.FirstOrDefault(w=>w.cancellation!=null) is { } busy)
+        {
+            e.Cancel=true;Summary.Text=UpdateStatus.Text=ExtraWindows.CloseBlocked;
+            if(busy.WindowState==WindowState.Minimized)busy.WindowState=WindowState.Normal;
+            busy.Activate();return;
+        }
         if(!PublicationPanel.SaveForClose()){e.Cancel=true;return;}
+        foreach(var window in extraWindows.ToArray())window.Close();
         SaveDestination();
         if(pendingInstall!=null)
         {

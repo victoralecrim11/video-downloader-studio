@@ -123,6 +123,20 @@ public sealed class StudioWindow : Window
     private readonly Button cancelUpdate=new(){Content="Cancelar transferência",IsEnabled=false};
     private readonly Button updatesHeader=new(){Content="Atualizações"};
     private readonly Button copyUpdateCommand=new(){Content="Copiar comando de atualização"};
+    // Janela extra: lista, pasta e downloads próprios. Conta do YouTube, atualizações e preferências ficam só na principal.
+    private readonly StudioWindow? primary;
+    private readonly int windowNumber=1;
+    private readonly List<StudioWindow> extraWindows=[];
+    private StudioWindow Main=>primary??this;
+    private StudioWindow? BusyExtraWindow=>extraWindows.FirstOrDefault(w=>w.operation!=null);
+    private StudioWindow OpenExtraWindow(StudioWindow source)
+    {
+        var window=new StudioWindow(this,ExtraWindows.NextNumber(extraWindows.Select(w=>w.windowNumber)),source);
+        extraWindows.Add(window);
+        window.Closed+=(_,_)=>extraWindows.Remove(window);
+        return window;
+    }
+    private void UpdateWindowTitle(){if(primary!=null)Title=ExtraWindows.Title(windowNumber,root.Text);}
     private Version InstalledVersion=>Program.AppVersion;
     private Control UpdateSettings()
     {
@@ -166,6 +180,7 @@ public sealed class StudioWindow : Window
         RefreshDependencies();
         Activated+=(_,_)=>{if(!installing)RefreshDependencies();};
         dependencies.Click+=async (_,_)=>{
+            if(BusyExtraWindow!=null){dependencyStatus.Text=ExtraWindows.CloseBlocked;return;}
             if(installing||operation!=null||updateOperation!=null)return;
             var reinstall=RefreshDependencies();
             if(!await ConfirmAction("Instalar dependências",(reinstall?DependencyInstaller.ReinstallTooltip:DependencyInstaller.Tooltip)+"\nContinuar com a instalação pelas fontes oficiais?", "Confirmar instalação"))return;
@@ -248,6 +263,7 @@ public sealed class StudioWindow : Window
     private async Task InstallUpdateAsync()
     {
         if(updateOperation!=null||downloadedUpdate==null||downloadedUpdatePath==null)return;
+        if(BusyExtraWindow!=null){updateStatus.Text=ExtraWindows.CloseBlocked;return;}
         if(operation!=null||youtube.IsBusy){updateStatus.Text="Finalize os downloads e operações do YouTube antes de atualizar.";return;}
         updateOperation=new CancellationTokenSource(TimeSpan.FromMinutes(5));
         checkUpdate.IsEnabled=downloadUpdate.IsEnabled=installUpdate.IsEnabled=false;cancelUpdate.IsEnabled=true;
@@ -282,17 +298,28 @@ public sealed class StudioWindow : Window
     private readonly CheckBox removeDuplicateUrls=new(){Content="Remover links repetidos ao importar",IsChecked=true,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(8,0)};
     private bool RemoveDuplicates=>removeDuplicateUrls.IsChecked==true;
 
-    public StudioWindow()
+    public StudioWindow():this(null,1,null){}
+    private StudioWindow(StudioWindow? primary,int number,StudioWindow? source)
     {
+        this.primary=primary;windowNumber=number;
         Title = "Video Downloader Studio — Avalonia (prévia)";
         Width = 1280; Height = 850; MinWidth = 760; MinHeight = 560;
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        var saved=Program.VerifyUi?null:LibraryPreferences.Load();
+        var saved=Program.VerifyUi||primary!=null?null:LibraryPreferences.Load();
         var defaultVideos=Environment.GetFolderPath(Environment.SpecialFolder.MyVideos);
         root.Text=saved?.Path??(string.IsNullOrWhiteSpace(defaultVideos)?Path.Combine(home,"Videos"):defaultVideos);
         direct.IsChecked=saved?.Direct??false;
         course.Text=saved?.Course??"";
         removeDuplicateUrls.IsChecked=saved?.RemoveDuplicateUrls??true;
+        if(source!=null)
+        {
+            root.Text=ExtraWindows.InitialRoot(source.root.Text??"",source.direct.IsChecked==true);
+            removeDuplicateUrls.IsChecked=source.removeDuplicateUrls.IsChecked;
+            downloader.Text=source.downloader.Text;ffmpeg.Text=source.ffmpeg.Text;
+            concurrency.SelectedIndex=source.concurrency.SelectedIndex;customConcurrency.Value=source.customConcurrency.Value;customConcurrency.IsVisible=source.customConcurrency.IsVisible;
+            speedLimit.Text=source.speedLimit.Text;retries.SelectedIndex=source.retries.SelectedIndex;
+            UpdateWindowTitle();
+        }
         ToolTip.SetTip(removeDuplicateUrls,"Ao importar TXT, CSV, JSON ou colar links, mantém só a primeira aula de cada URL repetida e renumera as demais, em vez de recusar a lista.");
         removeDuplicateUrls.IsCheckedChanged+=(_,_)=>SaveDestination();
         list.ItemsSource = rows;
@@ -314,7 +341,15 @@ public sealed class StudioWindow : Window
         Closing += (_, e) => {
             if(updateOperation!=null){updateOperation.Cancel();e.Cancel=true;return;}
             if(operation!=null){e.Cancel=true;if(pendingInstall==null)operation.Cancel();status.Text="Finalize a operação antes de fechar.";return;}
+            if(primary!=null)return;
+            if(BusyExtraWindow is {} busy)
+            {
+                e.Cancel=true;status.Text=updateStatus.Text=ExtraWindows.CloseBlocked;
+                if(busy.WindowState==WindowState.Minimized)busy.WindowState=WindowState.Normal;
+                busy.Activate();return;
+            }
             if(!Program.VerifyUi&&!youtube.SaveForClose()){e.Cancel=true;return;}
+            foreach(var window in extraWindows.ToArray())window.Close();
             if(!Program.VerifyUi)SaveDestination();
             if(pendingInstall!=null)
             {
@@ -324,7 +359,7 @@ public sealed class StudioWindow : Window
         };
         youtube.Library=()=>rows.Where(r=>r.LocalPath!=null&&ExistingVideos.IsUsable(r.LocalPath)&&!OutputFormats.IsAudioFile(r.LocalPath)&&LocalLibrary.IsInside(Root(),r.LocalPath)).Select(r=>new UploadRow(r.Lesson.Ordem,r.Lesson.Titulo,r.Lesson.Modulo??"",r.LocalPath!));
         youtube.Course=CourseName;youtube.Ffmpeg=()=>ffmpeg.Text;
-        if(!Program.VerifyUi)Opened+=(_,_)=>{youtube.InitializePersistence();_=CheckUpdatesAsync();};
+        if(!Program.VerifyUi&&primary==null)Opened+=(_,_)=>{youtube.InitializePersistence();_=CheckUpdatesAsync();};
         var folderRow=new Grid{ColumnDefinitions=new ColumnDefinitions("*,Auto")};
         folderRow.Children.Add(Labeled("Pasta de destino",root));
         var browse=ActionButton("Procurar...",PickFolder);browse.VerticalAlignment=VerticalAlignment.Bottom;browse.Margin=new Thickness(10,0,0,0);
@@ -424,8 +459,12 @@ public sealed class StudioWindow : Window
             if(operation!=null){status.Text="Finalize a operação atual antes de importar.";return false;}
             if(rows.Count>0&&!await ConfirmYouTubeImport())return false;
             SetManifest(manifest);mainTabs!.SelectedIndex=0;return true;
-        },youtube.DownloadPlaylistCatalog,()=>youtube.DownloadCatalogChannel,youtube.InspectOwnedPlaylist);
-        var tabs = new TabControl { Margin=new Thickness(14,0,14,0), ItemsSource = new[] {
+        },Main.youtube.DownloadPlaylistCatalog,()=>Main.youtube.DownloadCatalogChannel,Main.youtube.InspectOwnedPlaylist);
+        var tabs = new TabControl { Margin=new Thickness(14,0,14,0), ItemsSource = primary!=null ? new[] {
+            new TabItem { Header = "Biblioteca e Downloads", Content = library },
+            new TabItem { Header = "Extensão", Content = BuildInboxPanel() },
+            new TabItem { Header = "YouTube e sites", Content = youtubeImport }
+        } : new[] {
             new TabItem { Header = "Biblioteca e Downloads", Content = library },
             new TabItem { Header = "Extensão", Content = BuildInboxPanel() },
             new TabItem { Header = "YouTube Studio", Content = youtube },
@@ -434,13 +473,17 @@ public sealed class StudioWindow : Window
         }};
         mainTabs=tabs;
         var tabHelp=new[]{"Importe listas, organize aulas, acompanhe downloads e reúna vídeos locais.","Receba listas da extensão do navegador ou importe TXT/JSON autorizados.","Conecte sua conta e publique vídeos próprios ou licenciados, acompanhando a fila e playlists.","Verifique releases oficiais, instale atualizações e consulte preferências e licenças.","Consulte vídeos e playlists públicas do YouTube ou páginas de outros sites, selecione apenas os vídeos autorizados e envie à biblioteca."};
-        for(var i=0;i<tabHelp.Length;i++)if(i!=4&&tabs.ItemsSource is TabItem[] items)ToolTip.SetTip(items[i],tabHelp[i]);
+        for(var i=0;i<(primary==null?tabHelp.Length:2);i++)if(i!=4&&tabs.ItemsSource is TabItem[] items)ToolTip.SetTip(items[i],tabHelp[i]);
         var header = new DockPanel { Margin = new Thickness(14,10), LastChildFill = true };
         var theme = new Button { Content = "Alternar tema" };ToolTip.SetTip(theme,StudioHelp.Describe("Alternar tema"));
         theme.Click += (_, _) => { if (Application.Current is { } app) {app.RequestedThemeVariant = app.RequestedThemeVariant == ThemeVariant.Dark ? ThemeVariant.Light : ThemeVariant.Dark; if(!Program.VerifyUi)SaveTheme(app.RequestedThemeVariant);} };
         DockPanel.SetDock(theme,Dock.Right); header.Children.Add(theme);
+        var newWindow=new Button{Content=ExtraWindows.ButtonLabel};ToolTip.SetTip(newWindow,StudioHelp.Describe(ExtraWindows.ButtonLabel));
+        newWindow.Click+=(_,_)=>Main.OpenExtraWindow(this).Show();
+        DockPanel.SetDock(newWindow,Dock.Right);header.Children.Add(newWindow);
+        theme.IsVisible=updatesHeader.IsVisible=primary==null;
         updatesHeader.Click+=(_,_)=>tabs.SelectedIndex=3;DockPanel.SetDock(updatesHeader,Dock.Right);header.Children.Add(updatesHeader);
-        header.Children.Add(new StackPanel{Spacing=2,Children={new TextBlock { Text = "VIDEO DOWNLOADER STUDIO", FontSize = 19, FontWeight = Avalonia.Media.FontWeight.Bold },new TextBlock{Text="Versão "+InstalledVersion.ToString(3)+" • Linux • Prévia multiplataforma",FontSize=12}}});
+        header.Children.Add(new StackPanel{Spacing=2,Children={new TextBlock { Text = "VIDEO DOWNLOADER STUDIO", FontSize = 19, FontWeight = Avalonia.Media.FontWeight.Bold },new TextBlock{Text=primary==null?"Versão "+InstalledVersion.ToString(3)+" • Linux • Prévia multiplataforma":$"Janela {number} • lista, pasta e downloads independentes",FontSize=12}}});
         var layout = new DockPanel(); DockPanel.SetDock(header,Dock.Top); layout.Children.Add(header); layout.Children.Add(tabs);
         Content = layout; Refresh();
         destinationReady=true;
@@ -632,7 +675,8 @@ public sealed class StudioWindow : Window
         if(selected.FirstOrDefault()?.TryGetLocalPath() is string path)
             SetManifest(CourseManifest.Import(path,course.Text,module.Text,RemoveDuplicates));
     }
-    private CaptureDialog? captureDialog;
+    // Uma captura por vez no Studio inteiro; o resultado vai para a janela que a abriu.
+    private static CaptureDialog? captureDialog;
     private async Task CaptureCourse()
     {
         if(captureDialog!=null){captureDialog.Activate();return;}
@@ -668,7 +712,7 @@ public sealed class StudioWindow : Window
     }
     private void SaveDestination()
     {
-        if(Program.VerifyUi)return;
+        if(Program.VerifyUi||primary!=null)return;
         try
         {
             if(!LibraryPreferences.Save(new(Root(),direct.IsChecked==true,course.Text,RemoveDuplicates)))
@@ -680,6 +724,7 @@ public sealed class StudioWindow : Window
     {
         if(!destinationReady||scanningDestination||operation!=null)return;
         scanningDestination=true;
+        UpdateWindowTitle();
         try
         {
             var selected=Root();
@@ -952,6 +997,7 @@ public sealed class StudioWindow : Window
         var limit=DownloadLimit();
         if((limit is null||limit>8)&&!await ConfirmHighConcurrency())return;
         var manifest=Snapshot();var destination=Root();var isDirect=direct.IsChecked==true;
+        using var claim=DestinationClaims.Claim(manifest,destination,isDirect);
         var kinds=manifest.Aulas.Select(a=>MediaSources.Classify(a.Url,a.Tipo)).ToHashSet();
         // DASH só precisa do N_m3u8DL-RE se for ao vivo: sem ele, o VOD continua pelo FFmpeg.
         var downloaderPath=kinds.Contains(MediaKind.Hls)||kinds.Contains(MediaKind.Unknown)?ToolPaths.Resolve(downloader.Text,"N_m3u8DL-RE"):
@@ -1035,6 +1081,7 @@ public sealed class StudioWindow : Window
         var manifest=BatchSnapshot();var destination=Root();var height=CompilationHeight;
         var inputs=CompilationInputs(manifest,destination);
         if(!await ConfirmAction("Compilar vídeos",$"Unir {inputs.Count} vídeo(s) em {height}p? Os MP4 individuais serão preservados."))return;
+        using var claim=DestinationClaims.Claim(manifest,destination,direct.IsChecked==true);
         operation=new();Busy(true);
         try{await Compile(manifest,destination,direct.IsChecked==true,mode,height,operation.Token);status.Text="Compilação concluída em .compilados.";}
         finally{operation.Dispose();operation=null;Busy(false);}
@@ -1054,6 +1101,33 @@ public sealed class StudioWindow : Window
         var jobs=VideoCompiler.Plan(manifest,destination,isDirect,mode,CompilationInputs(manifest,destination));
         if(jobs.Any(j=>File.Exists(j.Output)||Directory.Exists(j.Output)))throw new FormatException("Já existe um compilado com o nome previsto. Os originais não serão alterados.");
         foreach(var job in jobs)await VideoCompiler.CompileAsync(executable,job,height,token,new Progress<string>(s=>status.Text=s));
+    }
+    private void VerifyExtraWindow()
+    {
+        var (savedRoot,savedDirect,savedRows,savedTitle)=(root.Text,direct.IsChecked,rows.Count,Title);
+        var folder=Directory.CreateTempSubdirectory("studio-windows-").FullName;
+        try
+        {
+            root.Text=Path.Combine(folder,"Curso A");direct.IsChecked=true;
+            var second=OpenExtraWindow(this);second.Show();second.UpdateLayout();
+            var third=second.Main.OpenExtraWindow(second);third.Show();
+            if(second.windowNumber!=2||third.windowNumber!=3||third.primary!=this||extraWindows.Count!=2)throw new InvalidOperationException("Extra window numbering regression.");
+            if(second.root.Text!=folder||second.direct.IsChecked==true||second.rows.Count!=0||second.mainTabs!.ItemCount!=3||Title!=savedTitle)throw new InvalidOperationException("Extra window initial state regression.");
+            second.SetManifest(new CourseManifest("Curso B",null,[new Lesson(1,"Aula","https://example.com/z.mp4")]));
+            if(rows.Count!=savedRows||third.rows.Count!=0)throw new InvalidOperationException("Extra windows share the lesson list.");
+            var manifest=second.Snapshot();
+            using(DestinationClaims.Claim(manifest,second.Root(),false))
+            {
+                using(DestinationClaims.Claim([Path.Combine(folder,"Curso A")])){}
+                try{using var same=DestinationClaims.Claim(manifest,second.Root(),false);throw new InvalidOperationException("Same folder accepted twice.");}catch(FormatException){}
+            }
+            third.Close();second.operation=new();
+            if(BusyExtraWindow!=second)throw new InvalidOperationException("Busy extra window not detected.");
+            second.operation.Dispose();second.operation=null;second.Close();
+            if(extraWindows.Count!=0||BusyExtraWindow!=null)throw new InvalidOperationException("Closed extra window still tracked.");
+        }
+        finally{root.Text=savedRoot;direct.IsChecked=savedDirect;Directory.Delete(folder,true);}
+        Console.WriteLine("PASS: extra windows with independent lists, folders and folder reservation");
     }
     internal void VerifyUi()
     {
@@ -1200,6 +1274,7 @@ public sealed class StudioWindow : Window
             youtube.VerifyCompactWindow();
             UpdateLayout();
         }
+        VerifyExtraWindow();
         Console.WriteLine("PASS: rounded selected tabs without underline in light/dark themes, spaced controls");
         youtube.VerifyPersistence();youtube.VerifyCleanupUi();youtube.VerifyPlaylistUi();youtube.VerifyUploadUi();
         Console.WriteLine("PASS: Avalonia UI import, progress, theme, encrypted persistence and upload states");
