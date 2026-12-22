@@ -32,6 +32,11 @@ public static class ReleaseUpdater
     public const string LegacyReleasesPage="https://github.com/"+LegacyRepository+"/releases";
     // The GitHub repository ID survives a rename and cannot be reassigned to a new repository.
     internal const string ReleaseApi="https://api.github.com/repositories/1489882924/releases/latest";
+    // Public download address of the checksum file every release publishes. It redirects to the
+    // tag of the latest stable release and is not subject to the REST API quota (60/h per IP).
+    internal const string SumsName="SHA256SUMS.txt";
+    internal const string LatestSums=ReleasesPage+"/latest/download/"+SumsName;
+    private static readonly TimeSpan DirectTimeout=TimeSpan.FromSeconds(12);
     private static bool TrustedDownloadUrl(string? url,string tag,string assetName)=>
         url==ReleasesPage+"/download/"+tag+"/"+assetName||url==LegacyReleasesPage+"/download/"+tag+"/"+assetName;
     private static readonly string[] AssetSuffixes=["win-x64-single.exe","win-x64-multi.zip","linux-x64-single","linux-x64.pkg.tar.zst","linux-amd64.deb","linux-x64.tar.gz","linux-x64.AppImage"];
@@ -78,9 +83,9 @@ public static class ReleaseUpdater
         LinuxPackageManager.Dnf=>"sudo dnf upgrade --refresh video-downloader-studio",
         _=>"use o gerenciador de pacotes RPM da sua distribuição (o repositório assinado oficial cobre Fedora)"
     };
-    private static HttpClient Client()
+    private static HttpClient Client(bool followRedirects=true)
     {
-        var client=new HttpClient{Timeout=TimeSpan.FromMinutes(10)};
+        var client=new HttpClient(new HttpClientHandler{AllowAutoRedirect=followRedirects}){Timeout=TimeSpan.FromMinutes(10)};
         client.DefaultRequestHeaders.UserAgent.ParseAdd("CourseDownloaderStudio/1.1");
         return client;
     }
@@ -114,14 +119,68 @@ public static class ReleaseUpdater
     private static long retryAfterUnix;
     public static async Task<ReleaseCheckResult> CheckAsync(Version current,string assetName,CancellationToken token)
     {
+        using var client=Client();
+        using(var redirects=Client(followRedirects:false))
+            if(await CheckDirectAsync(current,assetName,token,redirects,client) is { } direct)return direct;
+        // The REST API is only a fallback (first release, repository rename, incomplete release).
+        if(token.IsCancellationRequested)return new(ReleaseCheckState.TimedOut);
         var now=DateTimeOffset.UtcNow;
         var until=Interlocked.Read(ref retryAfterUnix);
         if(until>now.ToUnixTimeSeconds())return new(ReleaseCheckState.RateLimited,RetryAt:DateTimeOffset.FromUnixTimeSeconds(until));
-        using var client=Client();
         var result=await CheckAsync(current,assetName,token,client);
         if(result.State==ReleaseCheckState.RateLimited&&result.RetryAt is { } retry)
             Interlocked.Exchange(ref retryAfterUnix,retry.ToUnixTimeSeconds());
         return result;
+    }
+    /// <summary>Versão da release a partir do redirecionamento oficial (null se o endereço não for o esperado).</summary>
+    internal static Version? VersionFromRedirect(Uri? location)
+    {
+        const string prefix=ReleasesPage+"/download/v",suffix="/"+SumsName;
+        if(location is not { IsAbsoluteUri:true })return null;
+        var url=location.AbsoluteUri;
+        if(!url.StartsWith(prefix,StringComparison.Ordinal)||!url.EndsWith(suffix,StringComparison.Ordinal)||url.Length<=prefix.Length+suffix.Length)return null;
+        var text=url[prefix.Length..^suffix.Length];
+        return Version.TryParse(text,out var version)&&version.Build>=0&&version.Revision<0&&text==version.ToString()?version:null;
+    }
+    /// <summary>Asset do mesmo formato e seu SHA-256 na lista publicada pela release; prefere o nome atual.</summary>
+    internal static (string Name,string Sha256)? FindChecksum(string sums,string assetName)
+    {
+        (string Name,string Sha256)? legacy=null;
+        foreach(var raw in sums.Split('\n'))
+        {
+            var line=raw.TrimEnd('\r');
+            if(line.Length<67||line[64]!=' '||line[65] is not (' ' or '*')||!line[..64].All(Uri.IsHexDigit))continue;
+            var name=line[66..];
+            if(!SameFormat(name,assetName))continue;
+            if(name==CanonicalAsset(assetName))return (name,line[..64]);
+            legacy??=(name,line[..64]);
+        }
+        return legacy;
+    }
+    // Returns null whenever this path cannot give a definite answer, so the caller can use the API.
+    internal static async Task<ReleaseCheckResult?> CheckDirectAsync(Version current,string assetName,CancellationToken token,HttpClient redirects,HttpClient client)
+    {
+        using var limit=CancellationTokenSource.CreateLinkedTokenSource(token);
+        limit.CancelAfter(DirectTimeout);
+        try
+        {
+            Version? version;
+            using(var latest=await redirects.GetAsync(LatestSums,HttpCompletionOption.ResponseHeadersRead,limit.Token))
+                version=(int)latest.StatusCode is >=300 and <400?VersionFromRedirect(latest.Headers.Location):null;
+            if(version==null)return null;
+            if(version<=new Version(current.Major,current.Minor,Math.Max(0,current.Build)))return new(ReleaseCheckState.NoCompatibleUpdate);
+            // Pinned to the tag found above: a release published meanwhile cannot mix version and hashes.
+            var folder=ReleasesPage+"/download/v"+version+"/";
+            if(FindChecksum(await client.GetStringAsync(folder+SumsName,limit.Token),assetName) is not { } asset)
+                return new(ReleaseCheckState.NoCompatibleUpdate);
+            var url=new Uri(folder+asset.Name);
+            using var package=await client.GetAsync(url,HttpCompletionOption.ResponseHeadersRead,limit.Token);
+            if(!package.IsSuccessStatusCode||package.Content.Headers.ContentLength is not long size)return null;
+            var update=new StudioUpdate(version,asset.Name,url,asset.Sha256.ToLowerInvariant(),size);
+            Validate(update);
+            return new(ReleaseCheckState.Available,update);
+        }
+        catch(Exception ex) when(ex is OperationCanceledException or HttpRequestException or IOException or InvalidOperationException){return null;}
     }
     internal static async Task<ReleaseCheckResult> CheckAsync(Version current,string assetName,CancellationToken token,HttpClient client)
     {
