@@ -18,6 +18,7 @@ public partial class CaptureWindow : Window
     {
         this.version = version; this.removeDuplicates = removeDuplicates;
         InitializeComponent();
+        Height = Math.Max(MinHeight, Math.Min(Height, SystemParameters.WorkArea.Height)); // telas baixas ou com escala alta
         void ShowSetup() => SetupUrl.Text = CourseCapture.OpenBrowserSetupUrl(SelectedBrowser);
         Browser.SelectionChanged += (_, _) => ShowSetup();
         OpenBrowser.Checked += (_, _) => OpenBrowserSetup.Visibility = Visibility.Visible;
@@ -69,6 +70,7 @@ public partial class CaptureWindow : Window
         catch (Exception ex) when (ex is IOException or FormatException or HttpRequestException or UnauthorizedAccessException or Win32Exception or System.Text.Json.JsonException)
         { Message.Text = ex.Message; }
         running = null; SetRunning(false); StartButton.Content = "Tentar de novo";
+        WindowFocus.BringToFront(this); // o navegador estava na frente: mostra o motivo
     }
 
     private void CloseClick(object sender, RoutedEventArgs e)

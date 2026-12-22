@@ -679,14 +679,16 @@ public sealed class StudioWindow : Window
     private static CaptureDialog? captureDialog;
     private async Task CaptureCourse()
     {
-        if(captureDialog!=null){captureDialog.Activate();return;}
+        if(captureDialog!=null){WindowFocus.BringToFront(captureDialog);return;}
         // Janela não modal: o Studio continua livre (mover, redimensionar, olhar a tabela) enquanto o navegador captura.
         var dialog=captureDialog=new CaptureDialog(InstalledVersion,RemoveDuplicates);
         var closed=new TaskCompletionSource();
         dialog.Closed+=(_,_)=>closed.TrySetResult();
+        WindowFocus.Track(this);
         dialog.Show(this);
         try{await closed.Task;}finally{captureDialog=null;}
         if(dialog.Result is not {} result)return;
+        WindowFocus.BringToFront(this); // o navegador fechou: volta para o Studio, não para a área de trabalho
         if(operation!=null){status.Text="Captura descartada: há uma operação em andamento. Capture de novo quando ela terminar.";return;}
         if(rows.Count>0&&!await ConfirmAction("Importar captura",$"Substituir a lista atual por {result.Manifest.Aulas.Count} aulas de {result.Manifest.Curso}? Nenhum vídeo será excluído.","Substituir"))
         {status.Text="Captura descartada; a lista atual foi mantida.";return;}

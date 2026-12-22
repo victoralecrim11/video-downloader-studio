@@ -34,7 +34,7 @@ internal sealed class CaptureDialog : Window
     public CaptureDialog(Version version,bool removeDuplicates)
     {
         this.version=version;this.removeDuplicates=removeDuplicates;
-        Title="Capturar curso pelo navegador";Width=760;Height=720;MinWidth=520;MinHeight=560;WindowStartupLocation=WindowStartupLocation.CenterOwner;
+        Title="Capturar curso pelo navegador";Width=760;Height=720;MinWidth=600;MinHeight=660;WindowStartupLocation=WindowStartupLocation.CenterOwner;
         start.IsDefault=true;start.FontWeight=FontWeight.SemiBold;close.IsCancel=true;
         ToolTip.SetTip(number,"Ex.: \"01 - Fundamentos de Microsserviços\", \"02 - Comunicação entre microsserviços\". Assim as pastas ficam na ordem do curso.");
         modules.IsCheckedChanged+=(_,_)=>number.IsEnabled=modules.IsChecked==true&&running==null;
@@ -54,7 +54,7 @@ internal sealed class CaptureDialog : Window
         void ShowSetup()=>setupUrl.Text=CourseCapture.OpenBrowserSetupUrl(SelectedBrowser);
         browser.SelectionChanged+=(_,_)=>ShowSetup();ShowSetup();
         var header=new StackPanel{Spacing=8,Children={
-            new TextBlock{Text="Cole o endereço de uma aula do curso. O Studio abre o navegador, lê a lista de aulas, abre aula por aula e captura o link de vídeo de cada uma. No fim, as aulas entram na tabela prontas para baixar.",TextWrapping=TextWrapping.Wrap},
+            new TextBlock{Text="Cole o endereço de uma aula do curso. O Studio captura o link de vídeo de cada aula e coloca todas na tabela, prontas para baixar.",TextWrapping=TextWrapping.Wrap},
             new TextBlock{Text="Se o navegador pedir login, entre e deixe uma aula aberta com a lista de aulas visível: a captura começa sozinha. Use só em cursos que você tem direito de acessar.",TextWrapping=TextWrapping.Wrap,FontSize=12},
             new TextBlock{Text="Endereço da aula",FontWeight=FontWeight.SemiBold},url,
             new WrapPanel{Children={new TextBlock{Text="Navegador",VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,8,0)},browser,new Border{Width=20},modules}},number,openBrowser,setup,
@@ -99,5 +99,6 @@ internal sealed class CaptureDialog : Window
         {message.Text=ex.Message;}
         running=null;progress.IsIndeterminate=false;progress.Value=0;
         start.IsEnabled=url.IsEnabled=browser.IsEnabled=modules.IsEnabled=openBrowser.IsEnabled=true;number.IsEnabled=modules.IsChecked==true;start.Content="Tentar de novo";close.Content="Fechar";
+        WindowFocus.BringToFront(this); // o navegador estava na frente: mostra o motivo
     }
 }

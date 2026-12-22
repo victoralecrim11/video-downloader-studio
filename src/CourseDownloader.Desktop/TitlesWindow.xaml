@@ -8,6 +8,6 @@
       <DataGrid.Columns><DataGridTextColumn Header="Ordem" Binding="{Binding Ordem, Mode=OneWay}" Width="70"/><DataGridTextColumn Header="Novo título" Binding="{Binding Titulo, Mode=OneWay}" Width="*"/></DataGrid.Columns>
     </DataGrid>
     <CheckBox Foreground="{DynamicResource StudioText}" Grid.Row="4" x:Name="RenameExisting" Content="Renomear também os MP4 existentes na pasta atual (sem sobrescrever)." Margin="0,10,0,5"/>
-    <StackPanel Grid.Row="5" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0"><Button Content="Importar TXT" Click="ImportTitlesClick" Background="{DynamicResource StudioActionBlue}" Foreground="White" ToolTip="Aplica automaticamente um título por linha, após validar a quantidade." Padding="16,8" Margin="0,0,8,0"/><Button Content="Cancelar" IsCancel="True" Padding="16,8" Margin="0,0,8,0"/><Button x:Name="ApplyButton" Content="Aplicar títulos" IsDefault="True" IsEnabled="False" Click="ApplyClick" Padding="16,8"/></StackPanel>
+    <StackPanel Grid.Row="5" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0"><Button Content="Importar TXT" Click="ImportTitlesClick" Background="{DynamicResource StudioActionBlue}" Foreground="White" ToolTip="Aplica automaticamente um título por linha, após validar a quantidade." Padding="16,8" Margin="0,0,8,0"/><Button Content="Cancelar" IsCancel="True" Padding="16,8" Margin="0,0,8,0"/><Button x:Name="ApplyButton" Content="Aplicar títulos" IsDefault="True" IsEnabled="False" Click="ApplyClick" Padding="16,8" Margin="0"/></StackPanel>
   </Grid>
 </Window>

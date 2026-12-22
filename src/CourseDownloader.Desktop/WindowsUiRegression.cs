@@ -63,6 +63,55 @@ internal static class WindowsUiRegression
         using var output=File.Create(Path.Combine(folder,name+".png"));
         encoder.Save(output);
     }
+    /// <summary>Janela de captura: botões do rodapé alinhados, com a mesma altura e, como os campos, inteiros dentro da margem.</summary>
+    internal static void VerifyCapture(Window window,bool dark)
+    {
+        foreach(var (width,height) in new[]{(window.Width,window.Height),(window.MinWidth,window.MinHeight)})
+        {
+            window.Width=width;window.Height=height;Layout(window);
+            // Mede contra a área da janela: um Grid sem espaço cresce além dela, e o ActualHeight dele esconderia o corte.
+            var content=(FrameworkElement)window.Content;
+            var root=(FrameworkElement)VisualTreeHelper.GetParent(content);
+            var inside=new Rect(content.Margin.Left-0.6,content.Margin.Top-0.6,root.ActualWidth-content.Margin.Left-content.Margin.Right+1.2,root.ActualHeight-content.Margin.Top-content.Margin.Bottom+1.2);
+            Rect Bounds(string name)
+            {
+                var element=(FrameworkElement)window.FindName(name);
+                return element.TransformToAncestor(root).TransformBounds(new Rect(element.RenderSize));
+            }
+            var close=Bounds("CloseButton");var start=Bounds("StartButton");
+            Require(Math.Abs(close.Top-start.Top)<0.6&&Math.Abs(close.Height-start.Height)<0.6,$"Capture buttons misaligned: {close} / {start}");
+            Require(Math.Abs(start.Right-Bounds("Url").Right)<0.6,$"Capture button not aligned to the fields: {start} / {Bounds("Url")}");
+            foreach(var name in new[]{"Url","Browser","OpenBrowser","SetupUrl","CopySetupUrl","Log","CloseButton","StartButton"})
+            {
+                var bounds=Bounds(name);
+                Require(bounds.Width>0&&bounds.Height>0&&inside.Contains(bounds),
+                    $"Capture control clipped at {width}x{height}: {name} {bounds} in {inside}");
+            }
+            Require(Bounds("Log").Height>=60,$"Capture log collapsed at {width}x{height}: {Bounds("Log")}");
+            Save(window,$"capture-{width:0}x{height:0}-{(dark?"dark":"light")}");
+        }
+    }
+    /// <summary>No fim da captura o Studio volta para a frente de outro programa, mesmo minimizado, e no estado em que estava.</summary>
+    internal static void VerifyBringToFront(Window window)
+    {
+        var oldState=window.WindowState;
+        using var other=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("notepad.exe"){UseShellExecute=false})!;
+        try
+        {
+            for(var i=0;i<100&&other.MainWindowHandle==IntPtr.Zero;i++){Thread.Sleep(100);other.Refresh();}
+            Require(other.MainWindowHandle!=IntPtr.Zero,"The covering window did not open.");
+            foreach(var state in new[]{WindowState.Maximized,WindowState.Normal})
+            {
+                window.WindowState=state;Layout(window);
+                window.WindowState=WindowState.Minimized;Layout(window);
+                WindowFocus.BringToFront(window);Layout(window);
+                Require(window.WindowState==state,$"Studio not restored after a capture: {window.WindowState} (expected {state})");
+                Require(!window.Topmost,"Studio stayed always on top after a capture.");
+                Require(WindowFocus.IsAbove(window,other.MainWindowHandle),$"Studio left behind another program after a capture ({state}).");
+            }
+        }
+        finally{if(!other.HasExited)other.Kill();window.WindowState=oldState;Layout(window);}
+    }
     internal static void Verify(Window window,TabControl tabs,Action<bool> theme,FrameworkElement extension,FrameworkElement youtube,bool originalTheme)
     {
         var oldWidth=window.Width;var oldHeight=window.Height;var oldState=window.WindowState;var oldTab=tabs.SelectedIndex;
