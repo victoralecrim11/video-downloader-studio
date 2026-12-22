@@ -9,6 +9,12 @@ internal static class CourseCaptureTests
     {
         check(CourseCapture.IsValidUrl("https://app.rocketseat.com.br/curso/aula/x", out _) && !CourseCapture.IsValidUrl("file:///etc/passwd", out _) &&
               !CourseCapture.IsValidUrl("https://user:pw@x.com/a", out _) && !CourseCapture.IsValidUrl("   ", out _), "Capture accepts only http(s) lesson URLs");
+        var numbered = CourseManifest.NumberModules([new(1, "a", "u1", Modulo: "Fundamentos"), new(2, "b", "u2", Modulo: "Fundamentos"),
+            new(3, "c", "u3", Modulo: "Comunicação"), new(4, "d", "u4"), new(5, "e", "u5", Modulo: "Testes")]);
+        check(numbered.Select(a => a.Modulo).SequenceEqual(["01 - Fundamentos", "01 - Fundamentos", "02 - Comunicação", null, "03 - Testes"]),
+            "Capture numbers module folders in course order and keeps lessons without module");
+        check(CourseManifest.NumberModules([new(1, "a", "u", Modulo: "Módulo 1"), new(2, "b", "u2", Modulo: "02 - x")]).Select(a => a.Modulo)
+            .SequenceEqual(["Módulo 1", "02 - x"]), "Capture does not renumber modules that already carry a number");
         var args = CourseCapture.Arguments("s.js", new("https://x/aula/1 ", "firefox"), "out.json");
         check(args.SequenceEqual(["s.js", "https://x/aula/1", "--login", "--eventos", "--saida", "out.json", "--navegador", "chrome", "--sem-modulos"]),
             "Capture runs with login, events, Chrome and no module folders by default");

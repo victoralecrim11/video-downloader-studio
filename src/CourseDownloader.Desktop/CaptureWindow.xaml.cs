@@ -41,7 +41,7 @@ public partial class CaptureWindow : Window
         if (!CourseCapture.IsValidUrl(Url.Text, out _)) { Message.Text = "Cole o endereço (https://...) de uma aula do curso."; return; }
         running = new CancellationTokenSource();
         Log.Clear(); Message.Text = "Preparando a captura..."; SetRunning(true);
-        var options = new CaptureOptions(Url.Text.Trim(), CourseCapture.Browsers[Math.Max(0, Browser.SelectedIndex)], Modules.IsChecked == true);
+        var options = new CaptureOptions(Url.Text.Trim(), CourseCapture.Browsers[Math.Max(0, Browser.SelectedIndex)], Modules.IsChecked == true, NumberModules.IsChecked == true);
         try
         {
             Result = await CourseCapture.RunAsync(options, version, removeDuplicates, new Progress<string>(Append), new Progress<CaptureEvent>(ev =>
@@ -49,7 +49,7 @@ public partial class CaptureWindow : Window
                 Append(ev.Text); Message.Text = ev.Text;
                 if (ev.Kind == "aula" && ev.Total > 0) { Progress.IsIndeterminate = false; Progress.Maximum = ev.Total; Progress.Value = ev.Current; }
             }), running.Token);
-            running = null; DialogResult = true; return;
+            running = null; Close(); return;
         }
         catch (OperationCanceledException) { Message.Text = "Captura cancelada. Nada foi importado."; }
         catch (NodeMissingException ex) { Message.Text = ex.Message; }
@@ -61,7 +61,7 @@ public partial class CaptureWindow : Window
     private void CloseClick(object sender, RoutedEventArgs e)
     {
         if (running != null) { running.Cancel(); Message.Text = "Cancelando a captura..."; }
-        else DialogResult = false;
+        else Close();
     }
 
     protected override void OnClosing(CancelEventArgs e)
