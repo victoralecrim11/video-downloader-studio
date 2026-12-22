@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Captura a lista de aulas de um curso e o link HLS/DASH de cada aula, com Playwright (Node).
 //
-// Alternativa à extensão Video Downloader Capture: abre um navegador com um perfil próprio (onde você faz
-// login uma vez) ou se conecta a um Chrome já aberto com --remote-debugging-port, lê a lista de aulas da
+// Alternativa à extensão Video Downloader Capture: usa o Chrome ou o Edge que você já tem aberto e logado
+// (--navegador-aberto) ou abre um navegador com um perfil próprio (onde você faz login uma vez), lê a lista de aulas da
 // tela, abre aula por aula e registra pela rede (inclusive dentro do iframe do player) a playlist de cada
 // aula com Referer, Origin, User-Agent e Cookie. O resultado é o JSON que o Video Downloader Studio importa
 // (curso, aulas[] com ordem, titulo, url, modulo, tipo e cabecalhos).
@@ -11,6 +11,7 @@
 "use strict";
 
 const fs = require("node:fs");
+const net = require("node:net");
 const os = require("node:os");
 const path = require("node:path");
 const { parseArgs } = require("node:util");
@@ -26,6 +27,9 @@ const DRM_MARKERS = ["SAMPLE-AES", "com.widevine", "com.apple.streamingkeydelive
 const EXPIRY_KEYS = ["expires", "exp", "expiry", "Expires", "token_expires"];
 const FORMATS = ["mp4", "mkv", "webm", "mp3", "m4a", "opus"];
 const BROWSERS = ["chrome", "msedge", "chromium"];
+const BROWSER_NAMES = { chrome: "Google Chrome", msedge: "Microsoft Edge", chromium: "Chromium" };
+/** Tempo para você responder "Permitir" na pergunta que o navegador mostra a cada conexão. */
+const PERMISSION_TIMEOUT = 90_000;
 
 // ---------------------------------------------------------------- funções puras (testadas sem navegador)
 
@@ -139,14 +143,15 @@ function safeFileName(value) {
 
 // ---------------------------------------------------------------- captura pela rede
 
-/** Ouve as requisições do contexto inteiro (página e iframes de outras origens, como o player Bunny). */
+/** Ouve as requisições da página e dos iframes de outras origens (como o player Bunny). */
 class NetworkCapture {
-  constructor(context) {
+  /** source: o contexto ou, no navegador do dia a dia, só a aba da captura (as suas outras abas ficam de fora). */
+  constructor(context, source = context) {
     this.context = context;
     this.candidates = [];
     this.active = false;
-    context.on("request", (request) => this.onRequest(request));
-    context.on("response", (response) => this.onResponse(response));
+    source.on("request", (request) => this.onRequest(request));
+    source.on("response", (response) => this.onResponse(response));
   }
   reset() { this.candidates = []; this.active = true; }
   stop() { this.active = false; }
@@ -454,14 +459,132 @@ function loadPlaywright() {
   return null;
 }
 
+/** Pasta de dados padrão do navegador, a do dia a dia (mesma regra do Playwright). */
+function userDataDir(browser, platform = process.platform, env = process.env, home = os.homedir()) {
+  if (platform === "win32") {
+    const local = env.LOCALAPPDATA || path.join(home, "AppData", "Local");
+    return path.join(local, ...(browser === "msedge" ? ["Microsoft", "Edge"] : ["Google", "Chrome"]), "User Data");
+  }
+  if (platform === "darwin") {
+    return path.join(home, "Library", "Application Support", ...(browser === "msedge" ? ["Microsoft Edge"] : ["Google", "Chrome"]));
+  }
+  return env.CHROME_USER_DATA_DIR ||
+    path.join(env.CHROME_CONFIG_HOME || env.XDG_CONFIG_HOME || path.join(home, ".config"), browser === "msedge" ? "microsoft-edge" : "google-chrome");
+}
+
+/** Porta do arquivo DevToolsActivePort, que o navegador grava quando a depuração remota está ativada. */
+function activePort(text) {
+  const port = Number(String(text || "").split("\n")[0].trim());
+  return Number.isInteger(port) && port > 0 && port < 65536 ? port : 0;
+}
+
+/** O arquivo pode ter sobrado de uma execução anterior: confere se alguém responde na porta. */
+function portOpen(port) {
+  return new Promise((resolve) => {
+    const socket = net.createConnection(port, "127.0.0.1");
+    const done = (value) => { socket.destroy(); resolve(value); };
+    socket.once("connect", () => done(true));
+    socket.once("error", () => done(false));
+    socket.setTimeout(500, () => done(false));
+  });
+}
+
+/** Chrome e Edge abertos com a depuração remota ativada, começando pelo preferido. Não conecta nem pergunta nada. */
+async function openBrowsers(preferred, dirOf = (name) => userDataDir(name)) {
+  const found = [];
+  for (const name of preferred === "msedge" ? ["msedge", "chrome"] : ["chrome", "msedge"]) {
+    const dir = dirOf(name);
+    if (found.some((f) => f.dir === dir)) continue;
+    let port = 0;
+    try { port = activePort(fs.readFileSync(path.join(dir, "DevToolsActivePort"), "utf8")); } catch { /* desativada ou não instalado */ }
+    if (port && (await portOpen(port))) found.push({ name, dir });
+  }
+  return found;
+}
+
+/** Mesmo site, contando subdomínios: app.escola.com.br e www.escola.com.br. */
+function sameSite(a, b) {
+  const site = (raw) => {
+    const url = new URL(raw);
+    if (!/^https?:$/.test(url.protocol)) return "";
+    if (/^[\d.]+$/.test(url.hostname) || url.hostname.includes(":")) return url.hostname;
+    const labels = url.hostname.split(".");
+    const last = labels.length;
+    const size = last > 2 && labels[last - 1].length === 2 && labels[last - 2].length <= 3 ? 3 : 2;
+    return labels.slice(-size).join(".");
+  };
+  try { const x = site(a); return !!x && x === site(b); } catch { return false; }
+}
+
+/**
+ * Conecta ao Chrome ou ao Edge do dia a dia, já logado, pela opção oficial do navegador (chrome://inspect/#remote-debugging).
+ * O navegador pergunta a cada conexão, e só continua se você permitir. Com os dois disponíveis, vale o que tem uma aba da
+ * plataforma do curso aberta. Devolve null, com o motivo no log, quando não dá.
+ */
+async function connectOpenBrowser(playwright, opts) {
+  const found = await openBrowsers(opts.navegador);
+  let chosen = null, reason = "";
+  for (const { name, dir } of found) {
+    const label = BROWSER_NAMES[name];
+    emit({ tipo: "permissao", nome: label });
+    log(`${label} aberto. Se ele perguntar "Permitir a depuração remota?" (Allow remote debugging?), clique em Permitir (Allow).`);
+    let browser;
+    try {
+      const target = `remote-debugging://${name}?userDataDir=${encodeURIComponent(dir)}`;
+      // noDefaults: não mexe em downloads, fontes e tema do seu navegador.
+      browser = await playwright.chromium.connectOverCDP(target, { timeout: PERMISSION_TIMEOUT, noDefaults: true });
+    } catch {
+      reason = `o ${label} não autorizou a conexão (cancelada, sem resposta ou bloqueada)`;
+      log(`Sem conexão: ${reason}.`);
+      continue;
+    }
+    const context = browser.contexts().find((c) => c.pages().some((p) => sameSite(p.url(), opts.url)));
+    if (!context && !browser.contexts().length) { await browser.close(); continue; }
+    if (context || !chosen) {
+      if (chosen) await chosen.browser.close();
+      chosen = { browser, context: context || browser.contexts()[0], label, tab: !!context };
+    } else await browser.close();
+    if (context) break;
+  }
+  if (chosen) {
+    emit({ tipo: "navegador", nome: chosen.label, aberto: true, motivo: "" });
+    log(`Usando o ${chosen.label} que já estava aberto${chosen.tab ? ", onde a plataforma do curso já está aberta" : ""}. A captura roda numa aba nova.`);
+    return chosen;
+  }
+  const setup = reason ? "" : ` Para ativar, abra ${opts.navegador === "msedge" ? "edge" : "chrome"}://inspect/#remote-debugging no seu navegador`
+    + ` e marque "Allow remote debugging for this browser instance".`;
+  if (!reason) reason = "nenhum Chrome ou Edge aberto com a depuração remota ativada";
+  emit({ tipo: "navegador", nome: BROWSER_NAMES[opts.navegador], aberto: false, motivo: reason });
+  log(`Não deu para usar o navegador já aberto: ${reason}. Abrindo uma janela própria.${setup}`);
+  return null;
+}
+
+/** Roda dentro da página: tira o som das aulas, sem deixar o player gravar "mudo" como sua preferência. */
+function silenceMedia() {
+  const mute = (event) => { if (event.target instanceof HTMLMediaElement) event.target.muted = true; };
+  for (const type of ["loadstart", "play", "playing"]) window.addEventListener(type, mute, true);
+  window.addEventListener("volumechange", (event) => event.stopImmediatePropagation(), true);
+}
+
 async function launch(playwright, opts) {
   const passThrough = (route) => route.continue();
+  let shared = null;
   if (opts.cdp) {
-    const browser = await playwright.chromium.connectOverCDP(opts.cdp);
-    const context = browser.contexts()[0] || (await browser.newContext());
+    const browser = await playwright.chromium.connectOverCDP(opts.cdp, { noDefaults: true });
+    shared = { browser, context: browser.contexts()[0] || (await browser.newContext()) };
+  } else if (opts.navegadorAberto) {
+    shared = await connectOpenBrowser(playwright, opts);
+  }
+  if (shared) {
+    // É o seu navegador do dia a dia: escuta e intercepta só a aba nova, e no fim fecha só ela.
+    const { browser, context } = shared;
     const page = await context.newPage();
-    await context.route(MEDIA_URL, passThrough);
-    return { context, page, close: () => page.close() };
+    await page.route(MEDIA_URL, passThrough);
+    await page.addInitScript(silenceMedia);
+    return { context, page, source: page, close: async () => {
+      try { if (!page.isClosed()) await page.close(); } catch { /* navegador já fechou */ }
+      await browser.close(); // numa conexão CDP só desconecta; o navegador continua aberto
+    } };
   }
   fs.mkdirSync(opts.perfil, { recursive: true });
   const options = { headless: opts.headless, viewport: null, args: ["--autoplay-policy=no-user-gesture-required", "--mute-audio"] };
@@ -471,8 +594,11 @@ async function launch(playwright, opts) {
   // Com interceptação ativa o Chromium não usa o cache HTTP: as playlists voltam 200, nunca 304.
   await context.route(MEDIA_URL, passThrough);
   const page = context.pages()[0] || (await context.newPage());
-  return { context, page, close: () => context.close() };
+  return { context, page, source: context, close: () => context.close() };
 }
+
+/** Fecha a aba (ou a janela própria) da captura em andamento; usado ao parar pelo Studio. */
+let closeCapture = null;
 
 async function run(opts) {
   const playwright = loadPlaywright();
@@ -480,9 +606,10 @@ async function run(opts) {
     log("Playwright não está instalado. Rode  npm install  nesta pasta (tools/course-scraper).");
     return 2;
   }
-  const { context, page, close } = await launch(playwright, opts);
+  const { context, page, source, close } = await launch(playwright, opts);
+  closeCapture = close;
   try {
-    const capture = new NetworkCapture(context);
+    const capture = new NetworkCapture(context, source);
     log(`Abrindo ${opts.url}`);
     await page.goto(opts.url, { waitUntil: "domcontentloaded" });
     let listTimeout = opts.tempoLista ?? 30;
@@ -528,6 +655,7 @@ async function run(opts) {
     const missing = [...String(opts.aulas || "").matchAll(/\d+/g)].map((m) => +m[0]).filter((n) => n > lessons.length);
     if (missing.length) log(`Aviso: a lista tem ${lessons.length} aulas; estas posições não existem: ${[...new Set(missing)].join(", ")}`);
     for (const [n, idx] of picked.entries()) {
+      if (page.isClosed()) { log("A aba da captura foi fechada; as aulas restantes ficaram sem link."); results.push(...picked.slice(n).map((i) => ({ ...lessons[i], erro: "a aba da captura foi fechada" }))); break; }
       const lesson = lessons[idx];
       let result;
       try {
@@ -566,6 +694,7 @@ async function run(opts) {
       : "Os links têm token de acesso: não compartilhe o arquivo e apague depois de importar.");
     return 0;
   } finally {
+    closeCapture = null;
     await close();
   }
 }
@@ -582,6 +711,8 @@ Captura a lista de aulas e os links HLS/DASH de um curso e gera o JSON do Video 
   --perfil PASTA           Pasta do perfil do navegador (padrão: ${DEFAULT_PROFILE})
   --navegador NOME         chrome (padrão), msedge ou chromium
   --executavel CAMINHO     Caminho de um Chromium/Chrome específico
+  --navegador-aberto       Usa o Chrome ou o Edge já aberto e logado, se a depuração remota estiver ativada nele
+                           (chrome://inspect/#remote-debugging); senão, abre a janela com o perfil próprio
   --cdp URL                Conecta a um Chrome já aberto com --remote-debugging-port (ex.: http://127.0.0.1:9222)
   --headless               Sem janela (só depois que o login estiver salvo no perfil)
   --tempo S                Segundos de espera pela playlist de cada aula (padrão: 25)
@@ -596,6 +727,7 @@ Captura a lista de aulas e os links HLS/DASH de um curso e gera o JSON do Video 
   --formato F              Formato sugerido ao Studio: ${FORMATS.join(", ")}
   --somente-lista          Só mostra a lista de aulas detectada, sem capturar links
   --eventos                Também escreve o progresso em linhas JSON (${EVENT_PREFIX}{...}), para o Studio
+  --parar-pela-entrada     Para e fecha a aba da captura quando a entrada padrão fechar (usado pelo Studio)
   -h, --help               Mostra esta ajuda`;
 
 function parseCli(argv) {
@@ -607,7 +739,7 @@ function parseCli(argv) {
       headless: { type: "boolean" }, tempo: { type: "string" }, "tempo-lista": { type: "string" }, pausa: { type: "string" },
       "seletor-aulas": { type: "string" }, "seletor-modulos": { type: "string" }, "expandir-modulos": { type: "boolean" },
       "titulo-da-pagina": { type: "boolean" }, "sem-modulos": { type: "boolean" }, formato: { type: "string" }, "somente-lista": { type: "boolean" },
-      eventos: { type: "boolean" }, "so-esta-pagina": { type: "boolean" }, help: { type: "boolean", short: "h" },
+      "navegador-aberto": { type: "boolean" }, "parar-pela-entrada": { type: "boolean" }, eventos: { type: "boolean" }, "so-esta-pagina": { type: "boolean" }, help: { type: "boolean", short: "h" },
     },
   });
   if (values.help) return { help: true };
@@ -628,6 +760,7 @@ function parseCli(argv) {
     seletorAulas: values["seletor-aulas"], seletorModulos: values["seletor-modulos"], expandirModulos: !!values["expandir-modulos"],
     tituloDaPagina: !!values["titulo-da-pagina"], formato: values.formato, somenteLista: !!values["somente-lista"], semModulos: !!values["sem-modulos"],
     eventos: !!values.eventos, soEstaPagina: !!values["so-esta-pagina"],
+    navegadorAberto: !!values["navegador-aberto"], pararPelaEntrada: !!values["parar-pela-entrada"],
   };
 }
 
@@ -641,12 +774,20 @@ async function main(argv = process.argv.slice(2)) {
   }
   if (opts.help) { log(HELP); return 0; }
   eventsOn = !!opts.eventos;
-  return run(opts);
+  if (!opts.pararPelaEntrada) return run(opts);
+  const stop = async () => {
+    try { if (closeCapture) await closeCapture(); } catch { /* navegador já fechou */ }
+    process.exit(130);
+  };
+  process.stdin.once("end", stop);
+  process.stdin.resume();
+  try { return await run(opts); } finally { process.stdin.off("end", stop); process.stdin.destroy(); }
 }
 
 module.exports = {
   mediaKind, sameMediaPath, isMasterPlaylist, hasDrm, pickHeaders, cookieHeader, tokenExpiry, normalizeTitle,
   courseFromTitle, parseRange, buildManifest, cleanModules, safeFileName, parseCli, main, EVENT_PREFIX, pageModule, sameCourse, moduleKey, orderModules,
+  userDataDir, activePort, openBrowsers, sameSite,
 };
 
 if (require.main === module) {

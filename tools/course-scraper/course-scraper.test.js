@@ -5,6 +5,7 @@
 // Chromium: COURSE_SCRAPER_CHROMIUM aponta um executável; sem ele, usa o Chrome instalado (channel "chrome").
 "use strict";
 
+const { spawn } = require("node:child_process");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -312,4 +313,90 @@ test("moduleKey e orderModules", () => {
   assert.equal(cs.moduleKey("https://a.com/classroom/x"), null);
   assert.deepEqual(cs.orderModules("s/2", [["s/2"], ["s/1", "s/2", "s/3"]]), ["s/1", "s/2", "s/3"]);
   assert.deepEqual(cs.orderModules("s/1", [["s/1"]]), ["s/1"]);
+});
+
+test("userDataDir, activePort e sameSite", () => {
+  assert.equal(cs.userDataDir("chrome", "linux", {}, "/home/v"), path.join("/home/v", ".config", "google-chrome"));
+  assert.equal(cs.userDataDir("msedge", "linux", { XDG_CONFIG_HOME: "/cfg" }, "/home/v"), path.join("/cfg", "microsoft-edge"));
+  assert.equal(cs.userDataDir("msedge", "win32", { LOCALAPPDATA: "L" }, "H"), path.join("L", "Microsoft", "Edge", "User Data"));
+  assert.equal(cs.userDataDir("chrome", "win32", { LOCALAPPDATA: "L" }, "H"), path.join("L", "Google", "Chrome", "User Data"));
+  assert.equal(cs.activePort("9222\n/devtools/browser/x"), 9222);
+  assert.equal(cs.activePort("0\n/x"), 0);
+  assert.equal(cs.activePort(undefined), 0);
+  assert.ok(cs.sameSite("https://app.escola.com.br/a", "https://www.escola.com.br/"));
+  assert.ok(!cs.sameSite("https://a.com.br/", "https://b.com.br/"));
+  assert.ok(!cs.sameSite("https://10.0.0.1/", "https://20.0.0.1/"));
+  assert.ok(!cs.sameSite("chrome://newtab/", "chrome://newtab/"));
+});
+
+const chromium = process.env.COURSE_SCRAPER_CHROMIUM;
+test("navegador já aberto: usa a sessão dele numa aba nova e deixa as outras abas em paz",
+  { skip: (!hasPlaywright() && "playwright-core não instalado") || (!chromium && "defina COURSE_SCRAPER_CHROMIUM") || (process.platform !== "linux" && "só Linux") }, async (t) => {
+  let playerOrigin = "";
+  const player = await listen((req, res) => {
+    const parts = req.url.split("?")[0].split("/");
+    const media = req.url.startsWith("/v/");
+    res.writeHead(200, { "Content-Type": media ? "application/vnd.apple.mpegurl" : "text/html" });
+    res.end(media ? "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000\n720p/video.m3u8\n" : EMBED_HTML.replace(/N/g, parts[2]));
+  });
+  playerOrigin = `http://localhost:${player.address().port}`;
+  // Só quem tem o cookie da sessão vê o curso. A outra aba pede uma playlist própria sem parar.
+  const site = await listen((req, res) => {
+    const headers = { "Content-Type": "text/html; charset=utf-8" };
+    if (req.url === "/outra") {
+      res.writeHead(200, { ...headers, "Set-Cookie": "sessao=abc; Path=/" });
+      res.end("<title>Outra</title><script>setInterval(() => fetch('/outra-aba/playlist.m3u8').catch(() => 0), 100)</script>");
+      return;
+    }
+    res.writeHead(200, headers);
+    res.end(String(req.headers.cookie || "").includes("sessao=abc") ? COURSE_HTML.replace("PLAYER", playerOrigin) : HOME_HTML);
+  });
+  const origin = `http://127.0.0.1:${site.address().port}`;
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "scraper-aberto-"));
+  const data = path.join(tmp, "dados");
+  const browser = spawn(chromium, ["--headless", "--no-sandbox", "--no-first-run", "--remote-debugging-port=0", `--user-data-dir=${data}`, `${origin}/outra`], { stdio: "ignore" });
+  const exited = new Promise((resolve) => browser.once("exit", resolve));
+  const previous = process.env.CHROME_USER_DATA_DIR;
+  process.env.CHROME_USER_DATA_DIR = data;
+  t.after(async () => {
+    if (previous === undefined) delete process.env.CHROME_USER_DATA_DIR; else process.env.CHROME_USER_DATA_DIR = previous;
+    browser.kill(); await exited;
+    player.close(); site.close(); fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 });
+  });
+  const portFile = path.join(data, "DevToolsActivePort");
+  for (let i = 0; i < 100 && !fs.existsSync(portFile); i++) await new Promise((r) => setTimeout(r, 100));
+  const port = cs.activePort(fs.readFileSync(portFile, "utf8"));
+  const tabs = async () => (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).filter((x) => x.type === "page").map((x) => x.url);
+  for (let i = 0; i < 50 && !(await tabs()).includes(`${origin}/outra`); i++) await new Promise((r) => setTimeout(r, 100));
+
+  const out = path.join(tmp, "curso.json");
+  const args = [`${origin}/curso/aula/1`, "--login", "--navegador-aberto", "--eventos", "--perfil", path.join(tmp, "perfil"), "--tempo", "8", "--pausa", "0.1", "--saida", out];
+  const lines = [], original = console.log;
+  console.log = (m) => lines.push(String(m));
+  let code;
+  try { code = await cs.main(args); } finally { console.log = original; }
+  assert.equal(code, 0);
+  const events = lines.filter((l) => l.startsWith(cs.EVENT_PREFIX)).map((l) => JSON.parse(l.slice(cs.EVENT_PREFIX.length)));
+  assert.deepEqual(events.slice(0, 2), [{ tipo: "permissao", nome: "Google Chrome" }, { tipo: "navegador", nome: "Google Chrome", aberto: true, motivo: "" }]);
+  assert.ok(lines.some((l) => l.includes("onde a plataforma do curso já está aberta")));
+  const aulas = JSON.parse(fs.readFileSync(out, "utf8")).aulas;
+  assert.deepEqual(aulas.map((a) => new URL(a.url).pathname), ["/v/1/playlist.m3u8", "/v/2/playlist.m3u8", "/v/4/playlist.m3u8"]);
+  assert.ok(!fs.existsSync(path.join(tmp, "perfil"))); // não abriu a janela própria
+  assert.deepEqual(await tabs(), [`${origin}/outra`]); // só a aba da captura fechou
+});
+
+test("navegador já aberto: arquivo de porta que sobrou não conta", async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "scraper-porta-"));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const closed = await listen(() => {});
+  const port = closed.address().port;
+  await new Promise((resolve) => closed.close(resolve));
+  const dir = cs.userDataDir("chrome", process.platform, { LOCALAPPDATA: tmp, XDG_CONFIG_HOME: tmp }, tmp);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "DevToolsActivePort"), `${port}\n/devtools/browser/x`);
+  assert.deepEqual(await cs.openBrowsers("chrome", (name) => cs.userDataDir(name, process.platform, { LOCALAPPDATA: tmp, XDG_CONFIG_HOME: tmp }, tmp)), []);
+  const live = await listen(() => {});
+  t.after(() => live.close());
+  fs.writeFileSync(path.join(dir, "DevToolsActivePort"), `${live.address().port}\n/devtools/browser/x`);
+  assert.deepEqual((await cs.openBrowsers("msedge", (name) => cs.userDataDir(name, process.platform, { LOCALAPPDATA: tmp, XDG_CONFIG_HOME: tmp }, tmp))).map((b) => b.name), ["chrome"]);
 });

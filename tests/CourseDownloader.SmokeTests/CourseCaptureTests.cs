@@ -22,10 +22,17 @@ internal static class CourseCaptureTests
               && LibraryColumns.Weights([new(1, "Uma aula", "u")]).Module < 2,
             "Library table gives the long module column room instead of leaving a gap after short titles");
         var args = CourseCapture.Arguments("s.js", new("https://x/aula/1 ", "firefox"), "out.json");
-        check(args.SequenceEqual(["s.js", "https://x/aula/1", "--login", "--eventos", "--saida", "out.json", "--navegador", "chrome", "--sem-modulos"]),
-            "Capture runs with login, events, Chrome and no module folders by default");
-        check(CourseCapture.Arguments("s.js", new("https://x", "msedge", Modules: true), "o").SequenceEqual(["s.js", "https://x", "--login", "--eventos", "--saida", "o", "--navegador", "msedge"]),
-            "Capture keeps modules only when asked");
+        check(args.SequenceEqual(["s.js", "https://x/aula/1", "--login", "--eventos", "--parar-pela-entrada", "--saida", "out.json", "--navegador", "chrome", "--navegador-aberto", "--sem-modulos"]),
+            "Capture runs with login, events, the open browser first, Chrome and no module folders by default");
+        check(CourseCapture.Arguments("s.js", new("https://x", "msedge", Modules: true, UseOpenBrowser: false), "o").SequenceEqual(["s.js", "https://x", "--login", "--eventos", "--parar-pela-entrada", "--saida", "o", "--navegador", "msedge"]),
+            "Capture keeps modules and skips the open browser only when asked");
+        var open = CourseCapture.ParseEvent("::studio::{\"tipo\":\"navegador\",\"nome\":\"Microsoft Edge\",\"aberto\":true,\"motivo\":\"\"}");
+        var own = CourseCapture.ParseEvent("::studio::{\"tipo\":\"navegador\",\"nome\":\"Google Chrome\",\"aberto\":false,\"motivo\":\"sem resposta\"}");
+        check(open is { Ok: true } && open.Text.StartsWith("Usando o Microsoft Edge", StringComparison.Ordinal) && own is { Ok: false } && own.Text.Contains("sem resposta. Abrindo", StringComparison.Ordinal) &&
+              CourseCapture.ParseEvent("::studio::{\"tipo\":\"permissao\",\"nome\":\"Google Chrome\"}")?.Text.Contains("Google Chrome", StringComparison.Ordinal) == true,
+            "Capture tells which browser is used and why it fell back");
+        check(CourseCapture.OpenBrowserSetupUrl("chrome") == "chrome://inspect/#remote-debugging" && CourseCapture.OpenBrowserSetupUrl("msedge") == "edge://inspect/#remote-debugging",
+            "Capture shows the setup page of the chosen browser");
         var lesson = CourseCapture.ParseEvent("::studio::{\"tipo\":\"aula\",\"atual\":2,\"total\":8,\"ordem\":2,\"titulo\":\"Aula B\",\"ok\":false,\"erro\":\"aula bloqueada (sem acesso)\"}");
         check(lesson is { Kind: "aula", Current: 2, Total: 8, Title: "Aula B", Ok: false } && lesson.Text.Contains("sem link (aula bloqueada", StringComparison.Ordinal), "Capture lesson event parsed");
         var end = CourseCapture.ParseEvent("::studio::{\"tipo\":\"fim\",\"ok\":7,\"total\":8,\"semLink\":[3],\"expira\":\"2026-12-22T01:00:00.000Z\"}");

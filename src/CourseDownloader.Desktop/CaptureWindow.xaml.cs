@@ -6,7 +6,7 @@ using CourseDownloader.Core;
 
 namespace CourseDownloader.Desktop;
 
-/// <summary>"Capturar curso pelo navegador": cola a URL de uma aula, o Studio abre o Chrome (ou Edge) e captura o curso.</summary>
+/// <summary>"Capturar curso pelo navegador": cola a URL de uma aula, o Studio usa o Chrome (ou Edge) e captura o curso.</summary>
 public partial class CaptureWindow : Window
 {
     private readonly Version version;
@@ -18,7 +18,20 @@ public partial class CaptureWindow : Window
     {
         this.version = version; this.removeDuplicates = removeDuplicates;
         InitializeComponent();
+        void ShowSetup() => SetupUrl.Text = CourseCapture.OpenBrowserSetupUrl(SelectedBrowser);
+        Browser.SelectionChanged += (_, _) => ShowSetup();
+        OpenBrowser.Checked += (_, _) => OpenBrowserSetup.Visibility = Visibility.Visible;
+        OpenBrowser.Unchecked += (_, _) => OpenBrowserSetup.Visibility = Visibility.Collapsed;
+        ShowSetup();
         Loaded += (_, _) => Url.Focus();
+    }
+
+    private string SelectedBrowser => CourseCapture.Browsers[Math.Max(0, Browser.SelectedIndex)];
+
+    private void CopySetupClick(object sender, RoutedEventArgs e)
+    {
+        try { Clipboard.SetText(SetupUrl.Text); Message.Text = "Endereço copiado. Cole na barra do navegador."; }
+        catch (System.Runtime.InteropServices.ExternalException) { SetupUrl.Focus(); SetupUrl.SelectAll(); Message.Text = "Não foi possível copiar. Use Ctrl+C no endereço selecionado."; }
     }
 
     private void Append(string line)
@@ -29,7 +42,7 @@ public partial class CaptureWindow : Window
 
     private void SetRunning(bool value)
     {
-        StartButton.IsEnabled = Url.IsEnabled = Browser.IsEnabled = Modules.IsEnabled = !value;
+        StartButton.IsEnabled = Url.IsEnabled = Browser.IsEnabled = Modules.IsEnabled = OpenBrowser.IsEnabled = !value;
         CloseButton.Content = value ? "Parar" : "Fechar";
         Progress.IsIndeterminate = value;
         if (!value) Progress.Value = 0;
@@ -41,7 +54,7 @@ public partial class CaptureWindow : Window
         if (!CourseCapture.IsValidUrl(Url.Text, out _)) { Message.Text = "Cole o endereço (https://...) de uma aula do curso."; return; }
         running = new CancellationTokenSource();
         Log.Clear(); Message.Text = "Preparando a captura..."; SetRunning(true);
-        var options = new CaptureOptions(Url.Text.Trim(), CourseCapture.Browsers[Math.Max(0, Browser.SelectedIndex)], Modules.IsChecked == true, NumberModules.IsChecked == true);
+        var options = new CaptureOptions(Url.Text.Trim(), SelectedBrowser, Modules.IsChecked == true, NumberModules.IsChecked == true, OpenBrowser.IsChecked == true);
         try
         {
             Result = await CourseCapture.RunAsync(options, version, removeDuplicates, new Progress<string>(Append), new Progress<CaptureEvent>(ev =>

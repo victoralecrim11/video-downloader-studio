@@ -17,6 +17,9 @@ public sealed record CaptureEvent(string Kind, int Current = 0, int Total = 0, s
     public string Text => Kind switch
     {
         "login" => "Faça login (se pedir) e abra uma aula com a lista de aulas visível na janela do navegador.",
+        "permissao" => $"Procurando seu login no {Title} já aberto. Se ele perguntar \"Permitir a depuração remota?\" (Allow remote debugging?), clique em Permitir (Allow).",
+        "navegador" => Ok ? $"Usando o {Title} que já estava aberto, numa aba nova. Não feche essa aba até o fim."
+            : $"Não deu para usar o navegador já aberto: {Error}. Abrindo uma janela própria.",
         "modulo" => $"Módulo {Current}: {Title} ({Total} aulas).",
         "lista" => $"{Total} aulas encontradas em {Title}.",
         "inicio" => $"Capturando {Total} aulas...",
@@ -27,7 +30,8 @@ public sealed record CaptureEvent(string Kind, int Current = 0, int Total = 0, s
 }
 
 /// <param name="NumberModules">Com <paramref name="Modules"/>, prefixa cada módulo com a posição dele no curso ("01 - Fundamentos").</param>
-public sealed record CaptureOptions(string Url, string Browser = "chrome", bool Modules = false, bool NumberModules = true);
+/// <param name="UseOpenBrowser">Tenta antes o Chrome ou o Edge já aberto e logado; sem ele, abre a janela com o perfil próprio.</param>
+public sealed record CaptureOptions(string Url, string Browser = "chrome", bool Modules = false, bool NumberModules = true, bool UseOpenBrowser = true);
 
 public sealed record CaptureResult(CourseManifest Manifest, int Captured, int Total, IReadOnlyList<int> Missing, DateTimeOffset? Expires)
 {
@@ -61,6 +65,11 @@ public static class CourseCapture
     public static readonly string[] Files = ["course-scraper.js", "lesson_list.js", "package.json", "package-lock.json"];
     public static readonly string[] Browsers = ["chrome", "msedge"];
     public const int MinimumNodeMajor = 20;
+    public const string OpenBrowserLabel = "Usar o Chrome ou o Edge já aberto, com o meu login";
+    public const string OpenBrowserTip = "O Studio procura um Chrome ou Edge aberto com a depuração remota ativada e captura numa aba nova dele, sem novo login. O navegador pede sua permissão a cada captura. Se não encontrar, abre a janela própria do Studio.";
+    public const string OpenBrowserSetup = "Para usar o navegador já aberto, ative uma vez: cole o endereço abaixo na barra do navegador e marque \"Allow remote debugging for this browser instance\". Permita só capturas que você iniciou e desmarque se não for mais usar.";
+    /// <summary>Página do navegador onde se ativa a depuração remota (ele não deixa outro programa abri-la).</summary>
+    public static string OpenBrowserSetupUrl(string browser) => (browser == "msedge" ? "edge" : "chrome") + "://inspect/#remote-debugging";
     public static string RootPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CourseDownloaderStudio", "course-scraper");
 
     public static bool IsValidUrl(string? text, out Uri? uri)
@@ -72,11 +81,12 @@ public static class CourseCapture
         return true;
     }
 
-    /// <summary>Argumentos do scraper: sempre com janela e --login (o perfil próprio lembra a sessão; na 1ª vez espera o login).</summary>
+    /// <summary>Argumentos do scraper: sempre com janela e --login (espera o login se a sessão não estiver aberta).</summary>
     public static List<string> Arguments(string script, CaptureOptions options, string output)
     {
-        var args = new List<string> { script, options.Url.Trim(), "--login", "--eventos", "--saida", output,
+        var args = new List<string> { script, options.Url.Trim(), "--login", "--eventos", "--parar-pela-entrada", "--saida", output,
             "--navegador", Browsers.Contains(options.Browser) ? options.Browser : "chrome" };
+        if (options.UseOpenBrowser) args.Add("--navegador-aberto");
         if (!options.Modules) args.Add("--sem-modulos");
         return args;
     }
@@ -94,6 +104,8 @@ public static class CourseCapture
             return kind switch
             {
                 "login" => new(kind),
+                "permissao" => new(kind, Title: Str("nome")),
+                "navegador" => new(kind, Title: Str("nome"), Ok: root.TryGetProperty("aberto", out var open) && open.ValueKind == JsonValueKind.True, Error: Str("motivo")),
                 "modulo" => new(kind, Int("pagina"), Int("aulas"), Str("nome")),
                 "lista" => new(kind, Total: Int("aulas"), Title: Str("curso")),
                 "inicio" => new(kind, Total: Int("total")),
@@ -283,7 +295,7 @@ public static class CourseCapture
         Directory.CreateDirectory(captures);
         foreach (var old in Directory.EnumerateFiles(captures, "*.json")) TryDelete(old); // sobras com cookies de uma captura interrompida
         var output = Path.Combine(captures, Guid.NewGuid().ToString("N") + ".json");
-        var info = new ProcessStartInfo(node) { WorkingDirectory = folder, UseShellExecute = false, CreateNoWindow = true,
+        var info = new ProcessStartInfo(node) { WorkingDirectory = folder, UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true,
             RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8 };
         foreach (var arg in Arguments(Path.Combine(folder, "course-scraper.js"), options, output)) info.ArgumentList.Add(arg);
         CaptureEvent? finished = null;
@@ -308,7 +320,7 @@ public static class CourseCapture
             try { await process.WaitForExitAsync(token); }
             catch (OperationCanceledException)
             {
-                try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+                await StopAsync(process);
                 throw;
             }
             process.WaitForExit(); // termina de ler a saída
@@ -330,6 +342,21 @@ public static class CourseCapture
             return new(manifest, manifest.Aulas.Count, total, finished?.Missing ?? [], finished?.Expires);
         }
         finally { TryDelete(output); } // o JSON tem cookies e links com token: o Studio guarda só o que importou
+    }
+
+    /// <summary>Fecha a entrada do scraper, que então fecha a aba da captura e sai; se ele não sair em 5 s, encerra o processo.</summary>
+    private static async Task StopAsync(Process process)
+    {
+        try
+        {
+            process.StandardInput.Close();
+            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            await process.WaitForExitAsync(limit.Token);
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or IOException or InvalidOperationException)
+        {
+            try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+        }
     }
 
     private static void TryDelete(string path) { try { File.Delete(path); } catch (IOException) { } catch (UnauthorizedAccessException) { } }

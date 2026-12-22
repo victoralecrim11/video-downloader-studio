@@ -9,11 +9,13 @@ Use somente em cursos que você tem direito de acessar. Conteúdo com DRM não �
 
 ## Dentro do Studio
 
-O Studio usa este scraper no botão **Capturar curso pelo navegador**: roda `node course-scraper.js <url> --login --eventos --saida <temporário> --navegador chrome|msedge` (com `--sem-modulos`, a menos que você marque as subpastas por módulo), mostra o progresso, importa as aulas na tabela e apaga o JSON. Com `--eventos`, além do texto normal, cada etapa sai numa linha `::studio::{json}`:
+O Studio usa este scraper no botão **Capturar curso pelo navegador**: roda `node course-scraper.js <url> --login --eventos --parar-pela-entrada --saida <temporário> --navegador chrome|msedge --navegador-aberto` (sem o último se você desmarcar **Usar o Chrome ou o Edge já aberto, com o meu login**; com `--sem-modulos`, a menos que você marque as subpastas por módulo), mostra o progresso, importa as aulas na tabela e apaga o JSON. Com `--eventos`, além do texto normal, cada etapa sai numa linha `::studio::{json}`:
 
 | `tipo` | Campos |
 | --- | --- |
 | `login` | `segundos` (espera pela lista com `--login`) |
+| `permissao` | `nome` (navegador aberto que vai pedir sua permissão) |
+| `navegador` | `nome`, `aberto` (`true`: usa o que já estava aberto), `motivo` (por que abriu a janela própria) |
 | `modulo` | `nome`, `aulas`, `pagina` (uma por página do curso) |
 | `lista` | `curso`, `aulas`, `paginas` |
 | `inicio` | `total` (aulas a capturar) |
@@ -76,10 +78,27 @@ Opções úteis:
 | `--sem-modulos` | Não preenche módulo (sem subpastas no Studio). Mesmo sem ela, um título genérico como “Conteúdo” ou um módulo único não viram pasta |
 | `--seletor-aulas CSS` / `--seletor-modulos CSS` | Quando a lista não é detectada sozinha |
 | `--tempo 25` | Segundos de espera pela playlist de cada aula |
+| `--navegador-aberto` | Usa o Chrome ou o Edge já aberto e logado (veja abaixo) |
 | `--cdp http://127.0.0.1:9222` | Usa um Chrome já aberto com `--remote-debugging-port=9222 --user-data-dir=<pasta>` |
 
-O Chrome não permite controlar o perfil padrão (o do dia a dia) por automação; por isso o scraper usa um perfil
-próprio. Ele pode ficar aberto ao mesmo tempo que o seu Chrome normal.
+## Usar o navegador já aberto e logado
+
+Com `--navegador-aberto`, o scraper procura um Chrome ou Edge aberto com a **depuração remota** ativada e captura numa
+aba nova dele, com a sua sessão, sem novo login. Ative uma vez em cada navegador (Chrome 144 ou mais novo):
+
+1. No navegador do dia a dia, abra `chrome://inspect/#remote-debugging` (no Edge, `edge://inspect/#remote-debugging`).
+2. Marque **Allow remote debugging for this browser instance**.
+
+A cada captura o navegador pergunta **Allow remote debugging?**; clique em **Allow** em até 90 segundos. Como funciona:
+
+- Com os dois disponíveis, vale o que tem uma aba da plataforma do curso aberta; sem nenhuma, o de `--navegador`.
+- O scraper só escuta a rede e intercepta pedidos na aba que ele abriu, e fecha essa aba no fim. O navegador continua aberto.
+- Sem navegador disponível, com a permissão negada ou sem resposta, ele abre a janela com o perfil próprio, como antes.
+- A permissão do navegador é ampla (inclui dados e cookies da sessão). Permita só capturas que você iniciou e desmarque a
+  opção se não for mais usar. Uma política da empresa pode bloquear a depuração remota.
+
+O Chrome não aceita `--remote-debugging-port` no perfil padrão; por isso `--cdp` exige outra pasta de dados, e a janela
+própria usa o perfil do scraper. Essa janela pode ficar aberta ao mesmo tempo que o seu Chrome normal.
 
 ## O JSON gerado
 
