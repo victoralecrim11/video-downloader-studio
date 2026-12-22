@@ -38,7 +38,7 @@ function makeManifest(cache,headers=null){
  const selected=cache.items.filter(x=>x.selected!==false);
  const courseOrder=selected.every(x=>Number.isInteger(x.aula))&&new Set(selected.map(x=>x.aula)).size===selected.length;
  const aulas=selected.map((x,i)=>({ordem:courseOrder?x.aula:i+1,titulo:x.titulo||"Aula "+(i+1),modulo:x.modulo||null,url:x.url,duracao:x.duracao??null,tipo:x.tipo||"hls",...(headers?.[x.url]?{cabecalhos:headers[x.url]}:{})}));
- if(!aulas.length)throw Error("Selecione pelo menos uma aula antes de exportar.");
+ if(!aulas.length)throw Error(cache.items.length?"Selecione pelo menos uma aula antes de exportar.":cache.structure?"Nenhuma aula capturada ainda: a lista precisa do link do vídeo de cada aula, e a estrutura lida só tem os títulos. Dê play em cada aula com o monitoramento ativo, ou use Capturar curso pelo navegador no Studio.":"Nenhuma playlist capturada ainda. Inicie o monitoramento na aba do curso e dê play no vídeo.");
  const formato=normalizeDownloadFormat(cache.settings.formato);
  const audioOnly=cache.items.filter(x=>x.selected!==false).some(x=>x.tipo==="audio");
  if(audioOnly&&!DOWNLOAD_FORMATS.find(f=>f.id===formato).audio)throw Error("A lista tem itens só de áudio. Escolha MP3, M4A ou Opus como formato do download.");
@@ -62,7 +62,7 @@ let chain = Promise.resolve();
 // Request headers seen just before each request; matched to the response by requestId, then dropped.
 const sentHeaders = new Map();
 function rememberHeaders(details){
-  if (details.tabId < 0) return;
+  if (details.tabId < 0 && !details.initiator) return;
   const picked = pickForwardedHeaders(details.requestHeaders);
   if (!picked) return;
   sentHeaders.set(details.requestId, picked);
@@ -74,13 +74,26 @@ catch { chrome.webRequest.onSendHeaders?.addListener(rememberHeaders,{urls:["htt
 chrome.webRequest.onErrorOccurred?.addListener(details=>sentHeaders.delete(details.requestId),{urls:["https://*/*","http://*/*"]});
 chrome.webRequest.onCompleted.addListener(details => {
   const sent = sentHeaders.get(details.requestId); sentHeaders.delete(details.requestId);
-  if (details.tabId < 0) return;
   const tipo = classifyMedia(details.url, details.type, headerFromResponse(details.responseHeaders, "content-type"));
   if (!tipo) return;
   const url = new URL(details.url);
   chain = chain.catch(()=>{}).then(async () => {
     const {session,networkRows=[]} = await chrome.storage.session.get(["session","networkRows"]);
-    if (!session?.active || session.tabId !== details.tabId || !originAllowed(session.origins, url.origin)) return;
+    if (!session?.active) return;
+    // Some players fetch from a service worker, which has no tab. Such a request counts for the
+    // monitored tab only when both the player that asked for it and the media origin were authorized.
+    if (details.tabId < 0) {
+      if (!details.initiator || !originAllowed(session.origins, details.initiator) || !originAllowed(session.origins, url.origin)) return;
+      details = {...details, tabId: session.tabId, frameId: null};
+    }
+    if (session.tabId !== details.tabId) return;
+    if (!originAllowed(session.origins, url.origin)) {
+      // Only the media origin is kept, so the popup can suggest it; the URL itself is not stored.
+      const {skippedOrigins={}} = await chrome.storage.session.get("skippedOrigins");
+      const next = {...skippedOrigins, [url.origin]: (skippedOrigins[url.origin]||0) + 1};
+      if (Object.keys(next).length <= 20) await chrome.storage.session.set({skippedOrigins: next});
+      return;
+    }
 
 
     const tab = await chrome.tabs.get(details.tabId).catch(()=>null);
@@ -182,7 +195,7 @@ chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
    const value=msg.value;
    if(value?.active){
     if(!Number.isInteger(value.tabId)||!Array.isArray(value.origins)||!value.origins.includes(value.pageOrigin))throw Error("Sessão inválida.");
-    await chrome.storage.session.set({session:value,networkRows:[]});
+    await chrome.storage.session.set({session:value,networkRows:[],skippedOrigins:{}});
    }else await chrome.storage.session.set({session:value});
    return {};
   }

@@ -240,3 +240,29 @@ test("player CDN wildcards and 304 revalidated playlists are captured",async()=>
  await f.emit("https://other.cdn.test/guid/playlist.m3u8",17,200,"https://iframe.mediadelivery.net");
  assert.deepEqual(f.local[KEY].items.map(x=>x.url),["https://vz-1a2b.b-cdn.net/guid/playlist.m3u8"]);
 });
+test("playlists from a player service worker count for the monitored tab only when its origins are authorized",async()=>{
+ const s={...sessionValue,origins:["https://example.test","https://iframe.mediadelivery.net","https://*.b-cdn.net"]};
+ const f=fixture({}, {session:s,items:[]});
+ await f.emit("https://vz-1.b-cdn.net/a/playlist.m3u8",-1,200,"https://iframe.mediadelivery.net");
+ await f.emit("https://vz-1.b-cdn.net/b/playlist.m3u8",-1,200,"https://unapproved.example.test");
+ await f.emit("https://vz-1.b-cdn.net/c/playlist.m3u8",-1,200,null);
+ assert.deepEqual(f.local[KEY].items.map(x=>x.url),["https://vz-1.b-cdn.net/a/playlist.m3u8"]);
+ const paused=fixture({}, {session:{...s,active:false},items:[]});
+ await paused.emit("https://vz-1.b-cdn.net/a/playlist.m3u8",-1,200,"https://iframe.mediadelivery.net");
+ assert.equal(paused.local[KEY]?.items?.length??0,0);
+});
+test("playlists of the monitored tab outside the authorized origins are counted by origin only",async()=>{
+ const f=fixture();
+ await f.emit("https://vz-9.b-cdn.net/x/playlist.m3u8");await f.emit("https://vz-9.b-cdn.net/y/video.m3u8");
+ await f.emit("https://other.cdn.test/z.m3u8",18);
+ assert.deepEqual(f.session.skippedOrigins,{"https://vz-9.b-cdn.net":2});
+ assert.equal(JSON.stringify(f.session).includes("/x/playlist"),false);
+ await f.send("session",{value:sessionValue});assert.deepEqual(f.session.skippedOrigins,{});
+});
+test("exporting with nothing captured explains that the structure alone has no video links",async()=>{
+ const f=fixture();
+ let r=await f.send("export",{format:"json"});assert.match(r.error,/Nenhuma playlist capturada/);
+ await f.send("structure",{value:{curso:"Curso",source:"lista",aulas:[{ordem:1,titulo:"Aula A"},{ordem:2,titulo:"Aula B"}]}});
+ r=await f.send("export",{format:"txt"});assert.match(r.error,/estrutura lida só tem os títulos/);
+ assert.equal(f.downloads.length,0);
+});
