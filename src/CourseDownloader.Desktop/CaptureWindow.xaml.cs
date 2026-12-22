@@ -70,6 +70,7 @@ public partial class CaptureWindow : Window
         catch (Exception ex) when (ex is IOException or FormatException or HttpRequestException or UnauthorizedAccessException or Win32Exception or System.Text.Json.JsonException)
         { Message.Text = ex.Message; }
         running = null; SetRunning(false); StartButton.Content = "Tentar de novo";
+        WindowFocus.BringToFront(this); // o navegador estava na frente: mostra o motivo
     }
 
     private void CloseClick(object sender, RoutedEventArgs e)

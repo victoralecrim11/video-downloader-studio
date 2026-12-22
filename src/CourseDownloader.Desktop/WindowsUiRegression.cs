@@ -91,6 +91,27 @@ internal static class WindowsUiRegression
             Save(window,$"capture-{width:0}x{height:0}-{(dark?"dark":"light")}");
         }
     }
+    /// <summary>No fim da captura o Studio volta para a frente de outro programa, mesmo minimizado, e no estado em que estava.</summary>
+    internal static void VerifyBringToFront(Window window)
+    {
+        var oldState=window.WindowState;
+        using var other=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("notepad.exe"){UseShellExecute=false})!;
+        try
+        {
+            for(var i=0;i<100&&other.MainWindowHandle==IntPtr.Zero;i++){Thread.Sleep(100);other.Refresh();}
+            Require(other.MainWindowHandle!=IntPtr.Zero,"The covering window did not open.");
+            foreach(var state in new[]{WindowState.Maximized,WindowState.Normal})
+            {
+                window.WindowState=state;Layout(window);
+                window.WindowState=WindowState.Minimized;Layout(window);
+                WindowFocus.BringToFront(window);Layout(window);
+                Require(window.WindowState==state,$"Studio not restored after a capture: {window.WindowState} (expected {state})");
+                Require(!window.Topmost,"Studio stayed always on top after a capture.");
+                Require(WindowFocus.IsAbove(window,other.MainWindowHandle),$"Studio left behind another program after a capture ({state}).");
+            }
+        }
+        finally{if(!other.HasExited)other.Kill();window.WindowState=oldState;Layout(window);}
+    }
     internal static void Verify(Window window,TabControl tabs,Action<bool> theme,FrameworkElement extension,FrameworkElement youtube,bool originalTheme)
     {
         var oldWidth=window.Width;var oldHeight=window.Height;var oldState=window.WindowState;var oldTab=tabs.SelectedIndex;

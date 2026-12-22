@@ -99,5 +99,6 @@ internal sealed class CaptureDialog : Window
         {message.Text=ex.Message;}
         running=null;progress.IsIndeterminate=false;progress.Value=0;
         start.IsEnabled=url.IsEnabled=browser.IsEnabled=modules.IsEnabled=openBrowser.IsEnabled=true;number.IsEnabled=modules.IsChecked==true;start.Content="Tentar de novo";close.Content="Fechar";
+        WindowFocus.BringToFront(this); // o navegador estava na frente: mostra o motivo
     }
 }

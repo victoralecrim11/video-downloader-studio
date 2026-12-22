@@ -1,0 +1,56 @@
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Interop;
+
+namespace CourseDownloader.Desktop;
+
+/// <summary>
+/// Traz uma janela do Studio para a frente depois que outro programa (o navegador da captura) estava em uso.
+/// Só Activate() não basta: o Windows recusa o foco a um programa que não recebeu o último clique e apenas pisca a barra de tarefas.
+/// </summary>
+internal static class WindowFocus
+{
+    private const int Restore = 9;
+
+    internal static void BringToFront(Window window)
+    {
+        // A janela da captura pertence à do Studio: com a dona minimizada, ela fica escondida.
+        if (window.Owner is { } owner) RestoreMinimized(owner);
+        RestoreMinimized(window);
+        var topmost = window.Topmost;
+        window.Topmost = true; // sobe na pilha mesmo sem permissão de foco
+        window.Topmost = topmost;
+        window.Activate();
+        var handle = new WindowInteropHelper(window).Handle;
+        var foreground = GetForegroundWindow();
+        if (handle == IntPtr.Zero || foreground == handle || foreground == IntPtr.Zero) return;
+        var other = GetWindowThreadProcessId(foreground, IntPtr.Zero);
+        var current = GetCurrentThreadId();
+        if (other == 0 || other == current || !AttachThreadInput(current, other, true)) return;
+        try { SetForegroundWindow(handle); }
+        finally { AttachThreadInput(current, other, false); }
+        window.Activate();
+    }
+
+    private static void RestoreMinimized(Window window)
+    {
+        // SW_RESTORE devolve o estado anterior (maximizada ou normal); WindowState.Normal perderia o maximizado.
+        if (window.WindowState == WindowState.Minimized) ShowWindow(new WindowInteropHelper(window).Handle, Restore);
+    }
+
+    /// <summary>Se <paramref name="window"/> está acima de <paramref name="other"/> na pilha de janelas (usado na regressão).</summary>
+    internal static bool IsAbove(Window window, IntPtr other)
+    {
+        for (var next = GetWindow(new WindowInteropHelper(window).Handle, 2); next != IntPtr.Zero; next = GetWindow(next, 2))
+            if (next == other) return true;
+        return false;
+    }
+
+    [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr window, int command);
+    [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr window);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, IntPtr process);
+    [DllImport("user32.dll")] private static extern bool AttachThreadInput(uint from, uint to, bool attach);
+    [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr window, uint command);
+    [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
+}

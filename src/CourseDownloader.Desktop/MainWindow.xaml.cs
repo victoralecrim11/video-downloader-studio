@@ -535,10 +535,10 @@ public partial class MainWindow : Window
         Try(() =>
         {
             if (cancellation != null) { MessageBox.Show(this, "Aguarde o término dos downloads."); return; }
-            if (captureWindow != null) { captureWindow.Activate(); return; }
+            if (captureWindow != null) { WindowFocus.BringToFront(captureWindow); return; }
             // Janela não modal: o Studio continua livre (mover, redimensionar) enquanto o navegador captura.
             var dialog = captureWindow = new CaptureWindow(InstalledVersion, RemoveDuplicates) { Owner = this };
-            dialog.Closed += (_, _) => { captureWindow = null; Try(() => ImportCapture(dialog)); };
+            dialog.Closed += (_, _) => { captureWindow = null; if (dialog.Result != null) WindowFocus.BringToFront(this); Try(() => ImportCapture(dialog)); };
             dialog.Show();
         });
     }
@@ -624,6 +624,7 @@ public partial class MainWindow : Window
                 try { capture.Show(); WindowsUiRegression.VerifyCapture(capture, dark); }
                 finally { capture.Close(); }
             }
+            WindowsUiRegression.VerifyBringToFront(this);
         }
         finally { ApplyTheme(original); }
     }
