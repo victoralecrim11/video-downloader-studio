@@ -187,6 +187,10 @@ async function choose(candidates) {
 // ---------------------------------------------------------------- navegador
 
 const log = (message) => console.log(message);
+const EVENT_PREFIX = "::studio::";
+let eventsOn = false;
+/** Com --eventos, uma linha JSON por etapa para o Studio acompanhar o progresso (o texto normal continua). */
+function emit(event) { if (eventsOn) console.log(EVENT_PREFIX + JSON.stringify(event)); }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const now = () => performance.now() / 1000;
 
@@ -254,10 +258,131 @@ async function heading(page, timeout = 1000) {
   try { return (await page.locator("h1").first().innerText({ timeout })).trim(); } catch { return ""; }
 }
 
+/** Lê a lista inteira da página: abre cada seção recolhível (sanfona que abre uma de cada vez) e junta as aulas. */
+async function readPage(page, opts) {
+  const sections = opts.seletorAulas ? [] : await evaluateList(page, opts, "sections");
+  if (!sections.length) return evaluateList(page, opts);
+  let base = null;
+  const aulas = [], seen = new Set();
+  for (const section of sections) {
+    if (await evaluateList(page, opts, "expand", { label: section.label })) await sleep(1200);
+    const listing = await evaluateList(page, opts);
+    base = base || listing;
+    for (const a of listing.aulas || []) {
+      // Seção da aula: a que tem o título de módulo lido junto da aula; senão a que acabou de abrir.
+      const owner = sections.find((s) => a.modulo && normalizeTitle(s.label).includes(normalizeTitle(a.modulo))) || section;
+      const key = `${normalizeTitle(owner.label)}|${normalizeTitle(a.titulo)}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      aulas.push({ ...a, secao: owner.label });
+    }
+  }
+  return { ...base, aulas, source: "seções" };
+}
+
+/** Nome do módulo de uma página do curso: "Fundamentos | Curso X | Escola" -> "Fundamentos". */
+function pageModule(listing) {
+  const parts = String(listing.title || "").split(/\s+[|–—]\s+/).map((p) => p.trim()).filter(Boolean);
+  return (parts.length >= 3 ? parts[0] : "") || String(listing.heading || "").trim();
+}
+
+/** Mesmo curso: os dois primeiros segmentos do caminho iguais (/jornada/curso-x/...). Evita seguir para outro curso. */
+function sameCourse(a, b) {
+  try {
+    const x = new URL(a), y = new URL(b);
+    if (x.origin !== y.origin) return false;
+    const px = x.pathname.split("/").filter(Boolean), py = y.pathname.split("/").filter(Boolean);
+    return px.length >= 2 && py.length >= 2 ? px[0] === py[0] && px[1] === py[1] : true;
+  } catch { return false; }
+}
+
+/**
+ * Página de módulo no formato /<seção>/<curso>/<tipo>/<módulo>[/...] (ex.: /jornada/curso-x/sala/fundamentos/aula/y):
+ * devolve o molde "/jornada/curso-x/sala/" e a chave do módulo "/jornada/curso-x/sala/fundamentos". Senão, null.
+ */
+function moduleKey(rawUrl) {
+  try {
+    const url = new URL(rawUrl);
+    const parts = url.pathname.split("/").filter(Boolean);
+    if (parts.length < 4) return null;
+    const template = `${url.origin}/${parts.slice(0, 3).join("/")}/`;
+    return { template, key: template + parts[3] };
+  } catch { return null; }
+}
+
+/** Endereços dos módulos do curso, na ordem da página que lista mais deles (a página de conteúdos do curso). */
+function orderModules(startKey, found) {
+  const best = found.slice().sort((a, b) => b.length - a.length)[0] || [];
+  const order = [...best];
+  for (const list of [[startKey], ...found]) for (const key of list) if (!order.includes(key)) order.push(key);
+  return order;
+}
+
+/**
+ * Lê as aulas de todas as páginas (níveis/módulos) do curso. Segue "Próximo conteúdo - módulo" (que pode passar por um
+ * atalho como /classroom/x ou pela página de conteúdos do curso) só para descobrir os endereços dos módulos com o mesmo
+ * molde da página inicial; depois abre cada módulo nessa ordem. Sem esse molde, lê as páginas pela própria corrente.
+ */
+async function readCourse(page, opts, first) {
+  const start = moduleKey(page.url());
+  const pages = [];
+  const add = async (listing) => {
+    const full = await readPage(page, opts);
+    if (!(full.aulas || []).length) return;
+    pages.push({ url: page.url(), modulo: pageModule(full), listing: full });
+    log(`Página ${pages.length}: ${pageModule(full) || "(sem nome)"} - ${full.aulas.length} aulas`);
+    emit({ tipo: "modulo", nome: pageModule(full), aulas: full.aulas.length, pagina: pages.length });
+  };
+  if (opts.soEstaPagina || !(first.aulas || []).length) { if ((first.aulas || []).length) await add(first); return pages; }
+
+  // 1) Descoberta: percorre a corrente de "próximo" juntando links de módulos com o mesmo molde.
+  const firstUrl = page.url();
+  const found = [];
+  const chain = []; // páginas da corrente com lista (para cursos sem molde)
+  const visited = new Set();
+  const collect = async () => {
+    let hrefs = [];
+    try { hrefs = await evaluateList(page, opts, "hrefs"); } catch { /* navegando */ }
+    const keys = [];
+    for (const href of [page.url(), ...hrefs]) {
+      const m = moduleKey(href);
+      if (m && start && m.template === start.template && !keys.includes(m.key)) keys.push(m.key);
+    }
+    found.push(keys);
+  };
+  await collect();
+  for (let hop = 0; hop < 8; hop++) {
+    visited.add(page.url().split("#")[0]);
+    let next = "";
+    try { next = await evaluateList(page, opts, "next"); } catch { /* página trocando */ }
+    if (!next || visited.has(next.split("#")[0])) break;
+    await page.goto(next, { waitUntil: "domcontentloaded" });
+    if (!sameCourse(firstUrl, page.url()) && !(start && found.flat().length)) break; // saiu do curso sem molde
+    await sleep(2500); // páginas de app (Next.js) terminam de montar os links depois do carregamento
+    const listing = await waitForList(page, { ...opts, login: false }, 8);
+    if (!start) { if (sameCourse(firstUrl, page.url()) && (listing.aulas || []).length) chain.push(page.url()); else break; }
+    await collect();
+    // Página sem aulas que lista vários módulos = página de conteúdos do curso: já dá a ordem completa.
+    if (start && !(listing.aulas || []).length && found[found.length - 1].length >= 2) break;
+  }
+
+  // 2) Leitura: cada módulo na ordem (ou a corrente, sem molde).
+  const urls = start ? orderModules(start.key, found) : [firstUrl, ...chain];
+  for (const [i, url] of urls.entries()) {
+    const target = i === 0 && start && url === start.key ? firstUrl : url;
+    await page.goto(target, { waitUntil: "domcontentloaded" });
+    const listing = await waitForList(page, { ...opts, login: false }, 30);
+    if ((listing.aulas || []).length) await add(listing);
+    else log(`Sem lista de aulas em ${url} (ignorado).`);
+  }
+  return pages;
+}
+
 async function openLesson(page, opts, lesson, index) {
   const beforeUrl = page.url();
   const beforeH1 = await heading(page);
   if (lesson.link) { await page.goto(lesson.link, { waitUntil: "domcontentloaded" }); return; }
+  if (lesson.secao && (await evaluateList(page, opts, "expand", { label: lesson.secao }))) await sleep(800);
   if (!(await evaluateList(page, opts, "click", { title: lesson.titulo, index })))
     throw new Error("não encontrei a linha da aula na lista para clicar");
   const deadline = now() + 10;
@@ -363,6 +488,7 @@ async function run(opts) {
     let listTimeout = opts.tempoLista ?? 30;
     if (opts.login) {
       listTimeout = opts.tempoLista ?? 900;
+      emit({ tipo: "login", segundos: listTimeout });
       log("Faça login e abra uma aula do curso, com a lista de aulas visível, na janela do navegador."
         + " A captura começa sozinha quando a lista aparecer (espera até 15 min).");
     }
@@ -371,14 +497,20 @@ async function run(opts) {
       await sleep(1500);
     }
     const listing = await waitForList(page, opts, listTimeout);
-    const lessons = listing.aulas || [];
-    if (!lessons.length) {
+    if (!(listing.aulas || []).length) {
       log("Não encontrei a lista de aulas na tela. Abra uma aula com a lista lateral visível (use --login),"
         + " ou informe --seletor-aulas com o seletor CSS das aulas.");
       return 3;
     }
     const course = opts.curso || courseFromTitle(listing.title) || "Curso";
-    log(`Curso: ${course} | ${lessons.length} aulas encontradas (${listing.source})`);
+    // Abre as seções recolhidas e segue "Próximo conteúdo - módulo" até a última página do curso.
+    const pages = await readCourse(page, opts, listing);
+    const lessons = [];
+    pages.forEach((p, pageIndex) => p.listing.aulas.forEach((lesson, rowIndex) => lessons.push({ ...lesson, pagina: pageIndex, linha: rowIndex,
+      // Curso em várias páginas (níveis): o módulo é a página; numa página só, o título de seção da lista.
+      modulo: pages.length > 1 ? p.modulo || lesson.modulo : lesson.modulo })));
+    log(`Curso: ${course} | ${lessons.length} aulas encontradas em ${pages.length} página(s) (${listing.source})`);
+    emit({ tipo: "lista", curso: course, aulas: lessons.length, paginas: pages.length });
     lessons.forEach((lesson, i) => { lesson.ordem = i + 1; });
     cleanModules(lessons, !opts.semModulos);
     const pad = (n) => String(n).padStart(3, "0");
@@ -388,19 +520,30 @@ async function run(opts) {
     }
 
     const picked = parseRange(opts.aulas, lessons.length);
+    emit({ tipo: "inicio", total: picked.length });
     const results = [];
     const taken = [];
+    let current = pages.length - 1; // a leitura terminou na última página
+    // Números escritos em --aulas além do fim da lista (faixas abertas como "10-" não contam).
+    const missing = [...String(opts.aulas || "").matchAll(/\d+/g)].map((m) => +m[0]).filter((n) => n > lessons.length);
+    if (missing.length) log(`Aviso: a lista tem ${lessons.length} aulas; estas posições não existem: ${[...new Set(missing)].join(", ")}`);
     for (const [n, idx] of picked.entries()) {
       const lesson = lessons[idx];
       let result;
       try {
-        result = await captureLesson(page, capture, opts, lesson, idx, taken);
+        if (lesson.pagina !== current) {
+          await page.goto(pages[lesson.pagina].url, { waitUntil: "domcontentloaded" });
+          await waitForList(page, { ...opts, login: false }, 30);
+          current = lesson.pagina;
+        }
+        result = await captureLesson(page, capture, opts, lesson, lesson.linha, taken);
       } catch (error) {
         result = { ...lesson, erro: String(error.message || error).split("\n")[0].slice(0, 200) };
       }
       results.push(result);
       const status = result.url ? `OK ${result.tipo.toUpperCase()}` : `FALHOU: ${result.erro}`;
       log(`[${n + 1}/${picked.length}] ${pad(lesson.ordem)} ${lesson.titulo.slice(0, 70)} -> ${status}${result.aviso ? ` (${result.aviso})` : ""}`);
+      emit({ tipo: "aula", atual: n + 1, total: picked.length, ordem: lesson.ordem, titulo: lesson.titulo, ok: !!result.url, erro: result.erro || "", aviso: result.aviso || "" });
       await sleep(opts.pausa * 1000);
     }
 
@@ -416,6 +559,7 @@ async function run(opts) {
     const failed = results.filter((r) => !r.url);
     if (failed.length) log(`Sem link: ${failed.map((r) => pad(r.ordem)).join(", ")}  (rode de novo com --aulas para tentar só essas)`);
     const expiries = results.map((r) => r.expira).filter(Boolean).sort();
+    emit({ tipo: "fim", arquivo: out, ok, total: picked.length, semLink: failed.map((r) => r.ordem), expira: expiries[0] || "" });
     if (expiries.length) log(`Os links expiram a partir de ${expiries[0]} (UTC). Importe no Studio e baixe antes disso.`);
     const withCookie = manifest.aulas.some((a) => a.cabecalhos && a.cabecalhos.Cookie);
     log(withCookie ? "O arquivo contém cookies da sua sessão e links com token: não compartilhe e apague depois de importar."
@@ -448,8 +592,10 @@ Captura a lista de aulas e os links HLS/DASH de um curso e gera o JSON do Video 
   --expandir-modulos       Abre módulos recolhidos antes de ler a lista
   --titulo-da-pagina       Usa o h1 da aula aberta como título, em vez do texto da lista
   --sem-modulos            Não preenche módulo: todas as aulas ficam direto na pasta escolhida no Studio
+  --so-esta-pagina         Não segue o link "Próximo conteúdo - módulo" (curso dividido em várias páginas)
   --formato F              Formato sugerido ao Studio: ${FORMATS.join(", ")}
   --somente-lista          Só mostra a lista de aulas detectada, sem capturar links
+  --eventos                Também escreve o progresso em linhas JSON (${EVENT_PREFIX}{...}), para o Studio
   -h, --help               Mostra esta ajuda`;
 
 function parseCli(argv) {
@@ -461,7 +607,7 @@ function parseCli(argv) {
       headless: { type: "boolean" }, tempo: { type: "string" }, "tempo-lista": { type: "string" }, pausa: { type: "string" },
       "seletor-aulas": { type: "string" }, "seletor-modulos": { type: "string" }, "expandir-modulos": { type: "boolean" },
       "titulo-da-pagina": { type: "boolean" }, "sem-modulos": { type: "boolean" }, formato: { type: "string" }, "somente-lista": { type: "boolean" },
-      help: { type: "boolean", short: "h" },
+      eventos: { type: "boolean" }, "so-esta-pagina": { type: "boolean" }, help: { type: "boolean", short: "h" },
     },
   });
   if (values.help) return { help: true };
@@ -481,6 +627,7 @@ function parseCli(argv) {
     headless: !!values.headless, tempo: number("tempo", 25), tempoLista: number("tempo-lista", undefined), pausa: number("pausa", 1),
     seletorAulas: values["seletor-aulas"], seletorModulos: values["seletor-modulos"], expandirModulos: !!values["expandir-modulos"],
     tituloDaPagina: !!values["titulo-da-pagina"], formato: values.formato, somenteLista: !!values["somente-lista"], semModulos: !!values["sem-modulos"],
+    eventos: !!values.eventos, soEstaPagina: !!values["so-esta-pagina"],
   };
 }
 
@@ -493,12 +640,13 @@ async function main(argv = process.argv.slice(2)) {
     return 1;
   }
   if (opts.help) { log(HELP); return 0; }
+  eventsOn = !!opts.eventos;
   return run(opts);
 }
 
 module.exports = {
   mediaKind, sameMediaPath, isMasterPlaylist, hasDrm, pickHeaders, cookieHeader, tokenExpiry, normalizeTitle,
-  courseFromTitle, parseRange, buildManifest, cleanModules, safeFileName, parseCli, main,
+  courseFromTitle, parseRange, buildManifest, cleanModules, safeFileName, parseCli, main, EVENT_PREFIX, pageModule, sameCourse, moduleKey, orderModules,
 };
 
 if (require.main === module) {
