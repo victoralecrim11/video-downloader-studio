@@ -261,6 +261,9 @@ public partial class MainWindow : Window
         ModuleName.Text = manifest.Modulo ?? "";
         if (manifest.Formato != null) DownloadFormat.SelectedIndex = OutputFormats.All.ToList().IndexOf(OutputFormats.Parse(manifest.Formato));
         foreach (var lesson in manifest.Aulas) rows.Add(new(lesson));
+        var (titleWeight, moduleWeight) = LibraryColumns.Weights(manifest.Aulas);
+        TitleColumn.Width = new System.Windows.Controls.DataGridLength(titleWeight, System.Windows.Controls.DataGridLengthUnitType.Star);
+        ModuleColumn.Width = new System.Windows.Controls.DataGridLength(moduleWeight, System.Windows.Controls.DataGridLengthUnitType.Star);
         Summary.Text = $"{rows.Count} aula(s) importada(s){CourseManifestText.DuplicatesRemoved(manifest)}. Confira títulos e ordem.";
         Progress.Value = 0;
         Metrics.Text = "Ativos: 0 | Velocidade: - | Restante: -";

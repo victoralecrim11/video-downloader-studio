@@ -523,6 +523,18 @@ public sealed class StudioWindow : Window
             if(item!=null)item.IsExpanded=item==section;
         section.BringIntoView();
     }
+    private DataGridColumn? titleColumn,moduleColumn;
+    private (double,double) columnWeights=(LibraryColumns.DefaultTitle,LibraryColumns.DefaultModule);
+    /// <summary>Ajusta nome/módulo ao tamanho dos textos (só quando muda, para não desfazer o redimensionamento manual à toa).</summary>
+    private void FitTextColumns()
+    {
+        if(titleColumn==null||moduleColumn==null)return;
+        var weights=LibraryColumns.Weights(rows.Select(r=>r.Lesson));
+        if(weights==columnWeights)return;
+        columnWeights=weights;
+        titleColumn.Width=new DataGridLength(weights.Title,DataGridLengthUnitType.Star);
+        moduleColumn.Width=new DataGridLength(weights.Module,DataGridLengthUnitType.Star);
+    }
     private void BuildLibraryColumns()
     {
         DataGridTextColumn Text(string header,string property,double width,bool star=false)
@@ -533,8 +545,8 @@ public sealed class StudioWindow : Window
             list.Columns.Add(col);return col;
         }
         Text("Ordem",nameof(LessonRow.Order),84);
-        Text("Nome da aula",nameof(LessonRow.Title),3,true);
-        Text("Módulo da aula",nameof(LessonRow.Module),1.3,true);
+        titleColumn=Text("Nome da aula",nameof(LessonRow.Title),LibraryColumns.DefaultTitle,true);
+        moduleColumn=Text("Módulo da aula",nameof(LessonRow.Module),LibraryColumns.DefaultModule,true);
         urlColumn=Text("URL",nameof(LessonRow.Url),2,true);urlColumn.IsVisible=false;
         Text("Situação",nameof(LessonRow.State),190);
         list.Columns.Add(new DataGridTemplateColumn{Header="Progresso",Width=new DataGridLength(120),MinWidth=120,IsReadOnly=true,
@@ -590,6 +602,7 @@ public sealed class StudioWindow : Window
     {
         StudioCounters.Render(counters,$"Aulas: {rows.Count} | Selecionadas: {list.SelectedItems.Count} | Ativas: {rows.Count(r=>r.State=="Baixando"||LiveStreams.IsRecordingStatus(r.State))} | Concluídas/locais: {rows.Count(r => r.Percent == 100)} | Falhas: {rows.Count(r => r.State.StartsWith("Falhou",StringComparison.Ordinal))} | Pausadas: {rows.Count(r=>r.State=="Pausado")}");
         totalProgress.Value = rows.Count == 0 ? 0 : rows.Average(r => r.Percent);
+        FitTextColumns();
     }
     private string Root() => ExistingVideos.NormalizeRoot(root.Text ?? "");
     private string CourseName() => string.IsNullOrWhiteSpace(course.Text) ? "Curso" : course.Text.Trim();

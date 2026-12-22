@@ -15,6 +15,10 @@ internal static class CourseCaptureTests
             "Capture numbers module folders in course order and keeps lessons without module");
         check(CourseManifest.NumberModules([new(1, "a", "u", Modulo: "Módulo 1"), new(2, "b", "u2", Modulo: "02 - x")]).Select(a => a.Modulo)
             .SequenceEqual(["Módulo 1", "02 - x"]), "Capture does not renumber modules that already carry a number");
+        var weights = LibraryColumns.Weights([new(1, "Teste E2E final da aplicação", "u", Modulo: "03 - Users Service, Product Service, observabilidade e testes")]);
+        check(weights.Module > weights.Title && LibraryColumns.Weights([]) == (LibraryColumns.DefaultTitle, LibraryColumns.DefaultModule)
+              && LibraryColumns.Weights([new(1, "Uma aula", "u")]).Module < 2,
+            "Library table gives the long module column room instead of leaving a gap after short titles");
         var args = CourseCapture.Arguments("s.js", new("https://x/aula/1 ", "firefox"), "out.json");
         check(args.SequenceEqual(["s.js", "https://x/aula/1", "--login", "--eventos", "--saida", "out.json", "--navegador", "chrome", "--sem-modulos"]),
             "Capture runs with login, events, Chrome and no module folders by default");
