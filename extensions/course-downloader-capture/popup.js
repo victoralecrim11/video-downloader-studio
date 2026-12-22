@@ -46,7 +46,7 @@ async function updatePermissionStatus(restoreAuthorization=false){
  const additional=[...new Set([...registered,...$("origin").value.split(/[;,\s]+/).filter(Boolean).map(originEntry).filter(Boolean)])];
  const requested=[...new Set([origin,...additional])];
  const checks=await Promise.all(requested.map(async o=>({origin:o,granted:await chrome.permissions.contains({origins:[o+"/*"]})})));
- const {session:current,networkRows=[]}=await chrome.storage.session.get(["session","networkRows"]);
+ const {session:current,networkRows=[],skippedOrigins={}}=await chrome.storage.session.get(["session","networkRows","skippedOrigins"]);
  if(revision!==statusRevision)return;
  const state=sessionStatus(current,tab,origin,checks,networkRows);
  if(restoreAuthorization||(!state.activeHere&&lastActiveHere))$("authorized").checked=state.activeHere;
@@ -56,6 +56,13 @@ async function updatePermissionStatus(restoreAuthorization=false){
  $("permissionState").textContent=state.pending.length?"Permissões pendentes nas origens informadas: "+state.pending.join(", "):"Permissões concedidas somente para as origens informadas; isso não confirma acesso a todos os servidores de mídia.";
  if(state.activeHere&&state.outside.length)$("permissionState").textContent+=" Origens informadas fora do escopo atual: "+state.outside.join(", ")+". Revise e confirme a sessão novamente.";
  $("networkState").textContent=state.activeHere?(state.count?state.count+" evento(s) M3U8 nas linhas de diagnóstico disponíveis.":"Nenhum evento M3U8 observável nesta sessão. Isso não significa ausência de vídeo; eventos anteriores, cache ou permissões insuficientes podem limitar a observação."):"A inspeção de origens não inicia o monitoramento.";
+ const skipped=Object.keys(skippedOrigins);
+ if(state.activeHere&&skipped.length)$("networkState").textContent+=" "+skippedNote(skippedOrigins);
+}
+// Playlists that the monitored tab loaded from origins outside the session: only origins and counts are kept.
+function skippedNote(skippedOrigins){
+ const list=Object.entries(skippedOrigins).map(([o,n])=>o+" ("+n+")").join(", ");
+ return "Playlists vistas fora das origens autorizadas: "+list+". Adicione essas origens no campo de origens e clique Iniciar nesta aba de novo.";
 }
 async function request(action,fields={}){const result=await chrome.runtime.sendMessage({action,...fields});if(!result?.ok)throw Error(result?.error||"Não foi possível alterar a lista.");return result;}
 async function mutate(action,fields={}){await request(action,fields);await refresh();}
@@ -76,7 +83,8 @@ function bind(id,fn){$(id).onclick=()=>{try{Promise.resolve(fn()).catch(e=>messa
 $("authorized").addEventListener("change",async()=>{if($("authorized").checked)return;try{const [tab]=await chrome.tabs.query({active:true,currentWindow:true});const {session:current}=await chrome.storage.session.get("session");if(current?.active&&current.tabId===tab?.id&&current.pageOrigin===httpOrigin(tab.url))await stop();}catch(e){message(e.message);}});
 bind("start",start);bind("stop",stop);bind("clear",async()=>{if(confirm("Limpar os registros salvos?")){await mutate("clear");render();}});
 async function exportList(format){
- await saveSettings();
+ await saveSettings();await refresh();
+ if(!items.some(x=>x.selected!==false))throw Error(structure?"Nenhuma aula capturada ainda: o "+format.toUpperCase()+" precisa do link do vídeo de cada aula, e a estrutura lida só tem os títulos. Dê play em cada aula com o monitoramento ativo, ou use Capturar curso pelo navegador no Studio.":"Nenhuma playlist capturada ainda. Inicie o monitoramento nesta aba e dê play no vídeo antes de exportar.");
  await request("export",{format});
  message(format.toUpperCase()+" encaminhado aos downloads do navegador. Confira a conclusão no histórico de downloads.");
 }
@@ -97,7 +105,7 @@ $("ping").onclick=async()=>{
 };
 chrome.storage.onChanged.addListener((changes,area)=>{
  if(area==="local"&&changes[ORIGINS_KEY])refreshRegistered().then(updatePermissionStatus).catch(e=>message(e.message));
- if(area==="session"&&changes.networkRows)updatePermissionStatus().catch(e=>message(e.message));
+ if(area==="session"&&(changes.networkRows||changes.skippedOrigins))updatePermissionStatus().catch(e=>message(e.message));
  if(!((area==="local"&&changes.captureCacheV2)||(area==="session"&&changes.session)))return;
  if(document.activeElement && $("items").contains(document.activeElement))return;
  refresh().then(render).catch(e=>message(e.message));
@@ -140,7 +148,7 @@ function diagnosticLine(root, text) {
  const line=document.createElement("p");line.className="diagnostic-line";line.textContent=text;root.append(line);
 }
 async function renderNetwork(){
- const {session:activeSession,networkRows=[]}=await chrome.storage.session.get(["session","networkRows"]);
+ const {session:activeSession,networkRows=[],skippedOrigins={}}=await chrome.storage.session.get(["session","networkRows","skippedOrigins"]);
  const [tab]=await chrome.tabs.query({active:true,currentWindow:true});
  const root=$("networkRows");root.replaceChildren();
  diagnosticLine(root,"Rede observável — apenas origens e contagens");
@@ -152,6 +160,7 @@ async function renderNetwork(){
   const totals=summarizeOutcomes(networkRows);
   diagnosticLine(root,"Eventos nas linhas disponíveis: "+totals.total+" | Registrados: "+totals.saved+" | Ignorados: "+totals.ignored+" | Falhas ao salvar: "+totals.failed+" | Anteriores: "+totals.legacy);
  }
+ if(Object.keys(skippedOrigins).length)diagnosticLine(root,skippedNote(skippedOrigins));
  for(const row of networkRows){
   diagnosticLine(root,"Frame "+(row.frameId??"não informado")+" | "+(row.initiator||"Iniciador não informado")+" → "+row.destination+" | "+row.outcome+" | "+row.count+" evento(s)"+(row.cached?" | cache informado":""));
  }
@@ -205,7 +214,9 @@ bind("readStructure",async()=>{
  render();
  const p=structureProgress(structure,items);
  const first=structure.aulas[0],last=structure.aulas[structure.aulas.length-1];
- const playerNote=added.length?" Origens do player adicionadas: "+added.join(", ")+". Clique Iniciar nesta aba para autorizá-las e depois dê play na aula.":"";
+ const {session:running}=await chrome.storage.session.get("session");
+ const runningHere=running?.active&&running.tabId===tab.id;
+ const playerNote=added.length?" Origens do player adicionadas: "+added.join(", ")+"."+(runningHere?" O monitoramento já estava ativo sem elas: clique Iniciar nesta aba de novo para incluí-las e depois dê play na aula.":" Clique Iniciar nesta aba para autorizá-las e depois dê play na aula."):"";
  message("Estrutura lida: "+p.total+" aula(s)"+(p.modules?" em "+p.modules+" módulo(s)":"")+", de \""+first.titulo+"\" até \""+last.titulo+"\". Se não for a lista de aulas do curso, abra uma aula com a lista lateral aberta ou informe o seletor CSS dos links e leia de novo."+playerNote);
 });
 bind("nextLesson",async()=>{
