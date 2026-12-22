@@ -67,7 +67,7 @@ public static class CourseCapture
     public const int MinimumNodeMajor = 20;
     public const string OpenBrowserLabel = "Usar o Chrome ou o Edge já aberto, com o meu login";
     public const string OpenBrowserTip = "O Studio procura um Chrome ou Edge aberto com a depuração remota ativada e captura numa aba nova dele, sem novo login. O navegador pede sua permissão a cada captura. Se não encontrar, abre a janela própria do Studio.";
-    public const string OpenBrowserSetup = "Para usar o navegador já aberto, ative uma vez: cole o endereço abaixo na barra do navegador e marque \"Allow remote debugging for this browser instance\". Permita só capturas que você iniciou e desmarque se não for mais usar.";
+    public const string OpenBrowserSetup = "Ative uma vez: cole este endereço na barra do navegador e marque \"Allow remote debugging for this browser instance\". Permita só capturas que você iniciou.";
     /// <summary>Página do navegador onde se ativa a depuração remota (ele não deixa outro programa abri-la).</summary>
     public static string OpenBrowserSetupUrl(string browser) => (browser == "msedge" ? "edge" : "chrome") + "://inspect/#remote-debugging";
     public static string RootPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CourseDownloaderStudio", "course-scraper");

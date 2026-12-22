@@ -18,6 +18,7 @@ public partial class CaptureWindow : Window
     {
         this.version = version; this.removeDuplicates = removeDuplicates;
         InitializeComponent();
+        Height = Math.Max(MinHeight, Math.Min(Height, SystemParameters.WorkArea.Height)); // telas baixas ou com escala alta
         void ShowSetup() => SetupUrl.Text = CourseCapture.OpenBrowserSetupUrl(SelectedBrowser);
         Browser.SelectionChanged += (_, _) => ShowSetup();
         OpenBrowser.Checked += (_, _) => OpenBrowserSetup.Visibility = Visibility.Visible;

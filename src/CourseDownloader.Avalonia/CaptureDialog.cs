@@ -34,7 +34,7 @@ internal sealed class CaptureDialog : Window
     public CaptureDialog(Version version,bool removeDuplicates)
     {
         this.version=version;this.removeDuplicates=removeDuplicates;
-        Title="Capturar curso pelo navegador";Width=760;Height=720;MinWidth=520;MinHeight=560;WindowStartupLocation=WindowStartupLocation.CenterOwner;
+        Title="Capturar curso pelo navegador";Width=760;Height=720;MinWidth=600;MinHeight=640;WindowStartupLocation=WindowStartupLocation.CenterOwner;
         start.IsDefault=true;start.FontWeight=FontWeight.SemiBold;close.IsCancel=true;
         ToolTip.SetTip(number,"Ex.: \"01 - Fundamentos de Microsserviços\", \"02 - Comunicação entre microsserviços\". Assim as pastas ficam na ordem do curso.");
         modules.IsCheckedChanged+=(_,_)=>number.IsEnabled=modules.IsChecked==true&&running==null;

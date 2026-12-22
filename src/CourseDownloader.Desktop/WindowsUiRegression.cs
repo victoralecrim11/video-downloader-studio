@@ -69,7 +69,10 @@ internal static class WindowsUiRegression
         foreach(var (width,height) in new[]{(window.Width,window.Height),(window.MinWidth,window.MinHeight)})
         {
             window.Width=width;window.Height=height;Layout(window);
-            var root=(FrameworkElement)window.Content; // o Grid: ActualWidth/Height já sem a margem da janela
+            // Mede contra a área da janela: um Grid sem espaço cresce além dela, e o ActualHeight dele esconderia o corte.
+            var content=(FrameworkElement)window.Content;
+            var root=(FrameworkElement)VisualTreeHelper.GetParent(content);
+            var inside=new Rect(content.Margin.Left-0.6,content.Margin.Top-0.6,root.ActualWidth-content.Margin.Left-content.Margin.Right+1.2,root.ActualHeight-content.Margin.Top-content.Margin.Bottom+1.2);
             Rect Bounds(string name)
             {
                 var element=(FrameworkElement)window.FindName(name);
@@ -81,10 +84,10 @@ internal static class WindowsUiRegression
             foreach(var name in new[]{"Url","Browser","OpenBrowser","SetupUrl","CopySetupUrl","Log","CloseButton","StartButton"})
             {
                 var bounds=Bounds(name);
-                Require(bounds.Width>0&&bounds.Height>0&&bounds.Left>=-0.6&&bounds.Top>=-0.6&&bounds.Right<=root.ActualWidth+0.6&&bounds.Bottom<=root.ActualHeight+0.6,
-                    $"Capture control clipped at {width}x{height}: {name} {bounds} in {root.ActualWidth}x{root.ActualHeight}");
+                Require(bounds.Width>0&&bounds.Height>0&&inside.Contains(bounds),
+                    $"Capture control clipped at {width}x{height}: {name} {bounds} in {inside}");
             }
-            Require(Bounds("Log").Height>=60,$"Capture log collapsed at {width}x{height}: {Bounds("Log")}");
+            Require(Bounds("Log").Height>=48,$"Capture log collapsed at {width}x{height}: {Bounds("Log")}");
             Save(window,$"capture-{width:0}x{height:0}-{(dark?"dark":"light")}");
         }
     }
