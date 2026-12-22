@@ -15,6 +15,8 @@ internal static class CourseCaptureTests
             "Capture numbers module folders in course order and keeps lessons without module");
         check(CourseManifest.NumberModules([new(1, "a", "u", Modulo: "Módulo 1"), new(2, "b", "u2", Modulo: "02 - x")]).Select(a => a.Modulo)
             .SequenceEqual(["Módulo 1", "02 - x"]), "Capture does not renumber modules that already carry a number");
+        check(CourseManifest.NumberModules([new(1, "a", "u", Modulo: "Intro"), new(2, "b", "u2", Modulo: "02 - x")]).Select(a => a.Modulo)
+            .SequenceEqual(["01 - Intro", "02 - x"]), "Capture numbers only the modules that lack a number (no \"02 - 02 - x\")");
         var weights = LibraryColumns.Weights([new(1, "Teste E2E final da aplicação", "u", Modulo: "03 - Users Service, Product Service, observabilidade e testes")]);
         check(weights.Module > weights.Title && LibraryColumns.Weights([]) == (LibraryColumns.DefaultTitle, LibraryColumns.DefaultModule)
               && LibraryColumns.Weights([new(1, "Uma aula", "u")]).Module < 2,

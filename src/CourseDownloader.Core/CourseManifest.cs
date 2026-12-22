@@ -196,7 +196,7 @@ public sealed record CourseManifest(string Curso, string? Modulo, List<Lesson> A
         var names = list.Select(a => a.Modulo?.Trim()).Where(n => !string.IsNullOrEmpty(n)).Distinct(StringComparer.Ordinal).ToList();
         if (names.Count == 0 || names.All(AlreadyNumbered)) return list;
         var width = Math.Max(2, names.Count.ToString(System.Globalization.CultureInfo.InvariantCulture).Length);
-        var numbered = names.Select((n, i) => (n!, $"{(i + 1).ToString(System.Globalization.CultureInfo.InvariantCulture).PadLeft(width, '0')} - {n}"))
+        var numbered = names.Select((n, i) => (n!, AlreadyNumbered(n) ? n! : $"{(i + 1).ToString(System.Globalization.CultureInfo.InvariantCulture).PadLeft(width, '0')} - {n}"))
             .ToDictionary(p => p.Item1, p => p.Item2, StringComparer.Ordinal);
         return list.Select(a => a.Modulo?.Trim() is { Length: > 0 } n ? a with { Modulo = numbered[n] } : a).ToList();
     }
