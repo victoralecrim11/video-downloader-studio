@@ -341,6 +341,7 @@ Check((await CheckReleaseResponse(System.Net.HttpStatusCode.ServiceUnavailable))
 Check((await CheckReleaseResponse(System.Net.HttpStatusCode.OK,"invalid-json")).State==ReleaseCheckState.InvalidResponse,"Invalid release metadata rejected");
 Check((await CheckReleaseResponse(System.Net.HttpStatusCode.OK,releaseJson)).State==ReleaseCheckState.Available,"Official compatible update discovered");
 Check((await CheckReleaseResponse(System.Net.HttpStatusCode.OK,releaseJson.Replace("v2.0.0","v1.1.1"))).State==ReleaseCheckState.NoCompatibleUpdate,"Same version not offered");
+await UpdateCheckTests.RunAsync(Check);
 var updateDir=Path.Combine(Path.GetTempPath(),"studio-update-test-"+Guid.NewGuid());
 Directory.CreateDirectory(updateDir);
 try
