@@ -87,7 +87,7 @@ internal static class WindowsUiRegression
                 Require(bounds.Width>0&&bounds.Height>0&&inside.Contains(bounds),
                     $"Capture control clipped at {width}x{height}: {name} {bounds} in {inside}");
             }
-            Require(Bounds("Log").Height>=48,$"Capture log collapsed at {width}x{height}: {Bounds("Log")}");
+            Require(Bounds("Log").Height>=60,$"Capture log collapsed at {width}x{height}: {Bounds("Log")}");
             Save(window,$"capture-{width:0}x{height:0}-{(dark?"dark":"light")}");
         }
     }
