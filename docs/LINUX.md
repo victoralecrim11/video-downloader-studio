@@ -119,6 +119,12 @@ O último destino, modo direto e nome do curso ficam em `~/.local/share/CourseDo
 
 O seletor oferece 1, 2, 3, 4, 6, 8, 16 e Ilimitado, com padrão 2. O modo Ilimitado não usa um semáforo de limite da fila, assim como no Windows. Acima de 8 ou em Ilimitado, confirme o aviso de concorrência alta. Pausa, retomada e cancelamento continuam funcionando; limites do servidor, da rede e da máquina permanecem válidos.
 
+### Várias pastas ao mesmo tempo
+
+Clique em **Nova janela**, no cabeçalho, para baixar outro curso em outra pasta enquanto a janela atual continua baixando. Cada janela tem lista, pasta de destino, fila, pausa e cancelamento próprios, e o título mostra a pasta escolhida. O limite de downloads simultâneos vale para cada janela: duas janelas com limite 2 baixam até 4 aulas ao mesmo tempo.
+
+A nova janela começa vazia. Se a janela de origem usa a própria pasta do curso, a nova sugere a pasta acima dela; escolha outra em Procurar. O Studio recusa iniciar um download, união ou renomeação numa pasta que outra janela está usando. YouTube Studio, atualizações, dependências e a pasta lembrada para a próxima abertura ficam só na janela principal. Fechar a principal fecha as extras; se alguma ainda estiver baixando, o Studio avisa e mantém tudo aberto.
+
 ### Edição de títulos e tema claro
 
 Em Edição em lote, selecione as aulas desejadas, marque Aplicar apenas às aulas selecionadas (ou desmarque para todas), e use Importar TXT para aplicar um título por linha imediatamente. A quantidade deve corresponder exatamente às aulas; arquivos locais só são renomeados se a opção explícita estiver marcada. O editor e Aplicar títulos continuam disponíveis para colagem manual. Distribuir módulos está alinhado ao campo Aulas por módulo. A aba Downloads YouTube usa a paleta do Studio e uma tabela com seleção múltipla e rolagem vertical/horizontal. O tema claro usa cinza-azulado suave, texto escuro e bordas de maior contraste.

@@ -38,6 +38,7 @@ public static class LessonFileRenamer
                 throw new IOException($"Já existe um destino para a aula {lesson.Ordem}. Nenhum arquivo foi alterado.");
             moves.Add((from, to));
         }
+        DestinationClaims.EnsureFree(moves.SelectMany(m => new[] { Path.GetDirectoryName(m.From)!, Path.GetDirectoryName(m.To)! }));
         var moved = new List<(string From, string To)>();
         try
         {
