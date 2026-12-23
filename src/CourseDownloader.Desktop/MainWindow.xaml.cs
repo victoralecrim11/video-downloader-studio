@@ -295,6 +295,7 @@ public partial class MainWindow : Window
         tableTimer.Tick+=(_,_)=>{if(!SaveTable())Summary.Text=SavedTableStore.SaveFailed;};
         rows.CollectionChanged+=(_,_)=>ScheduleTableSave();
         DownloadFormat.SelectionChanged+=(_,_)=>ScheduleTableSave();
+        TabKeys.Enable(this, StudioTabs);
         FileDrop.Enable(this, ReadDrop, files => Try(() => DropFiles(files)), ShowDropHint);
         themeReady = true;
         ScanExisting(loadWhenEmpty: saved!=null);
@@ -784,6 +785,7 @@ public partial class MainWindow : Window
         ((YouTubeImportPanel)YouTubeDownloadsTab.Content).VerifyUi();
         StudioTabs.SelectedIndex=0;UpdateLayout();
         VerifyDialogThemes();
+        WindowsUiRegression.TabShortcuts(this,StudioTabs,CourseName);
         VerifyFileDrop();
         if (SelectedCompilation != CompilationMode.Separate) throw new InvalidOperationException("Default download mode changed.");
         // Visibility (not IsVisible): the library tab may not be rendered at this point of the regression run.

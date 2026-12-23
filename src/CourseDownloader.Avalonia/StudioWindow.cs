@@ -6,6 +6,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Data;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Platform.Storage;
 using Avalonia.Styling;
@@ -523,6 +524,7 @@ public sealed class StudioWindow : Window
         mainTabs=tabs;
         var tabHelp=new[]{"Importe listas, organize aulas, acompanhe downloads e reúna vídeos locais.","Receba listas da extensão do navegador ou importe TXT/JSON autorizados.","Conecte sua conta e publique vídeos próprios ou licenciados, acompanhando a fila e playlists.","Verifique releases oficiais, instale atualizações e consulte preferências e licenças.","Consulte vídeos e playlists públicas do YouTube ou páginas de outros sites, selecione apenas os vídeos autorizados e envie à biblioteca."};
         for(var i=0;i<(primary==null?tabHelp.Length:2);i++)if(i!=4&&tabs.ItemsSource is TabItem[] items)ToolTip.SetTip(items[i],tabHelp[i]);
+        TabKeys.Enable(this,tabs);
         var header = new DockPanel { Margin = new Thickness(14,10), LastChildFill = true };
         var theme = new Button { Content = "Alternar tema" };ToolTip.SetTip(theme,StudioHelp.Describe("Alternar tema"));
         theme.Click += (_, _) => { if (Application.Current is { } app) {app.RequestedThemeVariant = app.RequestedThemeVariant == ThemeVariant.Dark ? ThemeVariant.Light : ThemeVariant.Dark; if(!Program.VerifyUi)SaveTheme(app.RequestedThemeVariant);} };
@@ -1189,6 +1191,25 @@ public sealed class StudioWindow : Window
         }
         Console.WriteLine("PASS: library table restored after reopening");
     }
+    private void VerifyTabKeys()
+    {
+        var tabs=mainTabs!;var typed=course.Text;
+        int Press(Key key,KeyModifiers modifiers=KeyModifiers.Control)
+        {
+            var source=(InputElement?)FocusManager?.GetFocusedElement()??this;
+            source.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=key,KeyModifiers=modifiers,Source=source});
+            UpdateLayout();return tabs.SelectedIndex;
+        }
+        tabs.SelectedIndex=0;UpdateLayout();course.Focus();
+        foreach(var (key,expected) in new[]{(Key.NumPad4,3),(Key.NumPad1,0),(Key.D2,1),(Key.D5,4),(Key.D1,0),(Key.NumPad9,4),(Key.Tab,0),(Key.D7,0),(Key.D0,0)})
+            if(Press(key)!=expected)throw new InvalidOperationException($"Tab shortcut regression: {key} -> {tabs.SelectedIndex}.");
+        if(Press(Key.Tab,KeyModifiers.Control|KeyModifiers.Shift)!=4)throw new InvalidOperationException("Previous tab shortcut regression.");
+        tabs.SelectedIndex=0;UpdateLayout();course.Focus();
+        if(Press(Key.NumPad3,KeyModifiers.None)!=0||Press(Key.D3,KeyModifiers.Control|KeyModifiers.Alt)!=0||course.Text!=typed)throw new InvalidOperationException("Typing a number changed the tab.");
+        // Sai do campo Curso pelo próprio atalho; as próximas verificações trocam de aba por código.
+        if(Press(Key.D2)!=1)throw new InvalidOperationException("Tab shortcut from a text field regression.");
+        Console.WriteLine("PASS: browser-style tab shortcuts");
+    }
     private void VerifyExtraWindow()
     {
         var (savedRoot,savedDirect,savedRows,savedTitle)=(root.Text,direct.IsChecked,rows.Count,Title);
@@ -1355,6 +1376,7 @@ public sealed class StudioWindow : Window
                     }
                 }
             }
+            VerifyTabKeys();
             mainTabs.SelectedIndex=0;UpdateLayout();
             VerifyCompactLayout("Biblioteca",libraryGrid!,libraryTableArea!,libraryFooter!,ResizeLibrarySettings,MinimumTableHeight);
             mainTabs.SelectedIndex=2;UpdateLayout();
