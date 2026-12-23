@@ -32,7 +32,7 @@ internal sealed class CompilationTracker(IProgress<CompilationProgress>? progres
     private double done, seconds;
     private int current;
     private string message = "";
-    private TimeSpan started;
+    private TimeSpan started, reported;
 
     private static Func<TimeSpan> Elapsed() { var watch = Stopwatch.StartNew(); return () => watch.Elapsed; }
 
@@ -55,8 +55,15 @@ internal sealed class CompilationTracker(IProgress<CompilationProgress>? progres
     /// <summary>Linha "chave=valor" da gravação final, cujo custo é o total de bytes.</summary>
     public void ObserveBytes(string line)
     {
-        if (Value(line, "total_size=") is not { } bytes || costs[current] <= 0) return;
-        Report(Math.Min(1, bytes / costs[current]), null, Rate(bytes));
+        if (Value(line, "total_size=") is { } bytes && costs[current] > 0) Report(Math.Min(1, bytes / costs[current]), null, Rate(bytes));
+    }
+
+    /// <summary>Bytes gravados pelo próprio Studio; no máximo quatro amostras por segundo.</summary>
+    public void Bytes(long written, long total)
+    {
+        if (total <= 0 || written < total && now() - reported < TimeSpan.FromMilliseconds(250)) return;
+        reported = now();
+        Report((double)written / total, null, Rate(written));
     }
 
     private double? Rate(double amount) => (now() - started).TotalSeconds is > 0 and var elapsed ? amount / elapsed : null;
