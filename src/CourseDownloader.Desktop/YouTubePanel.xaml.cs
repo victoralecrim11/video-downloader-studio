@@ -472,8 +472,12 @@ public partial class YouTubePanel : UserControl
     {
         if(service==null){Status.Text="Conecte o canal antes de montar a fila.";return;}
         var dialog = new OpenFileDialog { Filter = "Vídeos MP4|*.mp4", Multiselect = true };
-        if (dialog.ShowDialog(Window.GetWindow(this)) == true)
-            foreach (var path in dialog.FileNames) Add(new(rows.Count + 1, System.IO.Path.GetFileNameWithoutExtension(path), "", path));
+        if (dialog.ShowDialog(Window.GetWindow(this)) == true) AddFiles(dialog.FileNames);
+    }
+    internal void AddFiles(IEnumerable<string> paths)
+    {
+        if(service==null){Status.Text="Conecte o canal antes de montar a fila.";return;}
+        foreach (var path in paths) Add(new(rows.Count + 1, System.IO.Path.GetFileNameWithoutExtension(path), "", path));
     }
     private string counterSnapshot="";
     private void RefreshCounters()

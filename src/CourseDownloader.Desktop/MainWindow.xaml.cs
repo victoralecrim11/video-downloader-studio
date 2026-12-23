@@ -295,6 +295,7 @@ public partial class MainWindow : Window
         tableTimer.Tick+=(_,_)=>{if(!SaveTable())Summary.Text=SavedTableStore.SaveFailed;};
         rows.CollectionChanged+=(_,_)=>ScheduleTableSave();
         DownloadFormat.SelectionChanged+=(_,_)=>ScheduleTableSave();
+        FileDrop.Enable(this, ReadDrop, files => Try(() => DropFiles(files)), ShowDropHint);
         themeReady = true;
         ScanExisting(loadWhenEmpty: saved!=null);
         if(tableUnreadable)Summary.Text=SavedTableStore.UnreadableNotice;
@@ -606,7 +607,45 @@ public partial class MainWindow : Window
     }
     private bool RemoveDuplicates => RemoveDuplicateUrls.IsChecked == true;
     private void SaveDestinationClick(object sender, RoutedEventArgs e) => SaveDestination();
-    private void ImportFile(string path) => LoadManifest(CourseManifest.Import(path, CourseName.Text, ModuleName.Text, RemoveDuplicates));
+    private CourseManifest ReadList(string path) => CourseManifest.Import(path, CourseName.Text, ModuleName.Text, RemoveDuplicates);
+    private void ImportFile(string path) => LoadManifest(ReadList(path));
+    private DropPlace CurrentDropPlace => StudioTabs.SelectedItem == PublicationTab ? DropPlace.UploadQueue
+        : CapturePanel.IsVisible ? DropPlace.Inbox : DropPlace.Library;
+    private DroppedFiles ReadDrop(IReadOnlyList<string>? paths)
+    {
+        var place = CurrentDropPlace;
+        if (place == DropPlace.Library && cancellation != null) return new(DropKind.Rejected, [], "Aguarde o término dos downloads.");
+        if (place == DropPlace.UploadQueue && PublicationPanel.IsBusy) return new(DropKind.Rejected, [], "Aguarde a operação do YouTube terminar.");
+        return DroppedFiles.Read(paths, place);
+    }
+    private void ShowDropHint(DroppedFiles? files)
+    {
+        DropHint.Visibility = files == null ? Visibility.Collapsed : Visibility.Visible;
+        if (files != null) DropHintText.Text = files.Message;
+    }
+    // Arrastar é fácil de fazer sem querer: com aulas na tabela, pergunta antes de trocar a lista.
+    private Func<string, bool>? confirmDrop;
+    private bool ConfirmDrop(string message) => confirmDrop?.Invoke(message)
+        ?? MessageBox.Show(this, message, "Importar lista", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes;
+    private void DropFiles(DroppedFiles files)
+    {
+        if (files.Kind == DropKind.Videos) { PublicationPanel.AddFiles(files.Paths); return; }
+        if (files.Kind == DropKind.List && CapturePanel.IsVisible) { CapturePanel.OpenFile(files.Paths[0]); return; }
+        if (cancellation != null) { Summary.Text = "Aguarde o término dos downloads."; return; }
+        if (files.Kind == DropKind.Folder)
+        {
+            Destination.Text = files.Paths[0];
+            ScanExisting(loadWhenEmpty: true);
+        }
+        else
+        {
+            var manifest = ReadList(files.Paths[0]);
+            if (rows.Count > 0 && !ConfirmDrop($"Substituir a lista atual por {manifest.Aulas.Count} aulas de {manifest.Curso}? Nenhum vídeo será excluído."))
+            { Summary.Text = "Importação cancelada; a lista atual foi mantida."; return; }
+            LoadManifest(manifest);
+        }
+        StudioTabs.SelectedIndex = 0;
+    }
 
     // Real WPF rendering regression: a valid import must instantiate the progress cells.
     private void VerifyDialogThemes()
@@ -673,6 +712,71 @@ public partial class MainWindow : Window
         finally { ApplyTheme(original); }
     }
 
+    // Usa o destino de OLE registrado no Windows, o mesmo que o Explorador chama ao soltar um arquivo.
+    private void VerifyFileDrop()
+    {
+        void Require(bool ok, string message) { if (!ok) throw new InvalidOperationException("File drop: " + message); }
+        var folder = Directory.CreateTempSubdirectory("studio-drop-").FullName;
+        var saved = (Destination.Text, CourseName.Text, ModuleName.Text);
+        try
+        {
+            string Fixture(string name, string text) { var path = Path.Combine(folder, name); File.WriteAllText(path, text); return path; }
+            var json = Fixture("Microsserviços com Node.json", System.Text.Json.JsonSerializer.Serialize(new CourseManifest("Curso solto", null, [new(1, "Aula A", "https://example.com/a.m3u8"), new(2, "Aula B", "https://example.com/b.m3u8")])));
+            var text = Fixture("lista.txt", "Aula C | https://example.com/c.m3u8");
+            var image = Fixture("foto.png", "x");
+            Require(rows.Count == 0, "table should start empty");
+            Require(!WindowsUiRegression.Drop(this, CourseName, [image], () => Require(DropHint.IsVisible, "missing hint for a refused file")), "PNG accepted");
+            Require(!DropHint.IsVisible && rows.Count == 0, "refused file left traces");
+            // Campo de texto, botão e tabela: a janela inteira aceita.
+            foreach (var target in new FrameworkElement[] { CourseName, StartButton, LessonGrid })
+            {
+                rows.Clear(); CourseName.Text = "";
+                Require(WindowsUiRegression.Drop(this, target, [json], () => Require(DropHint.IsVisible && DropHintText.Text.Contains("Microsserviços com Node.json"), "missing hint")), "JSON refused over " + target.Name);
+                Require(rows.Count == 2 && !DropHint.IsVisible, $"JSON not imported over {target.Name}: {rows.Count}");
+            }
+            var asked = 0;
+            confirmDrop = _ => { asked++; return false; };
+            WindowsUiRegression.Drop(this, LessonGrid, [text]);
+            Require(asked == 1 && rows.Count == 2, "declined replacement changed the table");
+            confirmDrop = _ => true;
+            WindowsUiRegression.Drop(this, LessonGrid, [text]);
+            Require(rows.Count == 1 && rows[0].Titulo == "Aula C", "TXT not imported");
+            Require(!WindowsUiRegression.Drop(this, LessonGrid, [json, text]), "two lists accepted");
+            Require(File.Exists(json) && File.Exists(text), "original file removed");
+            Require(WindowsUiRegression.Drop(this, LessonGrid, [folder]) && Destination.Text == folder, "folder not used as destination");
+            StudioTabs.SelectedIndex = 1; UpdateLayout();
+            Require(WindowsUiRegression.Drop(this, CapturePanel, [json]) && ((System.Windows.Controls.DataGrid)CapturePanel.FindName("Preview")).Items.Count == 2, "list not shown in the extension tab");
+            Require(StudioTabs.SelectedIndex == 1 && rows.Count == 1, "extension preview changed the table");
+            CapturePanel.UpdateInbox([], true); CapturePanel.CloseFile();
+            StudioTabs.SelectedIndex = 2; UpdateLayout();
+            Require(!WindowsUiRegression.Drop(this, PublicationPanel, [json]), "JSON accepted in the upload queue");
+            StudioTabs.SelectedIndex = 0; UpdateLayout();
+            var paste = new PasteWindow("Curso") { Owner = this, ShowInTaskbar = false };
+            try
+            {
+                paste.Show(); paste.UpdateLayout();
+                Require(WindowsUiRegression.Drop(paste, (FrameworkElement)paste.FindName("Input"), [text]) && paste.Result?.Aulas.Count == 1, "TXT not opened in the paste window");
+            }
+            finally { paste.Close(); }
+            var titles = new TitlesWindow([new(1, "Antigo", "https://example.com/a.m3u8")]) { Owner = this, ShowInTaskbar = false };
+            try
+            {
+                titles.Show(); titles.UpdateLayout();
+                var names = Fixture("titulos.txt", "Título novo");
+                Require(WindowsUiRegression.Drop(titles, (FrameworkElement)titles.FindName("Titles"), [names]) && titles.Result?.Single().Titulo == "Título novo" && titles.IsVisible, "TXT not opened in the titles window");
+            }
+            finally { titles.Close(); }
+        }
+        finally
+        {
+            confirmDrop = null;
+            rows.Clear();
+            (Destination.Text, CourseName.Text, ModuleName.Text) = saved;
+            StudioTabs.SelectedIndex = 0; UpdateLayout();
+            Directory.Delete(folder, true);
+        }
+    }
+
     internal void VerifyImportRendering(string path)
     {
         WindowsUiRegression.Verify(this,StudioTabs,ApplyTheme,CapturePanel,PublicationPanel,ThemeToggle.IsChecked==true);
@@ -680,6 +784,7 @@ public partial class MainWindow : Window
         ((YouTubeImportPanel)YouTubeDownloadsTab.Content).VerifyUi();
         StudioTabs.SelectedIndex=0;UpdateLayout();
         VerifyDialogThemes();
+        VerifyFileDrop();
         if (SelectedCompilation != CompilationMode.Separate) throw new InvalidOperationException("Default download mode changed.");
         // Visibility (not IsVisible): the library tab may not be rendered at this point of the regression run.
         if (SelectedFormat != OutputFormat.Mp4 || DownloadFormat.Items.Count != 6 || DownloadFormat.Visibility != Visibility.Visible)

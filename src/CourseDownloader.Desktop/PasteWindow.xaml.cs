@@ -14,6 +14,7 @@ public partial class PasteWindow : Window
         this.removeDuplicateUrls = removeDuplicateUrls;
         this.course = string.IsNullOrWhiteSpace(course) ? "Curso" : course;
         InitializeComponent();
+        FileDrop.Enable(this, paths => DroppedFiles.Read(paths, DropPlace.TextEditor), files => OpenText(files.Paths[0]));
         Input.Text = initialText;
         Refresh();
     }
@@ -37,8 +38,11 @@ public partial class PasteWindow : Window
     private void OpenTextClick(object sender, RoutedEventArgs e)
     {
         var dialog=new Microsoft.Win32.OpenFileDialog{Filter="Texto (*.txt)|*.txt",Multiselect=false};
-        if(dialog.ShowDialog(this)!=true)return;
-        try{Input.Text=StudioHelp.ReadTextList(dialog.FileName);}
+        if(dialog.ShowDialog(this)==true)OpenText(dialog.FileName);
+    }
+    private void OpenText(string path)
+    {
+        try{Input.Text=StudioHelp.ReadTextList(path);}
         catch(Exception ex) when(ex is FormatException || ex is System.IO.IOException || ex is UnauthorizedAccessException)
         {Message.Text="Não foi possível abrir o TXT: "+ex.Message;}
     }

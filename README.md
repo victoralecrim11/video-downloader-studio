@@ -64,7 +64,7 @@ Nas abas Biblioteca e Downloads e YouTube Studio, em Windows e Linux, use **Expa
 
 ## Como utilizar
 
-1. Na aba **Biblioteca e Downloads**, importe uma lista autorizada ou escolha a pasta dos MP4 para detectá-los. O último destino é salvo por usuário e restaurado entre releases e builds portáteis.
+1. Na aba **Biblioteca e Downloads**, importe uma lista autorizada (no Windows, também arrastando o TXT, CSV ou JSON do Explorador para a janela) ou escolha a pasta dos MP4 para detectá-los. O último destino é salvo por usuário e restaurado entre releases e builds portáteis.
 2. Defina o curso, os módulos, a pasta de destino e o formato de saída.
 3. Confirme a autorização e inicie os downloads; para arquivos locais, utilize **Unir vídeos existentes**.
 4. Opcionalmente, use a aba **Extensão** para receber listas e a aba **YouTube Studio** para enviar vídeos cuja publicação você esteja autorizado a realizar.

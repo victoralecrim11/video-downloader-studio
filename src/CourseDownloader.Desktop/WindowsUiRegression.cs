@@ -147,6 +147,40 @@ internal static class WindowsUiRegression
         }
         finally{window.WindowState=oldState;Layout(window);}
     }
+    [System.Runtime.InteropServices.DllImport("user32.dll",CharSet=System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern IntPtr GetProp(IntPtr window,string name);
+    private delegate int DragCall(IntPtr self,IntPtr data,int keys,long point,ref int effect);
+    private delegate int DragOverCall(IntPtr self,int keys,long point,ref int effect);
+    private delegate int DragLeaveCall(IntPtr self);
+    /// <summary>Arrasta arquivos até o centro do controle pela interface IDropTarget da janela. Devolve se ela aceitou.</summary>
+    internal static bool Drop(Window window,FrameworkElement target,string[] files,Action? hovering=null)
+    {
+        const int copy=1,move=2,link=4,leftButton=1;
+        Layout(window);
+        var drop=GetProp(new System.Windows.Interop.WindowInteropHelper(window).Handle,"OleDropTargetInterface");
+        Require(drop!=IntPtr.Zero,"Window does not accept dropped files: "+window.Title);
+        var table=System.Runtime.InteropServices.Marshal.ReadIntPtr(drop);
+        T Method<T>(int slot) where T:Delegate=>System.Runtime.InteropServices.Marshal.GetDelegateForFunctionPointer<T>(System.Runtime.InteropServices.Marshal.ReadIntPtr(table,slot*IntPtr.Size));
+        var center=target.PointToScreen(new Point(target.ActualWidth/2,target.ActualHeight/2));
+        var point=((long)(int)center.Y<<32)|(uint)(int)center.X;
+        var data=System.Runtime.InteropServices.Marshal.GetComInterfaceForObject(new DataObject(DataFormats.FileDrop,files),typeof(System.Runtime.InteropServices.ComTypes.IDataObject));
+        try
+        {
+            void Ok(int result)=>System.Runtime.InteropServices.Marshal.ThrowExceptionForHR(result);
+            var effect=copy|move|link;
+            Ok(Method<DragCall>(3)(drop,data,leftButton,point,ref effect));
+            effect=copy|move|link;
+            Ok(Method<DragOverCall>(4)(drop,leftButton,point,ref effect));
+            Require(effect is 0 or copy,$"Dropping must copy, never move or link: {effect}");
+            Layout(window);hovering?.Invoke();
+            var accepted=effect==copy;
+            if(accepted){effect=copy|move|link;Ok(Method<DragCall>(6)(drop,data,0,point,ref effect));}
+            else Ok(Method<DragLeaveCall>(5)(drop));
+            Layout(window);
+            return accepted;
+        }
+        finally{System.Runtime.InteropServices.Marshal.Release(data);}
+    }
     internal static void Verify(Window window,TabControl tabs,Action<bool> theme,FrameworkElement extension,FrameworkElement youtube,bool originalTheme)
     {
         var oldWidth=window.Width;var oldHeight=window.Height;var oldState=window.WindowState;var oldTab=tabs.SelectedIndex;
