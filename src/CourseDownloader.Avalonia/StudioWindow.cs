@@ -101,6 +101,40 @@ public sealed class StudioWindow : Window
     private readonly CheckBox showUrl=new(){Content="Mostrar URL",IsChecked=false};
     private readonly CheckBox showTelemetry=new(){Content="Mostrar velocidade e restante",IsChecked=true};
     private readonly DownloadHistory history=new();
+    // Tabela guardada no perfil do usuário: volta ao reabrir, inclusive depois de atualizar. Só na janela principal.
+    private SavedTableStore? tableStore;
+    private bool tableUnreadable,tableLoading,closeWithoutTable;
+    private readonly Avalonia.Threading.DispatcherTimer tableTimer=new(){Interval=TimeSpan.FromSeconds(1.5)};
+    private static SavedTableStore OpenTableStore(string directory)=>new(Path.Combine(directory,SavedTableStore.FileName),
+        plain=>{LinuxSecrets.PrivateDirectory(directory);return LinuxSecrets.Protect(plain);},LinuxSecrets.Unprotect);
+    private void ScheduleTableSave(){if(tableStore!=null&&!tableUnreadable&&!tableLoading&&!tableTimer.IsEnabled)tableTimer.Start();}
+    private bool SaveTable()
+    {
+        tableTimer.Stop();
+        if(tableStore==null||tableUnreadable||tableLoading)return true;
+        return tableStore.Save(new(course.Text??"",module.Text,OutputFormats.Id(DownloadFormat),localLibraryLoaded?lastLocalFolder:null,
+            rows.Select(r=>new SavedRow(r.Lesson,r.LocalPath)).ToList()));
+    }
+    private void RestoreTable((TableLoad State,SavedTable? Table) loaded)
+    {
+        tableUnreadable=loaded.State==TableLoad.Unreadable;
+        if(loaded.Table is not {} table)return;
+        rows.Clear();
+        course.Text=table.Curso;module.Text=table.Modulo;
+        downloadFormat.SelectedIndex=Math.Max(0,Array.FindIndex(OutputFormats.All.ToArray(),f=>OutputFormats.Id(f)==table.Formato));
+        foreach(var row in table.Rows)rows.Add(new(row.Lesson,row.LocalPath));
+        localLibraryLoaded=table.LocalFolder!=null;lastLocalFolder=table.LocalFolder;suppressAutoDiscovery=false;
+    }
+    // O cofre pode pedir desbloqueio; a leitura fica fora da thread da interface para a janela abrir na hora.
+    private async Task RestoreTableOnOpen()
+    {
+        var store=tableStore!;
+        var loaded=await Task.Run(store.Load);
+        tableLoading=false;
+        if(rows.Count==0)RestoreTable(loaded);
+        ScanDestination();
+        if(tableUnreadable)status.Text=SavedTableStore.UnreadableNotice;
+    }
     private readonly Dictionary<LessonRow,DownloadJobGate> gates=new();
     private readonly Button pause=new(){Content="Pausar aula",IsEnabled=false};
     private readonly Button resume=new(){Content="Retomar aula",IsEnabled=false};
@@ -322,6 +356,16 @@ public sealed class StudioWindow : Window
         }
         ToolTip.SetTip(removeDuplicateUrls,"Ao importar TXT, CSV, JSON ou colar links, mantém só a primeira aula de cada URL repetida e renumera as demais, em vez de recusar a lista.");
         removeDuplicateUrls.IsCheckedChanged+=(_,_)=>SaveDestination();
+        if(primary==null&&!Program.VerifyUi&&OperatingSystem.IsLinux())
+        {
+            tableStore=OpenTableStore(LinuxSecrets.StateDirectory);
+            if(tableStore.Exists){tableLoading=true;Opened+=async (_,_)=>await RestoreTableOnOpen();}
+        }
+        // Depois de uma falha (cofre bloqueado) só tenta de novo ao fechar, para não travar a janela a cada edição.
+        var saveFailed=false;
+        tableTimer.Tick+=(_,_)=>{if(saveFailed){tableTimer.Stop();return;}if(!SaveTable()){saveFailed=true;status.Text=SavedTableStore.SaveFailed;}};
+        rows.CollectionChanged+=(_,_)=>ScheduleTableSave();
+        downloadFormat.SelectionChanged+=(_,_)=>ScheduleTableSave();
         list.ItemsSource = rows;
         BuildLibraryColumns();
         rows.CollectionChanged+=(_,_)=>emptyLibrary.IsVisible=rows.Count==0;
@@ -349,6 +393,11 @@ public sealed class StudioWindow : Window
                 busy.Activate();return;
             }
             if(!Program.VerifyUi&&!youtube.SaveForClose()){e.Cancel=true;return;}
+            if(!closeWithoutTable&&!SaveTable())
+            {
+                closeWithoutTable=true;e.Cancel=true;
+                status.Text=updateStatus.Text=SavedTableStore.SaveFailed+" Feche de novo para sair sem guardar.";return;
+            }
             foreach(var window in extraWindows.ToArray())window.Close();
             if(!Program.VerifyUi)SaveDestination();
             if(pendingInstall!=null)
@@ -492,7 +541,7 @@ public sealed class StudioWindow : Window
         direct.IsCheckedChanged+=(_,_)=>ScanDestination(refreshLocal:true);
         course.LostFocus+=(_,_)=>ScanDestination();
         module.LostFocus+=(_,_)=>ScanDestination();
-        if(saved!=null)ScanDestination();
+        if(saved!=null&&!tableLoading)ScanDestination();
         if(!Program.VerifyUi)CheckMotors();
         if(!Program.VerifyUi&&OperatingSystem.IsLinux())try{var f=Path.Combine(LinuxSecrets.StateDirectory,"theme.txt");if(File.Exists(f)&&Application.Current is { } app)app.RequestedThemeVariant=File.ReadAllText(f)=="light"?ThemeVariant.Light:ThemeVariant.Dark;}catch{}
     }
@@ -653,7 +702,7 @@ public sealed class StudioWindow : Window
     private CourseManifest Snapshot(bool organize = false) => CourseManifest.Validate(new(CourseName(),module.Text,rows.Select(r=>r.Lesson).ToList()){Formato=OutputFormats.Id(DownloadFormat)},organizeOnly:organize);
     private void SetManifest(CourseManifest manifest)
     {
-        localLibraryLoaded=false;lastLocalFolder=null;suppressAutoDiscovery=false;
+        localLibraryLoaded=false;lastLocalFolder=null;suppressAutoDiscovery=false;tableUnreadable=false;
         course.Text=manifest.Curso;module.Text=manifest.Modulo;rows.Clear();
         if(manifest.Formato!=null)downloadFormat.SelectedIndex=OutputFormats.All.ToList().IndexOf(OutputFormats.Parse(manifest.Formato));
         foreach(var lesson in manifest.Aulas)rows.Add(new(lesson));
@@ -731,7 +780,7 @@ public sealed class StudioWindow : Window
     }
     private void ScanDestination(bool force=false,bool refreshLocal=false)
     {
-        if(!destinationReady||scanningDestination||operation!=null)return;
+        if(!destinationReady||scanningDestination||tableLoading||operation!=null)return;
         scanningDestination=true;
         UpdateWindowTitle();
         try
@@ -772,7 +821,7 @@ public sealed class StudioWindow : Window
                 status.Text=$"{rows.Count} aulas na lista; {rows.Count(r=>r.LocalPath!=null)} MP4 correspondentes. Lista importada preservada.";
             }
             existingSummary.Text=$"MP4 encontrados: {discovery.Videos.Count} | Correspondências exatas: {rows.Count(r=>r.LocalPath!=null)} | Por ordem (confirmar): {rows.Count(r=>r.State=="Possível existente")}";
-            Refresh();SaveDestination();
+            Refresh();SaveDestination();ScheduleTableSave();
         }
         catch(Exception ex) when(ex is IOException or FormatException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {status.Text="Não foi possível verificar a pasta: "+ex.Message;}
@@ -803,7 +852,7 @@ public sealed class StudioWindow : Window
     {
         if(operation!=null)return;
         var total=rows.Count;
-        list.SelectedItems.Clear();rows.Clear();localLibraryLoaded=false;
+        list.SelectedItems.Clear();rows.Clear();localLibraryLoaded=false;tableUnreadable=false;
         // Mantém a tabela vazia: a descoberta automática da pasta não repõe os MP4 até o usuário pedir.
         suppressAutoDiscovery=true;try{lastLocalFolder=LocalLibrary.Discover(Root(),course.Text,direct.IsChecked==true).Folder;}catch(FormatException){}
         existingSummary.Text="Lista vazia; use Carregar MP4 da pasta para recuperar os arquivos.";
@@ -824,7 +873,7 @@ public sealed class StudioWindow : Window
         var preview=string.Join("\n",matches.Take(12).Select(x=>$"{x.Row.Order}: {x.Row.Title} → {x.Match!.Title}"));
         if(!await ConfirmAction("Associar por ordem","Confirme que os vídeos pertencem às mesmas aulas. Nenhum MP4 será movido.\n"+preview))return;
         foreach(var pair in matches){pair.Row.Edit(pair.Row.Lesson with{Titulo=pair.Match!.Title});pair.Row.LocalPath=pair.Match.Path;pair.Row.Update("Local",100);}
-        Refresh();status.Text=$"{matches.Count} vídeo(s) associado(s).";
+        Refresh();ScheduleTableSave();status.Text=$"{matches.Count} vídeo(s) associado(s).";
     }
     private Task<bool> ConfirmAction(string title,string message,string confirmLabel="Confirmar")
     {
@@ -946,12 +995,12 @@ public sealed class StudioWindow : Window
             }
             row.Edit(next);
         }
-        status.Text="Edição em lote concluída.";
+        ScheduleTableSave();status.Text="Edição em lote concluída.";
     }
     private void EditLesson()
     {
         if(list.SelectedItem is not LessonRow row||string.IsNullOrWhiteSpace(editTitle.Text))return;
-        row.Edit(row.Lesson with {Titulo=editTitle.Text.Trim(),Modulo=editModule.Text});status.Text="Metadados alterados na lista; arquivo local preservado.";
+        row.Edit(row.Lesson with {Titulo=editTitle.Text.Trim(),Modulo=editModule.Text});ScheduleTableSave();status.Text="Metadados alterados na lista; arquivo local preservado.";
     }
     private void Busy(bool value)
     {
@@ -1081,7 +1130,7 @@ public sealed class StudioWindow : Window
             status.Text=token.IsCancellationRequested?"Operação cancelada.":"Fila concluída; confira os estados individuais.";
             if(historyFailures>0)status.Text+=$" Histórico protegido indisponível para {historyFailures} aula(s).";
         }
-        finally{foreach(var gate in gates.Values)gate.Dispose();gates.Clear();operation.Dispose();operation=null;Busy(false);Refresh();}
+        finally{foreach(var gate in gates.Values)gate.Dispose();gates.Clear();operation.Dispose();operation=null;Busy(false);Refresh();ScheduleTableSave();}
     }
     private async Task CompileLocal()
     {
@@ -1110,6 +1159,35 @@ public sealed class StudioWindow : Window
         var jobs=VideoCompiler.Plan(manifest,destination,isDirect,mode,CompilationInputs(manifest,destination));
         if(jobs.Any(j=>File.Exists(j.Output)||Directory.Exists(j.Output)))throw new FormatException("Já existe um compilado com o nome previsto. Os originais não serão alterados.");
         foreach(var job in jobs)await VideoCompiler.CompileAsync(executable,job,height,token,new Progress<string>(s=>status.Text=s));
+    }
+    // Fechar e reabrir (é o que a atualização faz) precisa trazer de volta aulas pendentes, edições e links.
+    private void VerifySavedTable()
+    {
+        var before=rows.Select(r=>r.Lesson).ToList();var (savedCourse,savedModule)=(course.Text,module.Text);
+        var folder=Directory.CreateTempSubdirectory("studio-table-").FullName;var file=Path.Combine(folder,SavedTableStore.FileName);
+        try
+        {
+            tableStore=OpenTableStore(folder);
+            rows[0].Edit(rows[0].Lesson with{Titulo="Título editado"});module.Text="Módulo salvo";downloadFormat.SelectedIndex=1;
+            var expected=rows.Select(r=>r.Lesson).ToList();
+            if(!SaveTable())throw new InvalidOperationException("Table was not saved.");
+            tableStore=OpenTableStore(folder);
+            rows.Clear();course.Text=module.Text="";downloadFormat.SelectedIndex=0;
+            RestoreTable(tableStore.Load());
+            if(!rows.Select(r=>r.Lesson).SequenceEqual(expected)||course.Text!=savedCourse||module.Text!="Módulo salvo"||downloadFormat.SelectedIndex!=1)
+                throw new InvalidOperationException("Library table lost after reopening.");
+            File.WriteAllText(file,"corrompido");
+            RestoreTable(tableStore.Load());SaveTable();
+            if(!tableUnreadable||File.ReadAllText(file)!="corrompido")throw new InvalidOperationException("Unreadable table was overwritten.");
+            ClearTable();SaveTable();
+            if(tableStore.Exists)throw new InvalidOperationException("Cleared table kept on disk.");
+        }
+        finally
+        {
+            tableStore=null;tableUnreadable=false;tableTimer.Stop();Directory.Delete(folder,true);
+            SetManifest(new CourseManifest(savedCourse??"Curso",savedModule,before));downloadFormat.SelectedIndex=0;
+        }
+        Console.WriteLine("PASS: library table restored after reopening");
     }
     private void VerifyExtraWindow()
     {
@@ -1283,6 +1361,7 @@ public sealed class StudioWindow : Window
             youtube.VerifyCompactWindow();
             UpdateLayout();
         }
+        VerifySavedTable();
         VerifyExtraWindow();
         Console.WriteLine("PASS: rounded selected tabs without underline in light/dark themes, spaced controls");
         youtube.VerifyPersistence();youtube.VerifyCleanupUi();youtube.VerifyPlaylistUi();youtube.VerifyUploadUi();

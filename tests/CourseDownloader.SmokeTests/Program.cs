@@ -403,6 +403,7 @@ try
 }
 finally{Directory.Delete(textListRoot,true);}
 CourseCaptureTests.Run(Check);
+SavedTableTests.Run(Check);
 await UpdateInstallerTests.RunAsync(Check);
 await PortableUpdateTests.RunAsync(Check);
 await QueueTests.RunAsync(Check);
