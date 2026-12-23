@@ -2,6 +2,7 @@
 // request.mode = "read"  -> returns the lesson list shown on screen (rows with a duration, or lesson links).
 // request.mode = "click" -> clicks the lesson row whose title matches request.title (lists without links).
 // request.mode = "sections" / "expand" -> collapsible sections ("API Gateway 24 aulas") and opening one by label.
+// request.mode = "sectionHrefs" -> same-site links inside the section with that label (course contents page).
 // request.mode = "next" -> same-site link "Próximo conteúdo - módulo" (courses split into several pages).
 // It reads only titles, durations, modules and same-site page links; never video URLs, tokens or cookies.
 (request) => {
@@ -168,6 +169,17 @@
     if (el.getAttribute("aria-expanded") !== "true") { el.scrollIntoView({ block: "center" }); el.click(); }
     return true;
   }
+  // Links da seção: o cabeçalho e o que abre junto dele, até onde começa a seção vizinha.
+  function sectionHrefs() {
+    const want = norm(request.label), toggles = sectionToggles();
+    const el = toggles.find((t) => norm(t.innerText) === want);
+    if (!el) return [];
+    let box = el;
+    while (box.parentElement && box.parentElement !== document.body && !toggles.some((t) => t !== el && box.parentElement.contains(t))) box = box.parentElement;
+    // Uma seção só: o bloco dela não tem vizinha para limitar.
+    if (toggles.length === 1) box = el.closest("main") || document.body;
+    return [...box.querySelectorAll("a[href]")].map((a) => sameSite(a.getAttribute("href"))).filter(Boolean);
+  }
   // Link "Próximo conteúdo - módulo" / "Próximo módulo" / "Next module" no fim da lista.
   function next() {
     for (const a of document.querySelectorAll("a[href]")) {
@@ -182,6 +194,7 @@
     case "click": return click();
     case "sections": return sections();
     case "expand": return expand();
+    case "sectionHrefs": return sectionHrefs();
     case "next": return next();
     case "hrefs": return [...document.querySelectorAll("a[href]")].map((a) => sameSite(a.getAttribute("href"))).filter(Boolean);
     default: return read();

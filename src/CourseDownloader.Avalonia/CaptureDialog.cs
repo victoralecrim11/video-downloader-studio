@@ -9,7 +9,7 @@ namespace CourseDownloader.AvaloniaDesktop;
 /// <summary>"Capturar curso pelo navegador": cola a URL de uma aula, o Studio usa o Chrome (ou Edge) e captura o curso.</summary>
 internal sealed class CaptureDialog : Window
 {
-    private readonly TextBox url=new(){Watermark="https://... (endereço de uma aula do curso)"};
+    private readonly TextBox url=new(){Watermark="https://... (página do curso ou de uma aula)"};
     private readonly ComboBox browser=new(){ItemsSource=new[]{"Google Chrome","Microsoft Edge"},SelectedIndex=0,MinWidth=180};
     private readonly CheckBox modules=new(){Content="Separar as aulas em subpastas por módulo"};
     private readonly CheckBox number=new(){Content="Numerar as subpastas na ordem do curso (01 - , 02 - ...)",IsChecked=true,IsEnabled=false};
@@ -54,9 +54,9 @@ internal sealed class CaptureDialog : Window
         void ShowSetup()=>setupUrl.Text=CourseCapture.OpenBrowserSetupUrl(SelectedBrowser);
         browser.SelectionChanged+=(_,_)=>ShowSetup();ShowSetup();
         var header=new StackPanel{Spacing=8,Children={
-            new TextBlock{Text="Cole o endereço de uma aula do curso. O Studio captura o link de vídeo de cada aula e coloca todas na tabela, prontas para baixar.",TextWrapping=TextWrapping.Wrap},
-            new TextBlock{Text="Se o navegador pedir login, entre e deixe uma aula aberta com a lista de aulas visível: a captura começa sozinha. Use só em cursos que você tem direito de acessar.",TextWrapping=TextWrapping.Wrap,FontSize=12},
-            new TextBlock{Text="Endereço da aula",FontWeight=FontWeight.SemiBold},url,
+            new TextBlock{Text="Cole o endereço da página do curso ou de uma aula. O Studio captura o link de vídeo de cada aula e coloca todas na tabela, prontas para baixar.",TextWrapping=TextWrapping.Wrap},
+            new TextBlock{Text="Se o navegador pedir login, entre: a captura volta para o curso e começa sozinha. Use só em cursos que você tem direito de acessar.",TextWrapping=TextWrapping.Wrap,FontSize=12},
+            new TextBlock{Text="Endereço do curso ou da aula",FontWeight=FontWeight.SemiBold},url,
             new WrapPanel{Children={new TextBlock{Text="Navegador",VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,8,0)},browser,new Border{Width=20},modules}},number,openBrowser,setup,
             progress,message}};
         var footer=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Children={close,start}};
@@ -80,7 +80,7 @@ internal sealed class CaptureDialog : Window
     private async Task Capture()
     {
         if(running!=null)return;
-        if(!CourseCapture.IsValidUrl(url.Text,out _)){message.Text="Cole o endereço (https://...) de uma aula do curso.";return;}
+        if(!CourseCapture.IsValidUrl(url.Text,out _)){message.Text="Cole o endereço (https://...) do curso ou de uma aula.";return;}
         running=new CancellationTokenSource();
         start.IsEnabled=false;url.IsEnabled=browser.IsEnabled=modules.IsEnabled=number.IsEnabled=openBrowser.IsEnabled=false;close.Content="Parar";
         log.Text="";progress.IsIndeterminate=true;message.Text="Preparando a captura...";

@@ -235,6 +235,136 @@ async function waitForList(page, opts, timeoutSeconds) {
   return opts.login ? { ...last, aulas: [] } : last;
 }
 
+const INDEX_PATH = /\/(conte[uú]dos?|contents?|m[oó]dulos?|modules?|aulas|lessons|curr[ií]culo|curriculum|visao-geral|overview)\/?$/i;
+
+/** Módulos (níveis) do curso entre estes endereços, em ordem: links do mesmo curso com o molde mais comum. */
+function courseModules(hrefs, courseUrl) {
+  const groups = new Map();
+  for (const href of hrefs) {
+    const m = inCourse(href, courseUrl) && moduleKey(href);
+    if (!m) continue;
+    if (!groups.has(m.template)) groups.set(m.template, []);
+    if (!groups.get(m.template).includes(m.key)) groups.get(m.template).push(m.key);
+  }
+  return [...groups.values()].sort((a, b) => b.length - a.length)[0] || [];
+}
+
+/** Endereço dentro do curso de courseUrl, comparando os dois primeiros segmentos (/jornada/curso-x). */
+function inCourse(url, courseUrl) {
+  try { return new URL(courseUrl).pathname.split("/").filter(Boolean).length >= 2 && new URL(url).pathname.split("/").filter(Boolean).length >= 2 && sameCourse(url, courseUrl); }
+  catch { return false; }
+}
+
+/**
+ * Espera uma aula com a lista visível ou a página do curso (a que lista os módulos, sem player). Se a plataforma desviou
+ * para o login, volta sozinho para o endereço pedido quando você terminar de entrar.
+ */
+async function waitForStart(page, opts, timeoutSeconds) {
+  const deadline = now() + timeoutSeconds;
+  const pathOf = (url) => { try { return new URL(url).pathname.replace(/\/$/, ""); } catch { return ""; } };
+  const asked = pathOf(opts.url);
+  let detour = "", settled = 0, returns = 0, index = 0;
+  while (now() < deadline) {
+    const url = page.url();
+    if (!opts.seletorAulas && !moduleKey(url) && inCourse(url, opts.url)) {
+      try {
+        const listing = await evaluateList(page, opts);
+        const modules = courseModules(await evaluateList(page, opts, "hrefs"), url);
+        const sections = await evaluateList(page, opts, "sections");
+        // A página de uma aula também pode parecer isso até o player aparecer: sem um nome de índice, espera mais.
+        const patience = INDEX_PATH.test(pathOf(url)) ? 2 : 6;
+        const isIndex = (modules.length || sections.length) && !(await hasPlayer(page, listing));
+        index = isIndex ? index + 1 : 0;
+        if (index >= patience) return { listing, index: true };
+        if (index) { await sleep(1000); continue; }
+      } catch { index = 0; /* navegação em andamento */ }
+    }
+    const listing = await waitForList(page, opts, Math.min(1, Math.max(0, deadline - now())));
+    if ((listing.aulas || []).length) return { listing, index: false };
+    const path = pathOf(page.url());
+    if (!detour && path !== asked) detour = path;
+    let typing = true;
+    try {
+      typing = await page.evaluate(() => [...document.querySelectorAll("input")].some((i) => i.offsetParent &&
+        (/^(password|email|tel)$/.test(i.type) || /one-time-code|username/.test(i.autocomplete) || /^\d?$/.test(i.placeholder) && i.maxLength === 1)));
+    } catch { /* navegando */ }
+    const sameOrigin = (() => { try { return new URL(page.url()).origin === new URL(opts.url).origin; } catch { return false; } })();
+    settled = opts.login && detour && path !== detour && sameOrigin && !typing && !inCourse(page.url(), opts.url) ? settled + 1 : 0;
+    if (settled >= 3 && returns < 2) {
+      returns++; settled = 0;
+      log(`Login concluído; voltando para ${opts.url}`);
+      try { await page.goto(opts.url, { waitUntil: "domcontentloaded" }); } catch { /* a plataforma redirecionou */ }
+      detour = "";
+    }
+  }
+  return { listing: {}, index: false };
+}
+
+/**
+ * Página do curso com os módulos recolhidos ("NÍVEL 1 Fundamentos 28 aulas"): abre cada seção, junta os endereços dos
+ * módulos e lê a lista de aulas de cada um. Sem links, clica na primeira aula e segue como se ela tivesse sido aberta.
+ */
+async function readIndex(page, opts, index) {
+  const courseUrl = page.url();
+  const hrefs = [];
+  for (const section of await evaluateList(page, opts, "sections")) {
+    let inside = await evaluateList(page, opts, "sectionHrefs", { label: section.label });
+    if (!inside.length && !section.expanded && (await evaluateList(page, opts, "expand", { label: section.label }))) {
+      await sleep(1200);
+      inside = await evaluateList(page, opts, "sectionHrefs", { label: section.label });
+    }
+    hrefs.push(...inside); // na ordem das seções: um "Continuar" no topo da página não muda a ordem do curso
+  }
+  hrefs.push(...(await evaluateList(page, opts, "hrefs")));
+  const modules = courseModules(hrefs, courseUrl);
+  if (modules.length) {
+    log(`Página do curso: ${modules.length} módulo(s) encontrado(s).`);
+    const pages = await readPages(page, opts, opts.soEstaPagina ? modules.slice(0, 1) : modules);
+    if (pages.length) return pages;
+    // Os endereços eram das próprias aulas, em páginas sem lista: vale a lista da página do curso.
+    if (index.source === "links" && (index.aulas || []).length) return [{ url: courseUrl, modulo: "", listing: index }];
+    return [];
+  }
+  // A lista pode mostrar uma seção por vez: volta para a primeira.
+  const [top] = await evaluateList(page, opts, "sections");
+  if (top && (await evaluateList(page, opts, "expand", { label: top.label }))) await sleep(1200);
+  const shown = await evaluateList(page, opts);
+  if (!(shown.aulas || []).length) return [];
+  log("Página do curso sem links de módulos: abrindo a primeira aula.");
+  await openLesson(page, opts, shown.aulas[0], 0);
+  const listing = await waitForList(page, { ...opts, login: true }, 30);
+  return (listing.aulas || []).length ? readCourse(page, opts, listing) : [];
+}
+
+/** Lê a lista de aulas de cada endereço de módulo, na ordem. */
+async function readPages(page, opts, urls) {
+  const pages = [];
+  for (const url of urls) {
+    await page.goto(url, { waitUntil: "domcontentloaded" });
+    const listing = await waitForList(page, { ...opts, login: false }, 30);
+    if (!(listing.aulas || []).length) {
+      log(`Sem lista de aulas em ${url} (ignorado).`);
+      if (!pages.length && urls.indexOf(url) >= 1) break; // dois seguidos sem lista: não são módulos
+      continue;
+    }
+    if (!(await addPage(page, opts, pages))) break;
+  }
+  return pages;
+}
+
+/** Junta a lista desta página. Devolve false se ela repete a primeira: os endereços são de aulas do mesmo módulo. */
+async function addPage(page, opts, pages) {
+  const full = await readPage(page, opts);
+  const aulas = full.aulas || [];
+  if (!aulas.length) return true;
+  const titles = (list) => list.map((a) => normalizeTitle(a.titulo)).join("|");
+  if (pages.length && aulas.length > 1 && titles(pages[0].listing.aulas) === titles(aulas)) return false;
+  pages.push({ url: page.url(), modulo: pageModule(full), listing: full });
+  log(`Página ${pages.length}: ${pageModule(full) || "(sem nome)"} - ${aulas.length} aulas`);
+  emit({ tipo: "modulo", nome: pageModule(full), aulas: aulas.length, pagina: pages.length });
+  return true;
+}
+
 /** Abre seções recolhidas (aria-expanded=false) para que todas as aulas apareçam na tela. */
 function expandModules(page) {
   return page.evaluate(() => {
@@ -330,15 +460,7 @@ function orderModules(startKey, found) {
  */
 async function readCourse(page, opts, first) {
   const start = moduleKey(page.url());
-  const pages = [];
-  const add = async (listing) => {
-    const full = await readPage(page, opts);
-    if (!(full.aulas || []).length) return;
-    pages.push({ url: page.url(), modulo: pageModule(full), listing: full });
-    log(`Página ${pages.length}: ${pageModule(full) || "(sem nome)"} - ${full.aulas.length} aulas`);
-    emit({ tipo: "modulo", nome: pageModule(full), aulas: full.aulas.length, pagina: pages.length });
-  };
-  if (opts.soEstaPagina || !(first.aulas || []).length) { if ((first.aulas || []).length) await add(first); return pages; }
+  if (opts.soEstaPagina || !(first.aulas || []).length) { const pages = []; if ((first.aulas || []).length) await addPage(page, opts, pages); return pages; }
 
   // 1) Descoberta: percorre a corrente de "próximo" juntando links de módulos com o mesmo molde.
   const firstUrl = page.url();
@@ -373,14 +495,7 @@ async function readCourse(page, opts, first) {
 
   // 2) Leitura: cada módulo na ordem (ou a corrente, sem molde).
   const urls = start ? orderModules(start.key, found) : [firstUrl, ...chain];
-  for (const [i, url] of urls.entries()) {
-    const target = i === 0 && start && url === start.key ? firstUrl : url;
-    await page.goto(target, { waitUntil: "domcontentloaded" });
-    const listing = await waitForList(page, { ...opts, login: false }, 30);
-    if ((listing.aulas || []).length) await add(listing);
-    else log(`Sem lista de aulas em ${url} (ignorado).`);
-  }
-  return pages;
+  return readPages(page, opts, urls.map((url, i) => (i === 0 && start && url === start.key ? firstUrl : url)));
 }
 
 async function openLesson(page, opts, lesson, index) {
@@ -516,6 +631,33 @@ function sameSite(a, b) {
   try { const x = site(a); return !!x && x === site(b); } catch { return false; }
 }
 
+/** O quanto uma aba aberta serve para a captura: 3 = a própria aula, 2 = o mesmo curso, 1 = a mesma plataforma, 0 = não serve. */
+function tabRank(tabUrl, url) {
+  try {
+    const a = new URL(tabUrl), b = new URL(url);
+    if (!/^https?:$/.test(a.protocol) || a.origin !== b.origin) return 0;
+    if (a.pathname === b.pathname) return 3;
+    const x = a.pathname.split("/").filter(Boolean), y = b.pathname.split("/").filter(Boolean);
+    return x.length >= 2 && y.length >= 2 && x[0] === y[0] && x[1] === y[1] ? 2 : 1;
+  } catch { return 0; }
+}
+
+/** A sua aba do curso que já está aberta (na dúvida, a que está à mostra); null quando não há nenhuma. */
+async function findTab(browser, url) {
+  let tabs = browser.contexts().flatMap((c) => c.pages()).map((page) => ({ page, rank: tabRank(page.url(), url) }));
+  const best = Math.max(0, ...tabs.map((t) => t.rank));
+  if (!best) return null;
+  tabs = tabs.filter((t) => t.rank === best);
+  if (tabs.length > 1) {
+    for (const { page } of tabs) {
+      // Uma aba suspensa pelo navegador pode não responder.
+      const visible = await Promise.race([page.evaluate(() => document.visibilityState === "visible").catch(() => false), sleep(1000)]);
+      if (visible) return page;
+    }
+  }
+  return tabs[tabs.length - 1].page;
+}
+
 /**
  * Conecta ao Chrome ou ao Edge do dia a dia, já logado, pela opção oficial do navegador (chrome://inspect/#remote-debugging).
  * O navegador pergunta a cada conexão, e só continua se você permitir. Com os dois disponíveis, vale o que tem uma aba da
@@ -547,8 +689,10 @@ async function connectOpenBrowser(playwright, opts) {
     if (context) break;
   }
   if (chosen) {
-    emit({ tipo: "navegador", nome: chosen.label, aberto: true, motivo: "" });
-    log(`Usando o ${chosen.label} que já estava aberto${chosen.tab ? ", onde a plataforma do curso já está aberta" : ""}. A captura roda numa aba nova.`);
+    chosen.page = await findTab(chosen.browser, opts.url);
+    emit({ tipo: "navegador", nome: chosen.label, aberto: true, abaExistente: !!chosen.page, motivo: "" });
+    log(`Usando o ${chosen.label} que já estava aberto${chosen.tab ? ", onde a plataforma do curso já está aberta" : ""}. `
+      + (chosen.page ? "A captura roda na sua aba do curso, que volta para a página em que estava no fim." : "A captura roda numa aba nova."));
     return chosen;
   }
   const setup = reason ? "" : ` Para ativar, abra ${opts.navegador === "msedge" ? "edge" : "chrome"}://inspect/#remote-debugging no seu navegador`
@@ -576,13 +720,25 @@ async function launch(playwright, opts) {
     shared = await connectOpenBrowser(playwright, opts);
   }
   if (shared) {
-    // É o seu navegador do dia a dia: escuta e intercepta só a aba nova, e no fim fecha só ela.
-    const { browser, context } = shared;
-    const page = await context.newPage();
+    // É o seu navegador do dia a dia: escuta e intercepta só a aba da captura. A sua aba volta para onde estava; a nova fecha.
+    const { browser, page: yours } = shared;
+    const page = yours || (await shared.context.newPage());
+    const context = page.context();
+    const before = page.url();
     await page.route(MEDIA_URL, passThrough);
-    await page.addInitScript(silenceMedia);
+    const silence = await page.addInitScript(silenceMedia);
+    if (yours) await page.bringToFront(); // numa aba escondida o navegador adia o vídeo
     return { context, page, source: page, close: async () => {
-      try { if (!page.isClosed()) await page.close(); } catch { /* navegador já fechou */ }
+      try {
+        if (yours && !page.isClosed()) {
+          // Ao parar no meio, a captura ainda pode estar trocando de aula: daqui em diante só vale a volta.
+          const goto = page.goto.bind(page);
+          page.goto = page.reload = page.evaluate = async () => { throw new Error("captura encerrada"); };
+          await silence.dispose();
+          await page.unroute(MEDIA_URL, passThrough);
+          await goto(before, { waitUntil: "commit", timeout: 3500 }); // o Studio espera 5 s antes de encerrar o processo
+        } else if (!page.isClosed()) await page.close();
+      } catch { /* navegador já fechou, ou a página demorou */ }
       await browser.close(); // numa conexão CDP só desconecta; o navegador continua aberto
     } };
   }
@@ -597,7 +753,7 @@ async function launch(playwright, opts) {
   return { context, page, source: context, close: () => context.close() };
 }
 
-/** Fecha a aba (ou a janela própria) da captura em andamento; usado ao parar pelo Studio. */
+/** Fecha a aba nova ou a janela própria da captura em andamento, ou devolve a sua aba para onde estava; usado ao parar pelo Studio. */
 let closeCapture = null;
 
 async function run(opts) {
@@ -616,27 +772,27 @@ async function run(opts) {
     if (opts.login) {
       listTimeout = opts.tempoLista ?? 900;
       emit({ tipo: "login", segundos: listTimeout });
-      log("Faça login e abra uma aula do curso, com a lista de aulas visível, na janela do navegador."
-        + " A captura começa sozinha quando a lista aparecer (espera até 15 min).");
+      log("Se a plataforma pedir login, entre na janela do navegador. A captura começa sozinha na página do curso"
+        + " ou numa aula com a lista visível (espera até 15 min).");
     }
     if (opts.expandirModulos) {
       log(`Seções abertas: ${await expandModules(page)}`);
       await sleep(1500);
     }
-    const listing = await waitForList(page, opts, listTimeout);
-    if (!(listing.aulas || []).length) {
-      log("Não encontrei a lista de aulas na tela. Abra uma aula com a lista lateral visível (use --login),"
+    const { listing, index } = await waitForStart(page, opts, listTimeout);
+    // Abre as seções recolhidas e passa por todos os módulos: pela página do curso ou seguindo "Próximo conteúdo - módulo".
+    const pages = index ? await readIndex(page, opts, listing) : await readCourse(page, opts, listing);
+    if (!pages.length) {
+      log("Não encontrei a lista de aulas. Use o endereço da página do curso (a que mostra os módulos) ou de uma aula com a lista visível (use --login),"
         + " ou informe --seletor-aulas com o seletor CSS das aulas.");
       return 3;
     }
-    const course = opts.curso || courseFromTitle(listing.title) || "Curso";
-    // Abre as seções recolhidas e segue "Próximo conteúdo - módulo" até a última página do curso.
-    const pages = await readCourse(page, opts, listing);
+    const course = opts.curso || courseFromTitle((index ? pages[0].listing : listing).title) || "Curso";
     const lessons = [];
     pages.forEach((p, pageIndex) => p.listing.aulas.forEach((lesson, rowIndex) => lessons.push({ ...lesson, pagina: pageIndex, linha: rowIndex,
       // Curso em várias páginas (níveis): o módulo é a página; numa página só, o título de seção da lista.
       modulo: pages.length > 1 ? p.modulo || lesson.modulo : lesson.modulo })));
-    log(`Curso: ${course} | ${lessons.length} aulas encontradas em ${pages.length} página(s) (${listing.source})`);
+    log(`Curso: ${course} | ${lessons.length} aulas encontradas em ${pages.length} página(s) (${pages[0].listing.source})`);
     emit({ tipo: "lista", curso: course, aulas: lessons.length, paginas: pages.length });
     lessons.forEach((lesson, i) => { lesson.ordem = i + 1; });
     cleanModules(lessons, !opts.semModulos);
@@ -650,7 +806,8 @@ async function run(opts) {
     emit({ tipo: "inicio", total: picked.length });
     const results = [];
     const taken = [];
-    let current = pages.length - 1; // a leitura terminou na última página
+    // A leitura costuma terminar na última página; um módulo sem lista no fim (como um certificado) muda isso.
+    let current = page.url() === pages[pages.length - 1].url ? pages.length - 1 : -1;
     // Números escritos em --aulas além do fim da lista (faixas abertas como "10-" não contam).
     const missing = [...String(opts.aulas || "").matchAll(/\d+/g)].map((m) => +m[0]).filter((n) => n > lessons.length);
     if (missing.length) log(`Aviso: a lista tem ${lessons.length} aulas; estas posições não existem: ${[...new Set(missing)].join(", ")}`);
@@ -727,7 +884,7 @@ Captura a lista de aulas e os links HLS/DASH de um curso e gera o JSON do Video 
   --formato F              Formato sugerido ao Studio: ${FORMATS.join(", ")}
   --somente-lista          Só mostra a lista de aulas detectada, sem capturar links
   --eventos                Também escreve o progresso em linhas JSON (${EVENT_PREFIX}{...}), para o Studio
-  --parar-pela-entrada     Para e fecha a aba da captura quando a entrada padrão fechar (usado pelo Studio)
+  --parar-pela-entrada     Para e encerra a aba da captura quando a entrada padrão fechar (usado pelo Studio)
   -h, --help               Mostra esta ajuda`;
 
 function parseCli(argv) {
@@ -787,7 +944,7 @@ async function main(argv = process.argv.slice(2)) {
 module.exports = {
   mediaKind, sameMediaPath, isMasterPlaylist, hasDrm, pickHeaders, cookieHeader, tokenExpiry, normalizeTitle,
   courseFromTitle, parseRange, buildManifest, cleanModules, safeFileName, parseCli, main, EVENT_PREFIX, pageModule, sameCourse, moduleKey, orderModules,
-  userDataDir, activePort, openBrowsers, sameSite,
+  userDataDir, activePort, openBrowsers, sameSite, tabRank, courseModules,
 };
 
 if (require.main === module) {

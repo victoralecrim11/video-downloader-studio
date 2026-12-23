@@ -58,7 +58,7 @@ Primeira vez (faz login num perfil próprio, que fica salvo em `~/.video-downloa
 node course-scraper.js "https://app.rocketseat.com.br/.../aula/primeira-aula" --login
 ```
 
-1. A janela abre na URL. Faça login e abra uma aula do curso com a lista **Conteúdo** visível; a captura começa sozinha quando a lista aparece (espera até 15 minutos).
+1. A janela abre na URL. Faça login, se pedir; a captura volta para a URL e começa sozinha (espera até 15 minutos).
 2. Ele lê a lista (título, duração, módulo), abrindo as seções recolhidas (sanfona que abre uma por vez) e seguindo o link “Próximo conteúdo - módulo” quando o curso é dividido em várias páginas (níveis), sem sair do curso. Depois clica aula por aula e espera a playlist de cada uma. Num curso em várias páginas, o módulo de cada aula é o nome da página (nível).
 3. Grava `<curso>.json` na pasta atual. Importe no Studio.
 
@@ -81,10 +81,17 @@ Opções úteis:
 | `--navegador-aberto` | Usa o Chrome ou o Edge já aberto e logado (veja abaixo) |
 | `--cdp http://127.0.0.1:9222` | Usa um Chrome já aberto com `--remote-debugging-port=9222 --user-data-dir=<pasta>` |
 
+## Começar pela página do curso
+
+O endereço pode ser o de uma aula ou o da página do curso que mostra os módulos (na Rocketseat,
+`https://app.rocketseat.com.br/jornada/<curso>/conteudos`). Nesse caso o scraper abre cada módulo recolhido, junta os
+endereços deles na ordem da página, entra em cada um e lê a lista de aulas. Itens sem aulas, como um certificado, são
+ignorados. Se a plataforma pedir login e depois mostrar outra página, ele volta sozinho para o endereço do curso.
+
 ## Usar o navegador já aberto e logado
 
-Com `--navegador-aberto`, o scraper procura um Chrome ou Edge aberto com a **depuração remota** ativada e captura numa
-aba nova dele, com a sua sessão, sem novo login. Ative uma vez em cada navegador (Chrome 144 ou mais novo):
+Com `--navegador-aberto`, o scraper procura um Chrome ou Edge aberto com a **depuração remota** ativada e captura na
+sua aba do curso, com a sua sessão, sem novo login. Ative uma vez em cada navegador (Chrome 144 ou mais novo):
 
 1. No navegador do dia a dia, abra `chrome://inspect/#remote-debugging` (no Edge, `edge://inspect/#remote-debugging`).
 2. Marque **Allow remote debugging for this browser instance**.
@@ -92,7 +99,10 @@ aba nova dele, com a sua sessão, sem novo login. Ative uma vez em cada navegado
 A cada captura o navegador pergunta **Allow remote debugging?**; clique em **Allow** em até 90 segundos. Como funciona:
 
 - Com os dois disponíveis, vale o que tem uma aba da plataforma do curso aberta; sem nenhuma, o de `--navegador`.
-- O scraper só escuta a rede e intercepta pedidos na aba que ele abriu, e fecha essa aba no fim. O navegador continua aberto.
+- A aba usada é, nesta ordem: a da própria aula, a do mesmo curso, outra do mesmo endereço (`app.escola.com`). Sem nenhuma, ele
+  abre uma aba nova.
+- O scraper só escuta a rede e intercepta pedidos nessa aba. No fim, ou ao parar, a sua aba volta para a página em que estava
+  (recarregada: um texto não enviado nela se perde); a aba nova é fechada. O navegador continua aberto. Não use a aba durante a captura.
 - Sem navegador disponível, com a permissão negada ou sem resposta, ele abre a janela com o perfil próprio, como antes.
 - A permissão do navegador é ampla (inclui dados e cookies da sessão). Permita só capturas que você iniciou e desmarque a
   opção se não for mais usar. Uma política da empresa pode bloquear a depuração remota.

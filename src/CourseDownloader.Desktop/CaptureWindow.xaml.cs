@@ -52,7 +52,7 @@ public partial class CaptureWindow : Window
     private async void StartClick(object sender, RoutedEventArgs e)
     {
         if (running != null) return;
-        if (!CourseCapture.IsValidUrl(Url.Text, out _)) { Message.Text = "Cole o endereço (https://...) de uma aula do curso."; return; }
+        if (!CourseCapture.IsValidUrl(Url.Text, out _)) { Message.Text = "Cole o endereço (https://...) do curso ou de uma aula."; return; }
         running = new CancellationTokenSource();
         Log.Clear(); Message.Text = "Preparando a captura..."; SetRunning(true);
         var options = new CaptureOptions(Url.Text.Trim(), SelectedBrowser, Modules.IsChecked == true, NumberModules.IsChecked == true, OpenBrowser.IsChecked == true);
