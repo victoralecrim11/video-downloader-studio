@@ -85,6 +85,8 @@ internal static class QueueTests
         var data = DownloadTelemetry.Parse("Vid 12/24 50.5% 2.00MB/s 00:00:08");
         check(data?.Percent == 50.5 && data.BytesPerSecond == 2097152 && data.Eta == TimeSpan.FromSeconds(8), "Telemetry: progress, speed and ETA");
         check(DownloadTelemetry.Parse("INFO: no sample") is null, "Missing telemetry stays unknown");
+        check(DownloadTelemetry.Parse("[download]  12.3% of   10.00MiB at    1.50MiB/s ETA 01:08") is { Percent: 12.3, BytesPerSecond: 1572864 } page
+            && page.Eta == TimeSpan.FromSeconds(68), "yt-dlp: velocidade e restante em minutos");
         check(DownloadTelemetry.Parse("\u001b[32m100%\u001b[0m")?.Percent == 100, "ANSI progress parsing");
     }
 }

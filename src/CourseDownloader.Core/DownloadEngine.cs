@@ -70,11 +70,12 @@ public sealed class DownloadEngine(string executable, string ffmpeg, string? ytD
                     ["-f","bv[ext=mp4][vcodec^=avc1]+ba[ext=m4a]/b[ext=mp4][vcodec^=avc1]","--merge-output-format","mp4"],
                 "-o",output.Replace("%","%%"),"--",MediaSources.YouTubeUrl(lesson.Url,false)],
             MediaKind.Page=>PageArguments(lesson.Url,work,stem,ffmpeg,pageAudio,headers),
-            _=>["-nostdin","-hide_banner","-loglevel","error","-protocol_whitelist","http,https,tcp,tls,crypto",
+            _=>["-nostdin","-hide_banner",.. FfmpegProgress.Arguments,"-protocol_whitelist","http,https,tcp,tls,crypto",
                 "-rw_timeout","30000000",.. RequestHeaders.FfmpegArguments(headers),"-i",lesson.Url,
                 .. OutputFormats.EncodeArguments(format,sourceExtension),"-n",output]
         };
         foreach(var argument in arguments)info.ArgumentList.Add(argument);
+        if (kind == MediaKind.Hls) EngineTerminal(info);
         if (!string.IsNullOrWhiteSpace(maxSpeed) && kind==MediaKind.Hls)
         { info.ArgumentList.Add("--max-speed"); info.ArgumentList.Add(maxSpeed); }
         else if(!string.IsNullOrWhiteSpace(maxSpeed)&&kind!=MediaKind.Hls)
@@ -82,17 +83,17 @@ public sealed class DownloadEngine(string executable, string ffmpeg, string? ytD
         using var process = Process.Start(info) ?? throw new InvalidOperationException("Não foi possível iniciar o motor.");
         // Guarda o motivo reconhecido (403, 404, YouTube privado...) para explicar uma falha.
         var failures = new DownloadFailures();
-        async Task ReadAsync(StreamReader reader)
+        var elapsed = Stopwatch.StartNew();
+        var encoding = new FfmpegProgress(() => elapsed.Elapsed);
+        void Report(DownloadTelemetry sample) => progress?.Report(sample);
+        void Text(string line)
         {
-            // Spectre may redraw progress with CR rather than LF; ReadLineAsync handles both.
-            while (await reader.ReadLineAsync().ConfigureAwait(false) is { } line)
-            {
-                if (DownloadTelemetry.Parse(line) is { } sample) progress?.Report(sample);
-                else failures.Observe(line);
-            }
+            // HLS: as barras já foram separadas pelo EngineOutput; o resto é log do motor.
+            if (kind != MediaKind.Hls && DownloadTelemetry.Parse(line) is { } sample) Report(sample);
+            else failures.Observe(line);
         }
-        var stdout = ReadAsync(process.StandardOutput);
-        var stderr = ReadAsync(process.StandardError);
+        var stdout = new EngineOutput(Report, direct ? line => { if (encoding.Parse(line) is { } sample) Report(sample); } : Text).ReadAsync(process.StandardOutput);
+        var stderr = new EngineOutput(Report, direct ? line => { if (!encoding.Observe(line)) failures.Observe(line); } : Text).ReadAsync(process.StandardError);
         using var registration = token.Register(() => { try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { } catch (System.ComponentModel.Win32Exception) { } });
         await process.WaitForExitAsync().ConfigureAwait(false);
         await Task.WhenAll(stdout, stderr).ConfigureAwait(false);
@@ -134,6 +135,13 @@ public sealed class DownloadEngine(string executable, string ffmpeg, string? ytD
             .Where(f => Path.GetExtension(f) is not (".part" or ".ytdl" or ".temp") && new FileInfo(f).Length > 0)
             .OrderByDescending(f => new FileInfo(f).Length).FirstOrDefault();
 
+    // Sem terminal (Studio aberto pelo menu do Linux), o N_m3u8DL-RE 0.5.1 lê altura -1 e encerra com
+    // código 134 ao desenhar a barra. O terminfo do xterm informa 24 linhas e evita a falha.
+    private static void EngineTerminal(ProcessStartInfo info)
+    {
+        if (!OperatingSystem.IsWindows()) info.Environment["TERM"] = "xterm";
+    }
+
     // Grava uma transmissão ao vivo até o fim da live, uma falha de rede ou o pedido de "parar e salvar".
     // O que foi gravado é sempre finalizado; cancelar a fila (token) não salva.
     private async Task<string> RecordLiveAsync(MediaKind kind, string motor, Lesson lesson, string directory, string work,
@@ -158,6 +166,7 @@ public sealed class DownloadEngine(string executable, string ffmpeg, string? ytD
             _ => LiveStreams.YouTubeRecordArguments(lesson.Url, Path.Combine(work, stem + ".live.ts"), ffmpeg, headers)
         };
         foreach (var argument in arguments) info.ArgumentList.Add(argument);
+        if (kind is MediaKind.Hls or MediaKind.Dash) EngineTerminal(info);
         using var process = Process.Start(info) ?? throw new InvalidOperationException("Não foi possível iniciar o motor.");
         live.Started();
         string? interrupted = null;
@@ -165,10 +174,7 @@ public sealed class DownloadEngine(string executable, string ffmpeg, string? ytD
         {
             // Guarda as últimas linhas do motor para explicar uma falha (403, 404, formato).
             var failures = new DownloadFailures();
-            async Task Drain(StreamReader reader)
-            {
-                while (await reader.ReadLineAsync().ConfigureAwait(false) is { } line) failures.Observe(line);
-            }
+            Task Drain(StreamReader reader) => new EngineOutput(_ => { }, failures.Observe).ReadAsync(reader);
             var stdout = Drain(process.StandardOutput);
             var stderr = Drain(process.StandardError);
             void Kill() { try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { } catch (System.ComponentModel.Win32Exception) { } }
