@@ -5,6 +5,37 @@ using CourseDownloader.Core;
 
 internal static class CourseCaptureTests
 {
+    private static void SavesCourseJson(Action<bool, string> check)
+    {
+        var root = Directory.CreateTempSubdirectory("course-json-").FullName;
+        try
+        {
+            var headers = new Dictionary<string, string> { ["Referer"] = "https://player.example/", ["Cookie"] = "sessao=segredo" };
+            var course = new CourseManifest("Microsserviços: Node", null, [new(1, "Introdução", "https://x/a.m3u8?t=1&u=2", Modulo: "01 - Início") { Cabecalhos = headers }]);
+            var path = CourseJson.Save(course, root, direct: false);
+            check(path == Path.Combine(root, "Microsserviços_ Node", "Microsserviços_ Node.json"), "Course JSON goes to the course folder, next to the videos");
+            var text = File.ReadAllText(path);
+            var back = CourseManifest.Import(path);
+            check(!text.Contains("segredo") && !text.Contains("player.example") && text.Contains("Introdução") &&
+                  back.Curso == course.Curso && back.Aulas is [{ Titulo: "Introdução", Url: "https://x/a.m3u8?t=1&u=2", Modulo: "01 - Início" }],
+                "Course JSON has no cookies or headers and imports back");
+            var direct = Path.Combine(root, "nova", "pasta");
+            check(CourseJson.Save(course, direct, direct: true) == Path.Combine(direct, "Microsserviços_ Node.json"), "Course JSON uses the chosen folder when it is already the course folder");
+            check(CourseJson.Save(course with { Aulas = [.. course.Aulas, new(2, "B", "https://x/b.m3u8")] }, root, false) == path && CourseManifest.Import(path).Aulas.Count == 2,
+                "A new capture updates the JSON of the same course");
+            File.WriteAllText(path, "{\"meu\":\"arquivo\"}");
+            var second = CourseJson.Save(course, root, false);
+            check(second.EndsWith(" (2).json", StringComparison.Ordinal) && File.ReadAllText(path) == "{\"meu\":\"arquivo\"}" && CourseJson.Save(course, root, false) == second,
+                "Course JSON never replaces a file that is not from the same course");
+            check(Directory.GetFiles(root, "*.tmp", SearchOption.AllDirectories).Length == 0, "Course JSON leaves no temporary file");
+            var blocked = Path.Combine(root, "arquivo"); File.WriteAllText(blocked, "");
+            check(CourseJson.SaveAndDescribe(() => course, () => blocked, false).Contains("o JSON não foi salvo", StringComparison.Ordinal) &&
+                  CourseJson.SaveAndDescribe(() => course, () => "relativo", true).Contains("caminho absoluto", StringComparison.Ordinal),
+                "A failed course JSON is reported without undoing the import");
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
     public static void Run(Action<bool, string> check)
     {
         check(CourseCapture.IsValidUrl("https://app.rocketseat.com.br/curso/aula/x", out _) && !CourseCapture.IsValidUrl("file:///etc/passwd", out _) &&
@@ -50,6 +81,8 @@ internal static class CourseCaptureTests
             "Scraper comes from this version's tag, then main");
         var result = new CaptureResult(new("IA para Produto", null, [new(1, "A", "https://x/a.m3u8")]), 7, 8, [3], null);
         check(result.Summary == "7 de 8 aulas capturadas de IA para Produto. Sem link: 003.", "Capture summary lists lessons without link");
+
+        SavesCourseJson(check);
 
         // package-lock real do scraper: só registry.npmjs.org com SHA-512.
         var root = AppContext.BaseDirectory;

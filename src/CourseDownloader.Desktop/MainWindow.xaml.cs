@@ -537,7 +537,7 @@ public partial class MainWindow : Window
             if (cancellation != null) { MessageBox.Show(this, "Aguarde o término dos downloads."); return; }
             if (captureWindow != null) { WindowFocus.BringToFront(captureWindow); return; }
             // Janela não modal: o Studio continua livre (mover, redimensionar) enquanto o navegador captura.
-            var dialog = captureWindow = new CaptureWindow(InstalledVersion, RemoveDuplicates) { Owner = this };
+            var dialog = captureWindow = new CaptureWindow(InstalledVersion, RemoveDuplicates, Destination.Text, Direct) { Owner = this };
             dialog.Closed += (_, _) => { captureWindow = null; if (dialog.Result != null) WindowFocus.BringToFront(this); Try(() => ImportCapture(dialog)); };
             dialog.Show();
         });
@@ -549,8 +549,15 @@ public partial class MainWindow : Window
             if (cancellation != null) { Summary.Text = "Captura descartada: há downloads em andamento. Capture de novo quando terminarem."; return; }
             if (rows.Count > 0 && MessageBox.Show(this, $"Substituir a lista atual por {result.Manifest.Aulas.Count} aulas de {result.Manifest.Curso}? Nenhum vídeo será excluído.", "Importar captura", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
             { Summary.Text = "Captura descartada; a lista atual foi mantida."; return; }
+            if (dialog.NewDestination is { } destination)
+            {
+                // Lista local antiga não pode ser relida da pasta nova: as aulas capturadas entram logo abaixo.
+                scanningDestination = true;
+                try { Destination.Text = destination.Folder; DirectDestination.IsChecked = destination.Direct; }
+                finally { scanningDestination = false; }
+            }
             LoadManifest(result.Manifest);
-            Summary.Text = result.Summary;
+            Summary.Text = result.Summary + CourseJson.SaveAndDescribe(() => Current(), Root, Direct);
         }
     }
     private void ImportClick(object sender, RoutedEventArgs e)
@@ -620,7 +627,7 @@ public partial class MainWindow : Window
                     }
                     finally { dialog.Close(); }
                 }
-                var capture = new CaptureWindow(InstalledVersion, RemoveDuplicates) { Owner = this, ShowInTaskbar = false };
+                var capture = new CaptureWindow(InstalledVersion, RemoveDuplicates, Destination.Text, Direct) { Owner = this, ShowInTaskbar = false };
                 try { capture.Show(); WindowsUiRegression.VerifyCapture(capture, dark); }
                 finally { capture.Close(); }
             }
