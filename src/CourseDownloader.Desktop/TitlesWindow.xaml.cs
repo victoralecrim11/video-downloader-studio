@@ -15,6 +15,8 @@ public partial class TitlesWindow : Window
     {
         this.lessons = lessons;
         InitializeComponent();
+        // Diferente do botão, soltar só preenche o editor: a pessoa confere a prévia e clica em Aplicar.
+        FileDrop.Enable(this, paths => DroppedFiles.Read(paths, DropPlace.TextEditor), files => TryImport(files.Paths[0]));
         CountLabel.Text = $"Esperados: {lessons.Count} títulos.";
     }
     private void TitlesChanged(object sender, TextChangedEventArgs e)
@@ -44,9 +46,13 @@ public partial class TitlesWindow : Window
     {
         var picker=new OpenFileDialog{Filter="Arquivo de texto (*.txt)|*.txt",Multiselect=false};
         if(picker.ShowDialog(this)!=true)return;
-        try{ImportTitlesFile(picker.FileName);DialogResult=true;}
+        if(TryImport(picker.FileName))DialogResult=true;
+    }
+    private bool TryImport(string path)
+    {
+        try{ImportTitlesFile(path);return true;}
         catch(Exception ex) when(ex is FormatException or IOException or UnauthorizedAccessException)
-        {CountLabel.Text=ex.Message;}
+        {CountLabel.Text=ex.Message;return false;}
     }
     private void ApplyClick(object sender, RoutedEventArgs e)
     {

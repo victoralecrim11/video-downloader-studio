@@ -57,11 +57,15 @@ public partial class IntegrationPanel : UserControl
     private void FileClick(object sender, RoutedEventArgs e) => Safe(() => {
         var dialog = new OpenFileDialog { Filter = "Listas|*.json;*.txt" };
         if (dialog.ShowDialog(Window.GetWindow(this)) == true)
-        {
-            var imported = CourseManifest.Import(dialog.FileName);
-            Messages.SelectedIndex = -1; Show(imported, null);
-        }
+            LoadFile(dialog.FileName);
     });
+    private void LoadFile(string path)
+    {
+        var imported = CourseManifest.Import(path);
+        Messages.SelectedIndex = -1; Show(imported, null);
+    }
+    internal void OpenFile(string path) => Safe(() => LoadFile(path));
+    internal void CloseFile() => Show(null, null);
     private void RemoveClick(object sender, RoutedEventArgs e) => Safe(() => {
         if (message == null) return;
         if (MessageBox.Show("Excluir esta mensagem da caixa de entrada?", "Extensão", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
