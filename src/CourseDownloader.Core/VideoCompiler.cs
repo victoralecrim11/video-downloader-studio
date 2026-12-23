@@ -78,11 +78,16 @@ public static class VideoCompiler
         IProgress<CompilationProgress>? progress = null)
     {
         var lessons = new List<(StreamInfo Info, bool Copyable, double Seconds, Mp4Tracks? Tracks)>();
-        foreach (var input in job.Inputs)
+        var analysed = 0;
+        var probes = await ForEachLessonAsync(job, async path =>
         {
-            progress?.Report(new($"Analisando aula {lessons.Count + 1}/{job.Inputs.Count}..."));
-            var path = Path.GetFullPath(input.Path);
-            if (await StreamInfo.ProbeFileAsync(ffmpeg, path, token) is not { Info: { Height: > 0 } info } probe || probe.Seconds <= 0) return null;
+            var found = await StreamInfo.ProbeFileAsync(ffmpeg, path, token);
+            progress?.Report(new($"Analisando aulas: {Interlocked.Increment(ref analysed)}/{job.Inputs.Count}..."));
+            return (Path: path, Found: found);
+        }, token);
+        foreach (var (path, found) in probes)
+        {
+            if (found is not { Info: { Height: > 0 } info } probe || probe.Seconds <= 0) return null;
             var copyable = probe.Parameters != null && info is { PlainH264: true, Rotated: false } && info.Height <= height && info.Width <= height * 16 / 9;
             lessons.Add((info, copyable, probe.Seconds, Mp4Tracks.Read(path)));
         }
@@ -106,6 +111,18 @@ public static class VideoCompiler
         var first = target.First().Info;
         return new(first.Width, first.Height, convert, sameAudio, sameAudio ? scale : 90000, lessons.Select(l => l.Seconds).ToList());
     }
+
+    /// <summary>Consultas rápidas ao FFmpeg, uma por aula, várias ao mesmo tempo; o resultado segue a ordem das aulas.</summary>
+    private static async Task<T[]> ForEachLessonAsync<T>(CompilationJob job, Func<string, Task<T>> read, CancellationToken token)
+    {
+        var results = new T[job.Inputs.Count];
+        await Parallel.ForEachAsync(Enumerable.Range(0, results.Length), new ParallelOptions { MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount, 2, 8), CancellationToken = token },
+            async (i, _) => results[i] = await read(Path.GetFullPath(job.Inputs[i].Path)).ConfigureAwait(false));
+        return results;
+    }
+
+    private static async Task<double> SecondsAsync(string ffmpeg, string file, CancellationToken token) =>
+        Mp4Tracks.Read(file) is { } tracks ? Math.Max(tracks.VideoSeconds, tracks.AudioSeconds) : (await UploadPreflight.ProbeAsync(ffmpeg, file, token)).TotalSeconds;
 
     private static async Task<bool> TryCopyAsync(string ffmpeg, CompilationJob job, string work, string partial, CopyPlan plan,
         CancellationToken token, IProgress<CompilationProgress>? progress)
@@ -131,7 +148,7 @@ public static class VideoCompiler
                 tracker.Finish(i);
             }
             double expected = 0;
-            foreach (var file in files) expected += (await UploadPreflight.ProbeAsync(ffmpeg, file, token)).TotalSeconds;
+            foreach (var file in files) expected += await SecondsAsync(ffmpeg, file, token);
             await JoinAsync(ffmpeg, files, work, partial, token, progress);
             var actual = (await UploadPreflight.ProbeAsync(ffmpeg, partial, token)).TotalSeconds;
             if (Math.Abs(actual - expected) <= 1 + 0.1 * files.Count) return true;
@@ -152,8 +169,7 @@ public static class VideoCompiler
     {
         var width = height * 16 / 9;
         var files = new List<string>();
-        var seconds = new List<double>();
-        foreach (var input in job.Inputs) seconds.Add((await UploadPreflight.ProbeAsync(ffmpeg, Path.GetFullPath(input.Path), token)).TotalSeconds);
+        var seconds = await ForEachLessonAsync(job, async path => (await UploadPreflight.ProbeAsync(ffmpeg, path, token)).TotalSeconds, token);
         var tracker = new CompilationTracker(progress, seconds);
         // Normalize each input to a consistent video/audio layout, including silent inputs.
         for (int i = 0; i < job.Inputs.Count; i++)
@@ -196,6 +212,8 @@ public static class VideoCompiler
     {
         var tracker = new CompilationTracker(progress, [files.Sum(f => new FileInfo(f).Length)]);
         tracker.Start(0, files.Count == 1 ? "Gravando o compilado..." : $"Unindo {files.Count} aulas...", 0);
+        if (await Mp4Joiner.TryJoinAsync(files, partial, token, tracker.Bytes)) return;
+        // Formato que o Studio não emenda sozinho (sem áudio, fragmentado...): o FFmpeg junta quadro a quadro.
         var list = Path.Combine(work,"concat.txt");
         await File.WriteAllLinesAsync(list, files.Select(f => $"file '{f.Replace("'", @"'\''")}'"), new UTF8Encoding(false), token);
         // safe 0: a lista é do Studio e aponta para caminhos absolutos dos originais.

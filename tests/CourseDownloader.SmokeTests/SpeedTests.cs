@@ -91,6 +91,32 @@ internal static class SpeedTests
         check(silentMix.Frames.Length == 60 + 60 + 30 + 90 && silentMix.Frames[..60].SequenceEqual(pieces[0]) && Math.Abs(silentMix.Seconds - 8) < 0.3, "União mista também refaz o áudio que falta");
         check(await Plan(720, a, b, small, wide) == null, "Aula maior que a maioria não perde resolução");
 
+        // Junção sem FFmpeg: compara com a decodificação de cada origem, com B-frames, GOP aberto e parâmetros diferentes.
+        var plain = Path.Combine(root, "sem-b.mp4"); var open = Path.Combine(root, "aberto.mp4");
+        await RunAsync(ffmpeg, ["-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=60:d=1.51", "-f", "lavfi", "-i", "sine=frequency=700:sample_rate=48000:duration=1.51",
+            "-c:v", "libx264", "-preset", "ultrafast", "-bf", "0", "-pix_fmt", "yuv420p", "-c:a", "aac", "-video_track_timescale", "90000", plain]);
+        await RunAsync(ffmpeg, ["-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=30:d=2", "-f", "lavfi", "-i", "sine=frequency=900:sample_rate=48000:duration=2",
+            "-c:v", "libx264", "-preset", "slow", "-x264-params", "aud=1:open-gop=1:keyint=15", "-pix_fmt", "yuv420p", "-c:a", "aac", "-video_track_timescale", "90000", open]);
+        foreach (var order in new[] { new[] { a.Path, plain, open, fast.Path, a.Path }, [open, a.Path, open], [plain, open] })
+        {
+            var direct = Path.Combine(root, "direto.mp4"); File.Delete(direct);
+            long reached = 0, size = 0;
+            var ok = await Mp4Joiner.TryJoinAsync(order, direct, CancellationToken.None, (done, all) => (reached, size) = (done, all));
+            var expected = new List<string>(); double length = 0;
+            foreach (var path in order) { expected.AddRange(await Frames(ffmpeg, path)); length += Mp4Tracks.Read(path)!.VideoSeconds; }
+            check(ok && size > 0 && reached == size && (await Frames(ffmpeg, direct)).SequenceEqual(expected), $"Cópia direta de {order.Length} aulas mantém todos os quadros");
+            check(Mp4Tracks.Read(direct) is { } tracks && tracks.VideoSeconds - length is >= -0.01 and < 0.3 && Math.Abs(tracks.VideoSeconds - tracks.AudioSeconds) < 0.1, "Cópia direta mantém vídeo e áudio com a mesma duração");
+        }
+        var refused = Path.Combine(root, "recusado.mp4");
+        check(!await Mp4Joiner.TryJoinAsync([a.Path, silent.Path], refused, CancellationToken.None) && !await Mp4Joiner.TryJoinAsync([a.Path, larger.Path], refused, CancellationToken.None)
+            && !File.Exists(refused), "Aula sem áudio ou de outro tamanho fica para o FFmpeg");
+        using (var stopped = new CancellationTokenSource())
+        {
+            var canceled = false;
+            try { await Mp4Joiner.TryJoinAsync([a.Path, b.Path], refused, stopped.Token, (_, _) => stopped.Cancel()); } catch (OperationCanceledException) { canceled = true; }
+            check(canceled && !File.Exists(refused), "Cancelar a cópia direta remove o arquivo parcial");
+        }
+
         var time = TimeSpan.Zero;
         var tracker = new CompilationTracker(new Samples(samples), [60, 180], () => time);
         tracker.Start(0, "x", 60); time = TimeSpan.FromSeconds(10); tracker.Observe("out_time_us=30000000");
