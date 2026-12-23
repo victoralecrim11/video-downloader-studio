@@ -28,7 +28,7 @@ public static class VideoCompiler
     }
 
     public static async Task CompileAsync(string ffmpeg, CompilationJob job, int height,
-        CancellationToken token, IProgress<string>? progress = null)
+        CancellationToken token, IProgress<CompilationProgress>? progress = null)
     {
         if (height is not (720 or 1080)) throw new ArgumentOutOfRangeException(nameof(height));
         if (job.Inputs.Count == 0 || job.Inputs.Any(x => !ExistingVideos.IsUsable(x.Path)))
@@ -44,9 +44,8 @@ public static class VideoCompiler
         try
         {
             var partial = Path.Combine(work,"resultado.mp4");
-            progress?.Report("Analisando as aulas...");
-            var copy = await CopyPlanAsync(ffmpeg, job, height, token);
-            if (copy == CopyPlan.None || !await TryCopyAsync(ffmpeg, job, work, partial, copy, token, progress))
+            var plan = await CopyPlanAsync(ffmpeg, job, height, token, progress);
+            if (plan == null || !await TryCopyAsync(ffmpeg, job, work, partial, plan, token, progress))
                 await EncodeAsync(ffmpeg, job, height, work, partial, token, progress);
             token.ThrowIfCancellationRequested();
             if (!ExistingVideos.IsUsable(partial)) throw new IOException("FFmpeg não gerou o compilado.");
@@ -60,61 +59,80 @@ public static class VideoCompiler
         }
     }
 
-    internal enum CopyPlan
-    {
-        /// <summary>Codec, resolução ou parâmetros diferentes: recodificar.</summary>
-        None,
-        /// <summary>Vídeo idêntico entre as aulas; só o áudio é refeito para ter o mesmo formato e a duração do vídeo.</summary>
-        Video,
-        /// <summary>Vídeo e áudio iguais em todas as aulas: basta emendar os arquivos.</summary>
-        All
-    }
+    /// <summary>
+    /// União que copia o vídeo das aulas com o mesmo quadro e converte só as outras para esse quadro.
+    /// <paramref name="Convert"/> e <paramref name="Seconds"/> seguem a ordem das aulas; com <paramref name="SameAudio"/>
+    /// falso, o áudio de todas é refeito para ter o mesmo formato e a duração do vídeo.
+    /// </summary>
+    internal sealed record CopyPlan(int Width, int Height, IReadOnlyList<bool> Convert, bool SameAudio, uint VideoScale, IReadOnlyList<double> Seconds);
 
     // Diferença aceita entre o fim do áudio e o do vídeo de uma aula para emendar sem refazer o áudio.
     private const double AudioTolerance = 0.25;
 
     /// <summary>
-    /// Aulas do mesmo curso costumam sair do mesmo codificador. Quando os parâmetros H.264 são idênticos e a resolução
-    /// não passa da escolhida, o vídeo é copiado: muito mais rápido e sem perda de qualidade.
+    /// Aulas do mesmo curso costumam ter quase todas o mesmo quadro. Essas são copiadas, sem perda de qualidade; o concat do
+    /// FFmpeg grava os parâmetros H.264 de cada uma junto dos quadros, então eles podem variar. Null quando não compensa:
+    /// nenhuma aula serve de base, ou mais da metade da duração teria de ser convertida.
     /// </summary>
-    internal static async Task<CopyPlan> CopyPlanAsync(string ffmpeg, CompilationJob job, int height, CancellationToken token)
+    internal static async Task<CopyPlan?> CopyPlanAsync(string ffmpeg, CompilationJob job, int height, CancellationToken token,
+        IProgress<CompilationProgress>? progress = null)
     {
-        string? parameters = null, audio = null;
-        Mp4Tracks? first = null;
-        var sameAudio = true;
-        foreach (var path in job.Inputs.Select(i => Path.GetFullPath(i.Path)))
+        var lessons = new List<(StreamInfo Info, bool Copyable, double Seconds, Mp4Tracks? Tracks)>();
+        foreach (var input in job.Inputs)
         {
-            if (await StreamInfo.ProbeFileAsync(ffmpeg, path, token) is not { Parameters: { } own, Info: { PlainH264: true, Rotated: false } info }
-                || info.Height == 0 || info.Height > height || info.Width > height * 16 / 9 || own != (parameters ??= own)) return CopyPlan.None;
-            var tracks = Mp4Tracks.Read(path);
-            first ??= tracks;
-            // O concat do FFmpeg usa a escala de tempo do primeiro arquivo para todos.
-            sameAudio &= info.Aac && info.AudioFormat is { } format && format == (audio ??= format)
-                && tracks != null && tracks.VideoScale == first!.VideoScale && tracks.AudioScale == first.AudioScale
-                && Math.Abs(tracks.VideoSeconds - tracks.AudioSeconds) <= AudioTolerance;
+            progress?.Report(new($"Analisando aula {lessons.Count + 1}/{job.Inputs.Count}..."));
+            var path = Path.GetFullPath(input.Path);
+            if (await StreamInfo.ProbeFileAsync(ffmpeg, path, token) is not { Info: { Height: > 0 } info } probe || probe.Seconds <= 0) return null;
+            var copyable = probe.Parameters != null && info is { PlainH264: true, Rotated: false } && info.Height <= height && info.Width <= height * 16 / 9;
+            lessons.Add((info, copyable, probe.Seconds, Mp4Tracks.Read(path)));
         }
-        return sameAudio ? CopyPlan.All : CopyPlan.Video;
+        // O maior quadro serve de base, para nenhuma aula perder resolução além da escolhida.
+        var needed = Math.Min(height, lessons.Max(l => l.Info.Height));
+        var target = lessons.Where(l => l.Copyable && l.Info.Height >= needed).GroupBy(l => l.Info.Frame)
+            .OrderByDescending(g => g.First().Info.Width * g.First().Info.Height).ThenByDescending(g => g.Sum(l => l.Seconds)).FirstOrDefault();
+        if (target == null) return null;
+        // A conversão gera pixels quadrados; base anamórfica só serve quando nada precisa ser convertido.
+        var convert = lessons.Select(l => !l.Copyable || l.Info.Frame != target.Key).ToList();
+        if (convert.Contains(true) && !target.Key.EndsWith("|1:1|tv", StringComparison.Ordinal)) return null;
+        if (lessons.Where((_, i) => convert[i]).Sum(l => l.Seconds) > lessons.Sum(l => l.Seconds) / 2) return null;
+
+        // O concat do FFmpeg usa a escala de tempo do primeiro arquivo para todos; a das convertidas é escolhida aqui.
+        var scale = lessons.Where((_, i) => !convert[i]).First().Tracks?.VideoScale ?? 0;
+        var audio = lessons[0].Info.AudioFormat;
+        var audioScale = lessons[0].Tracks?.AudioScale;
+        var sameAudio = scale > 0 && audio != null && lessons.Select((l, i) => l.Info.Aac && l.Info.AudioFormat == audio
+            && l.Tracks is { } t && t.AudioScale == audioScale && (convert[i] || t.VideoScale == scale)
+            && Math.Abs(t.VideoSeconds - t.AudioSeconds) <= AudioTolerance).All(same => same);
+        var first = target.First().Info;
+        return new(first.Width, first.Height, convert, sameAudio, sameAudio ? scale : 90000, lessons.Select(l => l.Seconds).ToList());
     }
 
     private static async Task<bool> TryCopyAsync(string ffmpeg, CompilationJob job, string work, string partial, CopyPlan plan,
-        CancellationToken token, IProgress<string>? progress)
+        CancellationToken token, IProgress<CompilationProgress>? progress)
     {
         try
         {
             var files = job.Inputs.Select(i => Path.GetFullPath(i.Path)).ToList();
-            if (plan == CopyPlan.Video)
-                for (int i = 0; i < files.Count; i++)
-                {
-                    token.ThrowIfCancellationRequested();
-                    progress?.Report($"Ajustando o áudio da aula {i + 1}/{files.Count} — {job.Inputs[i].Lesson.Titulo}");
-                    var video = Path.Combine(work, $"{i:D6}-video.mp4");
-                    await Run(ffmpeg, ["-v","error","-nostdin","-n","-i",files[i],"-map","0:v:0","-an","-c:v","copy","-video_track_timescale","90000",video], token, true);
-                    files[i] = await AddAudioAsync(ffmpeg, files[i], video, Path.Combine(work, $"{i:D6}.mp4"), frameGrid: false, token);
-                }
-            progress?.Report($"Unindo {files.Count} aulas sem recodificar...");
+            var converting = plan.Convert.Count(c => c);
+            var tracker = new CompilationTracker(progress, plan.Seconds.Select((s, i) => plan.Convert[i] ? s : plan.SameAudio ? 0 : s * CompilationTracker.AudioCost));
+            for (int i = 0, converted = 0; i < files.Count; i++)
+            {
+                token.ThrowIfCancellationRequested();
+                if (!plan.Convert[i] && plan.SameAudio) continue;
+                var title = job.Inputs[i].Lesson.Titulo;
+                tracker.Start(i, plan.Convert[i] ? $"Convertendo aula {++converted}/{converting} de formato diferente — {title}"
+                    : $"Ajustando o áudio da aula {i + 1}/{files.Count} — {title}", plan.Seconds[i]);
+                var video = Path.Combine(work, $"{i:D6}-video.mp4");
+                string[] sound = plan.SameAudio ? ["-map", "0:a:0", "-c:a", "copy"] : ["-an"];
+                string[] codec = plan.Convert[i] ? ["-vf", Fit(plan.Width, plan.Height), .. X264] : ["-c:v", "copy"];
+                await Run(ffmpeg, ["-v","error","-nostdin","-n","-i",files[i],"-map","0:v:0",.. sound,.. codec,
+                    "-video_track_timescale",plan.VideoScale.ToString(System.Globalization.CultureInfo.InvariantCulture),video], token, true, plan.Convert[i] ? tracker.Observe : null);
+                files[i] = plan.SameAudio ? video : await AddAudioAsync(ffmpeg, files[i], video, Path.Combine(work, $"{i:D6}.mp4"), frameGrid: false, token);
+                tracker.Finish(i);
+            }
             double expected = 0;
             foreach (var file in files) expected += (await UploadPreflight.ProbeAsync(ffmpeg, file, token)).TotalSeconds;
-            await JoinAsync(ffmpeg, files, work, partial, token);
+            await JoinAsync(ffmpeg, files, work, partial, token, progress);
             var actual = (await UploadPreflight.ProbeAsync(ffmpeg, partial, token)).TotalSeconds;
             if (Math.Abs(actual - expected) <= 1 + 0.1 * files.Count) return true;
         }
@@ -124,27 +142,34 @@ public static class VideoCompiler
         return false;
     }
 
+    private static readonly string[] X264 = ["-c:v","libx264","-preset","veryfast","-crf","20","-pix_fmt","yuv420p"];
+
+    private static string Fit(int width, int height) =>
+        $"scale={width}:{height}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1";
+
     private static async Task EncodeAsync(string ffmpeg, CompilationJob job, int height, string work, string partial,
-        CancellationToken token, IProgress<string>? progress)
+        CancellationToken token, IProgress<CompilationProgress>? progress)
     {
         var width = height * 16 / 9;
         var files = new List<string>();
+        var seconds = new List<double>();
+        foreach (var input in job.Inputs) seconds.Add((await UploadPreflight.ProbeAsync(ffmpeg, Path.GetFullPath(input.Path), token)).TotalSeconds);
+        var tracker = new CompilationTracker(progress, seconds);
         // Normalize each input to a consistent video/audio layout, including silent inputs.
         for (int i = 0; i < job.Inputs.Count; i++)
         {
             token.ThrowIfCancellationRequested();
-            progress?.Report($"Preparando aula {i + 1}/{job.Inputs.Count} — {job.Inputs[i].Lesson.Titulo}");
+            tracker.Start(i, $"Preparando aula {i + 1}/{job.Inputs.Count} — {job.Inputs[i].Lesson.Titulo}", seconds[i]);
             var source = Path.GetFullPath(job.Inputs[i].Path);
             // Encode video first, without an audio stream. Its actual normalized
             // duration is the authority, even if the original audio is shorter/longer.
             var video=Path.Combine(work,$"{i:D6}-video.mp4");
             await Run(ffmpeg, ["-v","error","-nostdin","-n","-i",source,"-map","0:v:0","-an",
-                "-vf",$"scale={width}:{height}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30",
-                "-c:v","libx264","-preset","veryfast","-crf","20","-pix_fmt","yuv420p",video],token,true);
+                "-vf",Fit(width, height) + ",fps=30",.. X264,video],token,true,tracker.Observe);
             files.Add(await AddAudioAsync(ffmpeg, source, video, Path.Combine(work,$"{i:D6}.mp4"), frameGrid: true, token));
+            tracker.Finish(i);
         }
-        progress?.Report("Unindo aulas na ordem definida...");
-        await JoinAsync(ffmpeg, files, work, partial, token);
+        await JoinAsync(ffmpeg, files, work, partial, token, progress);
     }
 
     /// <summary>Junta ao vídeo pronto o áudio da origem (ou silêncio), com a duração exata do vídeo, e apaga o temporário.</summary>
@@ -166,28 +191,37 @@ public static class VideoCompiler
         return dest;
     }
 
-    private static async Task JoinAsync(string ffmpeg, IReadOnlyList<string> files, string work, string partial, CancellationToken token)
+    private static async Task JoinAsync(string ffmpeg, IReadOnlyList<string> files, string work, string partial, CancellationToken token,
+        IProgress<CompilationProgress>? progress)
     {
+        var tracker = new CompilationTracker(progress, [files.Sum(f => new FileInfo(f).Length)]);
+        tracker.Start(0, files.Count == 1 ? "Gravando o compilado..." : $"Unindo {files.Count} aulas...", 0);
         var list = Path.Combine(work,"concat.txt");
         await File.WriteAllLinesAsync(list, files.Select(f => $"file '{f.Replace("'", @"'\''")}'"), new UTF8Encoding(false), token);
         // safe 0: a lista é do Studio e aponta para caminhos absolutos dos originais.
         await Run(ffmpeg, ["-v","error","-nostdin","-n","-f","concat","-safe","0","-i",list,
-            "-map","0:v:0","-map","0:a:0","-c","copy","-movflags","+faststart",partial], token, true);
+            "-map","0:v:0","-map","0:a:0","-c","copy","-movflags","+faststart",partial], token, true, tracker.ObserveBytes);
     }
 
-    private static async Task<int> Run(string executable, IEnumerable<string> args, CancellationToken token, bool fail)
+    private static async Task<int> Run(string executable, IEnumerable<string> args, CancellationToken token, bool fail, Action<string>? progress = null)
     {
         token.ThrowIfCancellationRequested();
         var start = new ProcessStartInfo(executable) { UseShellExecute=false,CreateNoWindow=true,RedirectStandardError=true,RedirectStandardOutput=true };
+        if (progress != null) foreach (var arg in new[] { "-nostats", "-progress", "pipe:1" }) start.ArgumentList.Add(arg);
         foreach (var arg in args) start.ArgumentList.Add(arg);
         using var process = Process.Start(start) ?? throw new IOException("Não foi possível iniciar FFmpeg.");
         var error = process.StandardError.ReadToEndAsync();
-        var output = process.StandardOutput.ReadToEndAsync();
+        var output = ReadLinesAsync(process.StandardOutput, progress);
         using var registration = token.Register(() => { try { if (!process.HasExited) process.Kill(true); } catch (InvalidOperationException) {} catch (System.ComponentModel.Win32Exception) {} });
         await process.WaitForExitAsync();
         var diagnostic = await error; await output;
         token.ThrowIfCancellationRequested();
         if (fail && process.ExitCode != 0) throw new IOException($"FFmpeg falhou (código {process.ExitCode}). {diagnostic[..Math.Min(diagnostic.Length,500)]}");
         return process.ExitCode;
+    }
+
+    private static async Task ReadLinesAsync(StreamReader reader, Action<string>? line)
+    {
+        while (await reader.ReadLineAsync() is { } text) line?.Invoke(text);
     }
 }

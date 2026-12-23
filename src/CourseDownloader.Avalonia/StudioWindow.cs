@@ -1160,7 +1160,14 @@ public sealed class StudioWindow : Window
         var executable=ToolPaths.Resolve(ffmpeg.Text,"ffmpeg");
         var jobs=VideoCompiler.Plan(manifest,destination,isDirect,mode,CompilationInputs(manifest,destination));
         if(jobs.Any(j=>File.Exists(j.Output)||Directory.Exists(j.Output)))throw new FormatException("Já existe um compilado com o nome previsto. Os originais não serão alterados.");
-        foreach(var job in jobs)await VideoCompiler.CompileAsync(executable,job,height,token,new Progress<string>(s=>status.Text=s));
+        var compiling=true;
+        var progress=new Progress<CompilationProgress>(s=>
+        {
+            if(!compiling||token.IsCancellationRequested)return;
+            status.Text=s.Message;StudioCounters.Render(counters,s.Metrics);totalProgress.Value=s.Percent??0;
+        });
+        try{foreach(var job in jobs)await VideoCompiler.CompileAsync(executable,job,height,token,progress);}
+        finally{compiling=false;Refresh();}
     }
     // Fechar e reabrir (é o que a atualização faz) precisa trazer de volta aulas pendentes, edições e links.
     private void VerifySavedTable()

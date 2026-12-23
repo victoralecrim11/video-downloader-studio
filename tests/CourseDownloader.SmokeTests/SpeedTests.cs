@@ -40,40 +40,68 @@ internal static class SpeedTests
 
     private static async Task CompileAsync(string ffmpeg, string root, Action<bool, string> check)
     {
-        async Task<CompilationInput> Lesson(int order, string size, double seconds, double? audio, string colour = "")
+        async Task<CompilationInput> Lesson(int order, string size, double seconds, double? audio, string colour = "", int fps = 30)
         {
             var path = Path.Combine(root, $"{order:D3} - Aula.mp4");
             string[] sound = audio is { } length ? ["-f", "lavfi", "-i", $"sine=frequency={order * 200}:sample_rate=48000:duration={Text(length)}"] : [];
-            await RunAsync(ffmpeg, ["-v", "error", "-y", "-f", "lavfi", "-i", $"testsrc=s={size}:r=30:d={Text(seconds)}", .. sound, "-c:v", "libx264", "-preset", "veryfast",
+            await RunAsync(ffmpeg, ["-v", "error", "-y", "-f", "lavfi", "-i", $"testsrc=s={size}:r={fps}:d={Text(seconds)}", .. sound, "-c:v", "libx264", "-preset", "veryfast",
                 "-pix_fmt", "yuv420p", .. colour.Length > 0 ? new[] { "-colorspace", colour } : [], "-c:a", "aac", "-video_track_timescale", "90000", path]);
             return new(new Lesson(order, "Aula", ""), path);
         }
-        async Task<(double Seconds, string[] Frames)> Compile(string name, int height, params CompilationInput[] inputs)
+        async Task<(double Seconds, string[] Frames)> Compile(string name, int height, IProgress<CompilationProgress>? progress, params CompilationInput[] inputs)
         {
             var output = Path.Combine(root, name + ".mp4");
-            await VideoCompiler.CompileAsync(ffmpeg, new(output, inputs), height, CancellationToken.None);
+            await VideoCompiler.CompileAsync(ffmpeg, new(output, inputs), height, CancellationToken.None, progress);
             check(!Directory.EnumerateDirectories(root, ".work-*").Any(), $"União {name}: temporários removidos");
             return ((await UploadPreflight.ProbeAsync(ffmpeg, output, CancellationToken.None)).TotalSeconds, await Frames(ffmpeg, output));
         }
-        Task<VideoCompiler.CopyPlan> Plan(int height, params CompilationInput[] inputs) => VideoCompiler.CopyPlanAsync(ffmpeg, new("", inputs), height, CancellationToken.None);
+        Task<VideoCompiler.CopyPlan?> Plan(int height, params CompilationInput[] inputs) => VideoCompiler.CopyPlanAsync(ffmpeg, new("", inputs), height, CancellationToken.None);
 
         var (a, b) = (await Lesson(1, "320x180", 2, 2), await Lesson(2, "320x180", 3, 3));
         var originals = (await Frames(ffmpeg, a.Path)).Concat(await Frames(ffmpeg, b.Path)).ToArray();
-        check(await Plan(720, a, b) == VideoCompiler.CopyPlan.All, "Aulas com o mesmo formato são emendadas sem recodificar");
-        var joined = await Compile("iguais", 720, a, b);
+        check(await Plan(720, a, b) is { SameAudio: true } same && !same.Convert.Contains(true), "Aulas com o mesmo formato são emendadas sem recodificar");
+        var joined = await Compile("iguais", 720, null, a, b);
         check(joined.Frames.SequenceEqual(originals) && Math.Abs(joined.Seconds - 5) < 0.2, "União sem recodificar mantém todos os quadros idênticos, em ordem");
 
         var (silent, late) = (await Lesson(3, "320x180", 2, null), await Lesson(4, "320x180", 2, 0.5));
-        check(await Plan(720, a, silent) == VideoCompiler.CopyPlan.Video && await Plan(720, a, late) == VideoCompiler.CopyPlan.Video, "Aula sem áudio ou com áudio curto refaz só o áudio");
-        var mixed = await Compile("audio", 720, a, silent, late, b);
+        check(await Plan(720, a, silent) is { SameAudio: false } && await Plan(720, a, late) is { SameAudio: false }, "Aula sem áudio ou com áudio curto refaz só o áudio");
+        var mixed = await Compile("audio", 720, null, a, silent, late, b);
         check(mixed.Frames.Length == originals.Length + 120 && mixed.Frames.Take(60).SequenceEqual(originals.Take(60)) && Math.Abs(mixed.Seconds - 9) < 0.3,
             "União refazendo o áudio copia o vídeo e mantém a duração");
 
         var (larger, matrix) = (await Lesson(5, "1920x1080", 1, 1), await Lesson(6, "320x180", 1, 1, "bt709"));
-        check(await Plan(720, larger) == VideoCompiler.CopyPlan.None && await Plan(1080, larger) == VideoCompiler.CopyPlan.All, "Vídeo maior que a qualidade escolhida é recodificado");
-        check(await Plan(720, a, matrix) == VideoCompiler.CopyPlan.None && await Plan(1080, a, larger) == VideoCompiler.CopyPlan.None, "Parâmetros de vídeo diferentes são recodificados");
-        var encoded = await Compile("diferentes", 720, a, matrix);
+        check(await Plan(720, larger) == null && await Plan(1080, larger) != null, "Vídeo maior que a qualidade escolhida é recodificado");
+        check(await Plan(1080, a, larger) == null, "Sem maioria do mesmo tamanho, tudo é normalizado");
+        var encoded = await Compile("diferentes", 1080, null, a, larger);
         check(encoded.Frames.Length == 90 && Math.Abs(encoded.Seconds - 3) < 0.2, "União de vídeos diferentes continua normalizando");
+
+        // Curso real: quase todas iguais, algumas com outra taxa de quadros ou outros parâmetros e poucas com outro tamanho.
+        var (fast, wide, small) = (await Lesson(7, "320x180", 1, 1, fps: 60), await Lesson(8, "640x360", 1, 1, fps: 60), await Lesson(9, "160x90", 1, 1));
+        check(await Plan(720, a, matrix, fast) is { SameAudio: true } varied && !varied.Convert.Contains(true), "Parâmetros H.264 diferentes no mesmo tamanho são copiados");
+        CompilationInput[] course = [a, fast, small, matrix, b];
+        check(await Plan(720, course) is { SameAudio: true, Width: 320, Height: 180 } partial && partial.Convert.SequenceEqual([false, false, true, false, false]), "Só a aula de outro tamanho é convertida");
+        var samples = new List<CompilationProgress>();
+        var hybrid = await Compile("curso", 720, new Samples(samples), course);
+        string[][] pieces = [await Frames(ffmpeg, a.Path), await Frames(ffmpeg, fast.Path), await Frames(ffmpeg, matrix.Path), await Frames(ffmpeg, b.Path)];
+        check(hybrid.Frames.Length == 60 + 60 + 30 + 30 + 90 && hybrid.Frames[..120].SequenceEqual(pieces[0].Concat(pieces[1])) && hybrid.Frames[150..].SequenceEqual(pieces[2].Concat(pieces[3]))
+            && Math.Abs(hybrid.Seconds - 8) < 0.3, "União mista mantém idênticos os quadros das aulas copiadas, em ordem");
+        check(samples.Any(s => s.Message.StartsWith("Convertendo aula 1/1") && s is { Pace: > 0, Eta: not null }) && samples.Any(s => s.BytesPerSecond > 0) && samples.All(s => s.Percent is null or >= 0 and <= 100),
+            "União informa velocidade e tempo restante");
+        var silentMix = await Compile("curso-mudo", 720, null, a, silent, small, b);
+        check(silentMix.Frames.Length == 60 + 60 + 30 + 90 && silentMix.Frames[..60].SequenceEqual(pieces[0]) && Math.Abs(silentMix.Seconds - 8) < 0.3, "União mista também refaz o áudio que falta");
+        check(await Plan(720, a, b, small, wide) == null, "Aula maior que a maioria não perde resolução");
+
+        var time = TimeSpan.Zero;
+        var tracker = new CompilationTracker(new Samples(samples), [60, 180], () => time);
+        tracker.Start(0, "x", 60); time = TimeSpan.FromSeconds(10); tracker.Observe("out_time_us=30000000");
+        check(samples[^1] is { Percent: 12.5, Pace: 3 } first && first.Eta == TimeSpan.FromSeconds(70), "Restante considera todas as conversões");
+        tracker.Finish(0); time = TimeSpan.FromSeconds(20); tracker.Start(1, "y", 180); tracker.Observe("out_time_us=N/A");
+        check(samples[^1] is { Percent: 25, Pace: null } second && second.Eta == TimeSpan.FromSeconds(60) && second.Metrics == "Progresso: 25% | Velocidade: — | Restante: 00:01:00", "Rodapé da união");
+    }
+
+    private sealed class Samples(List<CompilationProgress> list) : IProgress<CompilationProgress>
+    {
+        public void Report(CompilationProgress value) { lock (list) list.Add(value); }
     }
 
     private static async Task DownloadAsync(string ffmpeg, string root, Action<bool, string> check)
