@@ -64,6 +64,33 @@ public partial class MainWindow : Window
     private readonly bool verifyImport=Environment.GetCommandLineArgs().Contains("--verify-import",StringComparer.Ordinal);
     private DownloadHistory history = new();
     private int historyFailures;
+    // Tabela guardada no perfil do usuário: volta ao reabrir, inclusive depois de atualizar. Só na janela principal.
+    private SavedTableStore? tableStore;
+    private bool tableUnreadable,closeWithoutTable;
+    private readonly System.Windows.Threading.DispatcherTimer tableTimer=new(){Interval=TimeSpan.FromSeconds(1.5)};
+    private static SavedTableStore OpenTableStore(string directory)=>new(Path.Combine(directory,SavedTableStore.FileName),
+        plain=>System.Security.Cryptography.ProtectedData.Protect(plain,null,System.Security.Cryptography.DataProtectionScope.CurrentUser),
+        data=>System.Security.Cryptography.ProtectedData.Unprotect(data,null,System.Security.Cryptography.DataProtectionScope.CurrentUser));
+    private void ScheduleTableSave(){if(tableStore!=null&&!tableUnreadable&&!tableTimer.IsEnabled)tableTimer.Start();}
+    private bool SaveTable()
+    {
+        tableTimer.Stop();
+        if(tableStore==null||tableUnreadable)return true;
+        return tableStore.Save(new(CourseName.Text,ModuleName.Text,OutputFormats.Id(SelectedFormat),localLibraryLoaded?localFolderLoaded:null,
+            rows.Select(r=>new SavedRow(r.ToLesson(),r.LocalPath)).ToList()));
+    }
+    private void RestoreTable()
+    {
+        if(tableStore==null)return;
+        var (state,table)=tableStore.Load();
+        tableUnreadable=state==TableLoad.Unreadable;
+        if(table==null)return;
+        rows.Clear();
+        CourseName.Text=table.Curso;ModuleName.Text=table.Modulo??"";
+        DownloadFormat.SelectedIndex=Math.Max(0,Array.FindIndex(OutputFormats.All.ToArray(),f=>OutputFormats.Id(f)==table.Formato));
+        foreach(var row in table.Rows)rows.Add(new(row.Lesson){LocalPath=row.LocalPath});
+        localLibraryLoaded=table.LocalFolder!=null;localFolderLoaded=table.LocalFolder;clearedRoot=null;
+    }
     private readonly Dictionary<int, DownloadJobGate> gates = new();
     private StudioUpdate? availableUpdate;
     private StudioUpdate? downloadedUpdate;
@@ -137,7 +164,7 @@ public partial class MainWindow : Window
         if(updateOperation!=null||downloadedUpdate==null||downloadedUpdatePath==null)return;
         if(ExtraWindowBusy){UpdateStatus.Text=ExtraWindows.CloseBlocked;return;}
         if(cancellation!=null||PublicationPanel.IsBusy){UpdateStatus.Text="Finalize os downloads e operações do YouTube antes de atualizar.";return;}
-        if(MessageBox.Show("O Studio será fechado para a instalação do EXE único. No ZIP, a nova versão será extraída em outra pasta ao lado do pacote baixado, sem fechar ou alterar a edição atual. Guarde alterações da biblioteca antes de continuar. Continuar?","Instalar atualização",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;
+        if(MessageBox.Show("O Studio será fechado para a instalação do EXE único. No ZIP, a nova versão será extraída em outra pasta ao lado do pacote baixado, sem fechar ou alterar a edição atual. A tabela da biblioteca fica guardada e volta quando o Studio reabrir. Continuar?","Instalar atualização",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;
         updateOperation=new CancellationTokenSource(TimeSpan.FromMinutes(5));
         CheckUpdate.IsEnabled=DownloadUpdate.IsEnabled=InstallUpdate.IsEnabled=false;CancelUpdate.IsEnabled=true;
         PreparedUpdate? prepared=null;
@@ -260,8 +287,17 @@ public partial class MainWindow : Window
         YouTubeDownloadsTab.Content=new YouTubeImportPanel(this,manifest=>CapturePanel.Import?.Invoke(manifest)==true,Main.PublicationPanel.DownloadPlaylistCatalog,()=>Main.PublicationPanel.DownloadCatalogChannel,Main.PublicationPanel.InspectOwnedPlaylist);
         PublicationPanel.Course = () => CourseName.Text;
         PublicationPanel.Library = GetUploadRows;
+        if(primary==null&&!verifyImport)
+        {
+            tableStore=OpenTableStore(Path.GetDirectoryName(LibraryPreferences.DefaultPath)!);
+            RestoreTable();
+        }
+        tableTimer.Tick+=(_,_)=>{if(!SaveTable())Summary.Text=SavedTableStore.SaveFailed;};
+        rows.CollectionChanged+=(_,_)=>ScheduleTableSave();
+        DownloadFormat.SelectionChanged+=(_,_)=>ScheduleTableSave();
         themeReady = true;
         ScanExisting(loadWhenEmpty: saved!=null);
+        if(tableUnreadable)Summary.Text=SavedTableStore.UnreadableNotice;
     }
     private void SetUpExtraWindow(MainWindow source)
     {
@@ -291,7 +327,7 @@ public partial class MainWindow : Window
     }
     private void LoadManifest(CourseManifest manifest)
     {
-        localLibraryLoaded=false;localFolderLoaded=null;clearedRoot=null;
+        localLibraryLoaded=false;localFolderLoaded=null;clearedRoot=null;tableUnreadable=false;
         rows.Clear();
         CourseName.Text = manifest.Curso;
         ModuleName.Text = manifest.Modulo ?? "";
@@ -427,7 +463,7 @@ public partial class MainWindow : Window
             ExistingSummary.Text = $"MP4 encontrados: {files} | Correspondências exatas: {exact} | Por ordem (confirmar): {possible}";
             if (rows.Count > 0) { Progress.Maximum = rows.Count; RefreshMetrics(); }
             UpdateSelectionLabel();
-            SaveDestination();
+            SaveDestination();ScheduleTableSave();
         }
         catch (Exception ex) when (ex is FormatException or ArgumentException or IOException or UnauthorizedAccessException or NotSupportedException)
         { ExistingSummary.Text = "Não foi possível verificar a pasta: " + ex.Message; }
@@ -736,6 +772,7 @@ public partial class MainWindow : Window
         try
         {
             VerifyExtraWindow(testRoot);
+            VerifySavedTable(testRoot);
             Destination.Text = testRoot;
             CourseName.Text = "Curso de teste";
             ModuleName.Text = "Padrao";
@@ -857,6 +894,37 @@ public partial class MainWindow : Window
             if (history.Read(finalPath) != null) throw new InvalidOperationException("Stale cache accepted.");
         }
         finally { if (Directory.Exists(testRoot)) Directory.Delete(testRoot, true); }
+    }
+    // Fechar e reabrir (é o que a atualização faz) precisa trazer de volta aulas pendentes, edições e links.
+    private void VerifySavedTable(string folder)
+    {
+        var before = rows.Select(r => r.ToLesson()).ToList();
+        var (course, module) = (CourseName.Text, ModuleName.Text);
+        Directory.CreateDirectory(folder);
+        try
+        {
+            tableStore = OpenTableStore(folder);
+            rows[0].Titulo = "Título editado"; ModuleName.Text = "Módulo salvo"; DownloadFormat.SelectedIndex = 1;
+            var expected = rows.Select(r => r.ToLesson()).ToList();
+            if (!SaveTable()) throw new InvalidOperationException("Table was not saved.");
+            tableStore = OpenTableStore(folder);
+            rows.Clear(); CourseName.Text = ModuleName.Text = ""; DownloadFormat.SelectedIndex = 0;
+            RestoreTable(); ScanExisting(loadWhenEmpty: true);
+            if (!rows.Select(r => r.ToLesson()).SequenceEqual(expected) || CourseName.Text != course || ModuleName.Text != "Módulo salvo" || DownloadFormat.SelectedIndex != 1 || rows.Any(r => r.Status != "Na fila"))
+                throw new InvalidOperationException("Library table lost after reopening.");
+            File.WriteAllText(Path.Combine(folder, SavedTableStore.FileName), "corrompido");
+            RestoreTable(); SaveTable();
+            if (!tableUnreadable || File.ReadAllText(Path.Combine(folder, SavedTableStore.FileName)) != "corrompido")
+                throw new InvalidOperationException("Unreadable table was overwritten.");
+            ClearTable(); SaveTable();
+            if (tableStore.Exists) throw new InvalidOperationException("Cleared table kept on disk.");
+        }
+        finally
+        {
+            tableStore = null; tableUnreadable = false; tableTimer.Stop();
+            LoadManifest(new CourseManifest(course, module, before)); DownloadFormat.SelectedIndex = 0;
+        }
+        Console.WriteLine("PASS: library table restored after reopening");
     }
     private void VerifyExtraWindow(string folder)
     {
@@ -1044,6 +1112,7 @@ public partial class MainWindow : Window
     {
         if (cancellation != null) return;
         var total = rows.Count;
+        tableUnreadable = false;
         LessonGrid.UnselectAllCells(); LessonGrid.UnselectAll(); rows.Clear(); localLibraryLoaded = false;
         try { clearedRoot = Root(); } catch (Exception ex) when (ex is FormatException or ArgumentException) { clearedRoot = ""; }
         ExistingSummary.Text = "Lista vazia; use Carregar vídeos da pasta para recuperar os arquivos.";
@@ -1347,6 +1416,12 @@ public partial class MainWindow : Window
             busy.Activate();return;
         }
         if(!PublicationPanel.SaveForClose()){e.Cancel=true;return;}
+        LessonGrid.CommitEdit(System.Windows.Controls.DataGridEditingUnit.Cell,true);LessonGrid.CommitEdit(System.Windows.Controls.DataGridEditingUnit.Row,true);
+        if(!closeWithoutTable&&!SaveTable())
+        {
+            if(MessageBox.Show(this,SavedTableStore.SaveFailed+"\n\nFechar mesmo assim?","Guardar tabela",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes){e.Cancel=true;return;}
+            closeWithoutTable=true;
+        }
         foreach(var window in extraWindows.ToArray())window.Close();
         SaveDestination();
         if(pendingInstall!=null)

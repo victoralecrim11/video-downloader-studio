@@ -28,7 +28,7 @@ A consulta automática ao abrir o Studio usa apenas GitHub Releases oficial. Con
 
 ### Aplicar a atualização pelo Studio
 
-Após baixar, o botão **Instalar atualização** fica habilitado nos formatos suportados. Salve alterações da biblioteca e finalize downloads e uploads antes de usar. O aplicativo copia o pacote para uma pasta temporária privada e verifica novamente tamanho e SHA-256. Nos formatos de substituição ou gerenciador de pacotes, só abre o instalador após validar o fechamento normal e salvar a fila. O processo externo aguarda a saída do Studio e verifica mais uma vez o pacote.
+Após baixar, o botão **Instalar atualização** fica habilitado nos formatos suportados. A tabela da biblioteca é guardada ao fechar e volta quando o Studio reabre; finalize downloads e uploads antes de usar. O aplicativo copia o pacote para uma pasta temporária privada e verifica novamente tamanho e SHA-256. Nos formatos de substituição ou gerenciador de pacotes, só abre o instalador após validar o fechamento normal e salvar a fila. O processo externo aguarda a saída do Studio e verifica mais uma vez o pacote.
 
 | Formato | Ação |
 | --- | --- |
@@ -68,6 +68,16 @@ No Linux portátil, a distribuição single-file usa o asset `video-downloader-s
 ## Atualizações pelos gerenciadores Linux
 
 Os canais Pacman, APT e DNF estão publicados desde a v1.1.25 e usam pacotes assinados, separados do atualizador interno. Com o repositório configurado, a instalação nativa atualiza pelo terminal: `sudo pacman -Syu` (Arch/CachyOS), `sudo apt update && sudo apt full-upgrade` (Debian, Ubuntu, Kubuntu, Mint) ou `sudo dnf upgrade --refresh video-downloader-studio` (Fedora). Em instalações por pacote, Configurações > **Copiar comando de atualização** copia o comando certo. A edição RPM do Fedora só é atualizada pelo DNF. Consulte [Repositórios Linux](LINUX-REPOSITORIES.md) para configuração, fingerprint da chave e versões suportadas.
+
+## Tabela preservada entre versões
+
+A partir desta correção, a tabela da biblioteca (títulos, ordem, módulos, links, aulas ainda não baixadas e formato escolhido) é gravada após cada alteração e ao fechar, em `CourseDownloaderStudio/library-table.bin` no perfil do usuário (`avalonia-linux/library-table.bin` no Linux). O arquivo fica fora da pasta do programa, por isso sobrevive à troca de versão, e é protegido pela conta do Windows (DPAPI) ou pelo cofre Secret Service no Linux, porque os links podem conter credenciais temporárias.
+
+- Ao reabrir, o Studio confere os arquivos na pasta e recalcula a situação de cada aula; downloads interrompidos voltam para a fila.
+- **Limpar tabela** apaga também a cópia guardada. Na abertura seguinte, os MP4 da pasta voltam a ser procurados.
+- Se a cópia não puder ser lida, ela é preservada e o Studio avisa; só é substituída ao importar outra lista ou limpar a tabela.
+- As janelas extras (**Nova janela**) não são guardadas.
+- As versões anteriores não gravavam a tabela: ao sair de uma delas, exporte a lista em JSON antes de atualizar.
 
 ## Interface da biblioteca
 
