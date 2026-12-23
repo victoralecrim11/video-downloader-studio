@@ -632,6 +632,7 @@ public partial class MainWindow : Window
                 finally { capture.Close(); }
             }
             WindowsUiRegression.VerifyBringToFront(this);
+            WindowsUiRegression.VerifyCaptureClose(this, () => { CaptureClick(this, new RoutedEventArgs()); return captureWindow!; });
         }
         finally { ApplyTheme(original); }
     }
