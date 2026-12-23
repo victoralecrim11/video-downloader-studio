@@ -411,6 +411,7 @@ await PortableUpdateTests.RunAsync(Check);
 await QueueTests.RunAsync(Check);
 await EngineOutputTests.RunAsync(Check);
 await OutputFormatTests.RunAsync(Check);
+await SpeedTests.RunAsync(Check);
 await LiveStreamTests.RunAsync(Check);
 await HeaderProbeTests.RunAsync(Check);
 DownloadFailureTests.Run(Check);

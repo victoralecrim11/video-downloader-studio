@@ -1342,6 +1342,7 @@ public partial class MainWindow : Window
             }
             int retries = Math.Max(0, RetryCount.SelectedIndex);
             historyFailures = 0;
+            var connections = DownloadConnections.PerDownload(limit, manifest.Aulas.Count(a => existing[a.Ordem]?.Exact != true));
             cancellation = new();
             var token = cancellation.Token;
             foreach (var lesson in manifest.Aulas) gates.Add(lesson.Ordem, new());
@@ -1384,7 +1385,7 @@ public partial class MainWindow : Window
                                     row.UpdateTelemetry(sample); RefreshMetrics();
                                 }
                             });
-                            row.Status = await engine.DownloadAsync(lesson, manifest.Destination(root, lesson, direct), attempt, progress, maxSpeed, format, gate.Live);
+                            row.Status = await engine.DownloadAsync(lesson, manifest.Destination(root, lesson, direct), attempt, progress, maxSpeed, format, gate.Live, connections);
                             var output = Path.Combine(manifest.Destination(root, lesson, direct), CourseManifest.FileStem(lesson) + OutputFormats.Extension(format));
                             // MP4 keeps the historical behavior; other formats track the real file for renames and compilation.
                             if (format != OutputFormat.Mp4 && ExistingVideos.IsUsable(output)) row.LocalPath = output;

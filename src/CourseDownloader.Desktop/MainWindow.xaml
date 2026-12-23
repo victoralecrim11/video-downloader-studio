@@ -111,7 +111,7 @@
         <ComboBox x:Name="OutputMode" SelectedIndex="0" Width="245" Margin="0,0,8,4">
           <ComboBoxItem Content="MP4 por aula (original)"/><ComboBoxItem Content="MP4 único por módulo"/><ComboBoxItem Content="MP4 único do curso"/>
         </ComboBox>
-        <ComboBox x:Name="CompilationQuality" SelectedIndex="0" Width="100" Margin="0,0,8,4" ToolTip="Resolução do compilado; os arquivos originais não serão alterados"><ComboBoxItem Content="1080p"/><ComboBoxItem Content="720p"/></ComboBox>
+        <ComboBox x:Name="CompilationQuality" SelectedIndex="0" Width="100" Margin="0,0,8,4" ToolTip="Resolução máxima do compilado; os arquivos originais não serão alterados"><ComboBoxItem Content="1080p"/><ComboBoxItem Content="720p"/></ComboBox>
         <Button Content="Unir vídeos existentes" Click="CompileExistingClick" ToolTip="Gera um compilado sem novos downloads" Background="{DynamicResource StudioActionPurple}" Foreground="White"/>
         <TextBlock Text="Os MP4 individuais serão preservados." VerticalAlignment="Center" Foreground="{DynamicResource StudioMuted}" Margin="4,0,12,0" TextWrapping="Wrap"/>
         <TextBlock Text="Arquivo de cada aula" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource StudioText}"/>

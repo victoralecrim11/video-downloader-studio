@@ -1081,7 +1081,7 @@ public sealed class StudioWindow : Window
         if(ambiguous>0&&!await ConfirmAction("Vídeos existentes",$"{ambiguous} aula(s) têm possíveis correspondências. Deseja baixar mesmo assim?"))return;
         var pending=rows.Where(r=>r.LocalPath==null||!LocalLibrary.IsInside(destination,r.LocalPath)||!ExistingVideos.IsUsable(r.LocalPath)).ToArray();
         foreach(var row in pending)gates[row]=new DownloadJobGate();
-        int historyFailures=0;
+        int historyFailures=0;var connections=DownloadConnections.PerDownload(limit,pending.Length);
         operation=new();Busy(true);var token=operation.Token;
         try
         {
@@ -1107,7 +1107,7 @@ public sealed class StudioWindow : Window
                                 row.Telemetry(p);Refresh();
                             });
                             var folder=manifest.Destination(destination,row.Lesson,isDirect);
-                            var result=await engine.DownloadAsync(row.Lesson,folder,attempt,progress,maxSpeed,format,gate.Live);
+                            var result=await engine.DownloadAsync(row.Lesson,folder,attempt,progress,maxSpeed,format,gate.Live,connections);
                             row.LocalPath=Path.Combine(folder,CourseManifest.FileStem(row.Lesson)+OutputFormats.Extension(format));row.Update(result,100);
                             if(DownloadStatus.IsCompleted(result)&&!history.Save(row.LocalPath,row.Lesson.Url))historyFailures++;
                             break;

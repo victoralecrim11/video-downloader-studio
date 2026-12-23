@@ -1,0 +1,184 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
+using CourseDownloader.Core;
+
+/// <summary>Conexões por aula, cópia sem recodificar no download direto e na união das aulas.</summary>
+internal static class SpeedTests
+{
+    public static async Task RunAsync(Action<bool, string> check)
+    {
+        check(DownloadConnections.PerDownload(1, 10) == 16 && DownloadConnections.PerDownload(2, 10) == 16 && DownloadConnections.PerDownload(4, 10) == 8
+            && DownloadConnections.PerDownload(16, 100) == 4 && DownloadConnections.PerDownload(null, 100) == 4, "Conexões por aula diminuem conforme a fila cresce");
+        check(DownloadConnections.PerDownload(null, 1) == 16 && DownloadConnections.PerDownload(8, 2) == 16 && DownloadConnections.PerDownload(2, 0) == 16,
+            "Fila curta usa o máximo por aula mesmo com limite alto");
+
+        const string log = """
+            Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'a.mp4':
+              Stream #0:0[0x1](und): Video: h264 (High) (avc1 / 0x31637661), yuv420p(tv, bt709, progressive), 1920x1080 [SAR 1:1 DAR 16:9], 2711 kb/s, 30 fps, 90k tbn (default)
+              Stream #0:1[0x2](por): Audio: aac (LC) (mp4a / 0x6134706D), 48000 Hz, stereo, fltp, 128 kb/s (default)
+            Output #0, h264, to 'pipe:1':
+              Stream #0:0(und): Video: hevc, yuv420p, 640x360
+            """;
+        check(StreamInfo.Parse(log) is { PlainH264: true, Aac: true, Rotated: false, Width: 1920, Height: 1080, AudioFormat: "aac (LC)|48000|stereo" }, "Faixas da origem lidas do FFmpeg");
+        check(StreamInfo.Parse(log.Replace("yuv420p(tv", "yuv420p10le(tv")) is { PlainH264: false } && StreamInfo.Parse(log.Replace("Video: h264", "Video: hevc")) is { PlainH264: false }
+            && StreamInfo.Parse("a.mp4: No such file or directory") == null, "Vídeo de 10 bits, HEVC ou ilegível não é copiado");
+        check(OutputFormats.Mp4Arguments(null).Contains("libx264") && OutputFormats.Mp4Arguments(StreamInfo.Parse(log.Replace("Audio: aac", "Audio: opus"))) is var opus
+            && opus.Contains("copy") && opus.Contains("aac") && !opus.Contains("libx264"), "MP4 direto recodifica só a faixa incompatível");
+        check(StreamInfo.ParameterSets([0, 0, 0, 1, 0x67, 1, 2, 0, 0, 1, 0x68, 3, 0, 0, 1, 0x65, 9]) == "670102 6803" && StreamInfo.ParameterSets([0, 0, 1, 0x41, 9]) == null
+            && StreamInfo.ParameterSets([]) == null, "Parâmetros H.264 do primeiro quadro");
+
+        if (Environment.GetEnvironmentVariable("COURSE_STUDIO_TEST_FFMPEG") is not { Length: > 0 } ffmpeg) return;
+        var root = Directory.CreateTempSubdirectory("studio-rápido d'água-").FullName;
+        try
+        {
+            await CompileAsync(ffmpeg, root, check);
+            await DownloadAsync(ffmpeg, root, check);
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    private static async Task CompileAsync(string ffmpeg, string root, Action<bool, string> check)
+    {
+        async Task<CompilationInput> Lesson(int order, string size, double seconds, double? audio, string colour = "")
+        {
+            var path = Path.Combine(root, $"{order:D3} - Aula.mp4");
+            string[] sound = audio is { } length ? ["-f", "lavfi", "-i", $"sine=frequency={order * 200}:sample_rate=48000:duration={Text(length)}"] : [];
+            await RunAsync(ffmpeg, ["-v", "error", "-y", "-f", "lavfi", "-i", $"testsrc=s={size}:r=30:d={Text(seconds)}", .. sound, "-c:v", "libx264", "-preset", "veryfast",
+                "-pix_fmt", "yuv420p", .. colour.Length > 0 ? new[] { "-colorspace", colour } : [], "-c:a", "aac", "-video_track_timescale", "90000", path]);
+            return new(new Lesson(order, "Aula", ""), path);
+        }
+        async Task<(double Seconds, string[] Frames)> Compile(string name, int height, params CompilationInput[] inputs)
+        {
+            var output = Path.Combine(root, name + ".mp4");
+            await VideoCompiler.CompileAsync(ffmpeg, new(output, inputs), height, CancellationToken.None);
+            check(!Directory.EnumerateDirectories(root, ".work-*").Any(), $"União {name}: temporários removidos");
+            return ((await UploadPreflight.ProbeAsync(ffmpeg, output, CancellationToken.None)).TotalSeconds, await Frames(ffmpeg, output));
+        }
+        Task<VideoCompiler.CopyPlan> Plan(int height, params CompilationInput[] inputs) => VideoCompiler.CopyPlanAsync(ffmpeg, new("", inputs), height, CancellationToken.None);
+
+        var (a, b) = (await Lesson(1, "320x180", 2, 2), await Lesson(2, "320x180", 3, 3));
+        var originals = (await Frames(ffmpeg, a.Path)).Concat(await Frames(ffmpeg, b.Path)).ToArray();
+        check(await Plan(720, a, b) == VideoCompiler.CopyPlan.All, "Aulas com o mesmo formato são emendadas sem recodificar");
+        var joined = await Compile("iguais", 720, a, b);
+        check(joined.Frames.SequenceEqual(originals) && Math.Abs(joined.Seconds - 5) < 0.2, "União sem recodificar mantém todos os quadros idênticos, em ordem");
+
+        var (silent, late) = (await Lesson(3, "320x180", 2, null), await Lesson(4, "320x180", 2, 0.5));
+        check(await Plan(720, a, silent) == VideoCompiler.CopyPlan.Video && await Plan(720, a, late) == VideoCompiler.CopyPlan.Video, "Aula sem áudio ou com áudio curto refaz só o áudio");
+        var mixed = await Compile("audio", 720, a, silent, late, b);
+        check(mixed.Frames.Length == originals.Length + 120 && mixed.Frames.Take(60).SequenceEqual(originals.Take(60)) && Math.Abs(mixed.Seconds - 9) < 0.3,
+            "União refazendo o áudio copia o vídeo e mantém a duração");
+
+        var (larger, matrix) = (await Lesson(5, "1920x1080", 1, 1), await Lesson(6, "320x180", 1, 1, "bt709"));
+        check(await Plan(720, larger) == VideoCompiler.CopyPlan.None && await Plan(1080, larger) == VideoCompiler.CopyPlan.All, "Vídeo maior que a qualidade escolhida é recodificado");
+        check(await Plan(720, a, matrix) == VideoCompiler.CopyPlan.None && await Plan(1080, a, larger) == VideoCompiler.CopyPlan.None, "Parâmetros de vídeo diferentes são recodificados");
+        var encoded = await Compile("diferentes", 720, a, matrix);
+        check(encoded.Frames.Length == 90 && Math.Abs(encoded.Seconds - 3) < 0.2, "União de vídeos diferentes continua normalizando");
+    }
+
+    private static async Task DownloadAsync(string ffmpeg, string root, Action<bool, string> check)
+    {
+        var site = Directory.CreateDirectory(Path.Combine(root, "site")).FullName;
+        var source = Path.Combine(site, "aula.mp4");
+        await RunAsync(ffmpeg, ["-v", "error", "-f", "lavfi", "-i", "testsrc=s=320x180:r=30:d=20", "-f", "lavfi", "-i", "sine=frequency=500:sample_rate=48000:duration=20",
+            "-c:v", "libx264", "-preset", "veryfast", "-g", "15", "-pix_fmt", "yuv420p", "-c:a", "aac", "-movflags", "+faststart", source]);
+        string[] hls = ["-hls_time", "0.5", "-hls_playlist_type", "vod"];
+        await RunAsync(ffmpeg, ["-v", "error", "-i", source, "-c", "copy", .. hls, "-hls_segment_filename", Path.Combine(site, "s%03d.ts"), Path.Combine(site, "aula.m3u8")]);
+        // Vídeo e áudio em playlists separadas, como em muitos cursos.
+        await RunAsync(ffmpeg, ["-v", "error", "-i", source, "-map", "0:v", "-c", "copy", .. hls, "-hls_segment_filename", Path.Combine(site, "v%03d.ts"), Path.Combine(site, "video.m3u8")]);
+        await RunAsync(ffmpeg, ["-v", "error", "-i", source, "-map", "0:a", "-c", "copy", .. hls, "-hls_segment_filename", Path.Combine(site, "a%03d.ts"), Path.Combine(site, "audio.m3u8")]);
+        await File.WriteAllTextAsync(Path.Combine(site, "separado.m3u8"), "#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"pt\",LANGUAGE=\"pt\",DEFAULT=YES,URI=\"audio.m3u8\"\n" +
+            "#EXT-X-STREAM-INF:BANDWIDTH=900000,RESOLUTION=320x180,CODECS=\"avc1.64000d,mp4a.40.2\",AUDIO=\"a\"\nvideo.m3u8\n");
+
+        var probe = new TcpListener(IPAddress.Loopback, 0); probe.Start();
+        var port = ((IPEndPoint)probe.LocalEndpoint).Port; probe.Stop();
+        using var http = new HttpListener();
+        http.Prefixes.Add($"http://127.0.0.1:{port}/");
+        http.Start();
+        int active = 0, peak = 0, refused = 0, maximum = int.MaxValue;
+        async Task Answer(HttpListenerContext context)
+        {
+            var path = Path.Combine(site, context.Request.Url!.AbsolutePath.TrimStart('/'));
+            var segment = path.EndsWith(".ts", StringComparison.Ordinal);
+            try
+            {
+                var now = segment ? Interlocked.Increment(ref active) : 0;
+                InterlockedMax(ref peak, now);
+                if (segment) await Task.Delay(60);
+                if (now > maximum) { Interlocked.Increment(ref refused); context.Response.StatusCode = 429; }
+                else
+                {
+                    var bytes = await File.ReadAllBytesAsync(path);
+                    context.Response.ContentLength64 = bytes.Length;
+                    await context.Response.OutputStream.WriteAsync(bytes);
+                }
+            }
+            catch (Exception) { }
+            finally { if (segment) Interlocked.Decrement(ref active); try { context.Response.Close(); } catch (Exception) { } }
+        }
+        var server = Task.Run(async () =>
+        {
+            while (true)
+            {
+                try { _ = Answer(await http.GetContextAsync()); } catch (Exception) { return; }
+            }
+        });
+        try
+        {
+            var original = await Frames(ffmpeg, source);
+            var direct = new Lesson(1, "Direta", $"http://127.0.0.1:{port}/aula.mp4");
+            var folder = Path.Combine(root, "direto");
+            check(await new DownloadEngine("", ffmpeg).DownloadAsync(direct, folder, CancellationToken.None) == DownloadStatus.Completed
+                && (await Frames(ffmpeg, Path.Combine(folder, "001 - Direta.mp4"))).SequenceEqual(original), "MP4 direto em H.264 é copiado sem recodificar");
+
+            // Opcional: precisa do N_m3u8DL-RE (COURSE_STUDIO_TEST_HLS_ENGINES, caminhos separados por |).
+            foreach (var engine in (Environment.GetEnvironmentVariable("COURSE_STUDIO_TEST_HLS_ENGINES") ?? "").Split('|', StringSplitOptions.RemoveEmptyEntries))
+            {
+                async Task Hls(string playlist, int limit, string label, Func<bool> expected)
+                {
+                    (peak, refused, maximum) = (0, 0, limit);
+                    var target = Directory.CreateTempSubdirectory("studio-hls-").FullName;
+                    try
+                    {
+                        var status = await new DownloadEngine(engine, ffmpeg).DownloadAsync(new Lesson(1, "HLS", $"http://127.0.0.1:{port}/{playlist}"), target,
+                            CancellationToken.None, connections: 16);
+                        var file = Path.Combine(target, "001 - HLS.mp4");
+                        var frames = await Frames(ffmpeg, file);
+                        var info = await StreamInfo.ProbeAsync(ffmpeg, file, [], CancellationToken.None);
+                        Console.WriteLine($"  {Path.GetFileName(engine)} {playlist}: pico de {peak} conexões, {refused} recusadas, {status}, {frames.Length}/{original.Length} quadros, áudio {info?.Audio}");
+                        check(status == DownloadStatus.Completed && frames.SequenceEqual(original) && info?.Aac == true && expected(), label);
+                    }
+                    finally { Directory.Delete(target, true); }
+                }
+                await Hls("aula.m3u8", int.MaxValue, "HLS com 16 conexões chega completo", () => peak > 8);
+                await Hls("separado.m3u8", int.MaxValue, "HLS com áudio separado chega completo", () => peak > 8);
+                await Hls("aula.m3u8", 4, "Servidor que recusa mais de 4 conexões ainda entrega a aula completa", () => refused > 0);
+            }
+        }
+        finally { http.Stop(); await server; }
+    }
+
+    private static void InterlockedMax(ref int target, int value)
+    {
+        int seen;
+        while (value > (seen = Volatile.Read(ref target)) && Interlocked.CompareExchange(ref target, value, seen) != seen) { }
+    }
+
+    private static string Text(double value) => value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    // Um hash por quadro decodificado: mostra se a imagem mudou, faltou ou saiu de ordem.
+    private static async Task<string[]> Frames(string ffmpeg, string path) =>
+        (await RunAsync(ffmpeg, ["-v", "error", "-i", path, "-map", "0:v:0", "-fps_mode", "passthrough", "-f", "framemd5", "-"]))
+            .Split('\n').Where(l => l.Length > 0 && l[0] != '#').Select(l => l[(l.LastIndexOf(',') + 1)..].Trim()).ToArray();
+
+    private static async Task<string> RunAsync(string ffmpeg, string[] arguments)
+    {
+        var info = new ProcessStartInfo(ffmpeg) { UseShellExecute = false, RedirectStandardError = true, RedirectStandardOutput = true, CreateNoWindow = true };
+        foreach (var argument in arguments) info.ArgumentList.Add(argument);
+        using var process = Process.Start(info)!;
+        var error = process.StandardError.ReadToEndAsync(); var output = process.StandardOutput.ReadToEndAsync();
+        await process.WaitForExitAsync();
+        if (process.ExitCode != 0) throw new IOException(await error);
+        return await output;
+    }
+}
