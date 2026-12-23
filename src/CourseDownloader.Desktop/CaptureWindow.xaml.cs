@@ -99,5 +99,7 @@ public partial class CaptureWindow : Window
     {
         if (running != null) { e.Cancel = true; running.Cancel(); Message.Text = "Cancelando a captura..."; }
         base.OnClosing(e);
+        // Passa o foco antes de fechar: senão o Windows ativa o navegador, que está logo abaixo, e o Studio some atrás dele.
+        if (!e.Cancel) Owner?.Activate();
     }
 }

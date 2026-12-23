@@ -538,7 +538,7 @@ public partial class MainWindow : Window
             if (captureWindow != null) { WindowFocus.BringToFront(captureWindow); return; }
             // Janela não modal: o Studio continua livre (mover, redimensionar) enquanto o navegador captura.
             var dialog = captureWindow = new CaptureWindow(InstalledVersion, RemoveDuplicates, Destination.Text, Direct) { Owner = this };
-            dialog.Closed += (_, _) => { captureWindow = null; if (dialog.Result != null) WindowFocus.BringToFront(this); Try(() => ImportCapture(dialog)); };
+            dialog.Closed += (_, _) => { captureWindow = null; WindowFocus.BringToFront(this); Try(() => ImportCapture(dialog)); };
             dialog.Show();
         });
     }
