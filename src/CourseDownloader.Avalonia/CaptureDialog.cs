@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
 using CourseDownloader.Core;
 
 namespace CourseDownloader.AvaloniaDesktop;
@@ -10,6 +11,9 @@ namespace CourseDownloader.AvaloniaDesktop;
 internal sealed class CaptureDialog : Window
 {
     private readonly TextBox url=new(){Watermark="https://... (página do curso ou de uma aula)"};
+    private readonly TextBox destination=new();
+    private readonly Button browse=new(){Content="Procurar...",Margin=new Thickness(8,0,0,0)};
+    private readonly CheckBox direct=new(){Content="Pasta escolhida já é a pasta do curso"};
     private readonly ComboBox browser=new(){ItemsSource=new[]{"Google Chrome","Microsoft Edge"},SelectedIndex=0,MinWidth=180};
     private readonly CheckBox modules=new(){Content="Separar as aulas em subpastas por módulo"};
     private readonly CheckBox number=new(){Content="Numerar as subpastas na ordem do curso (01 - , 02 - ...)",IsChecked=true,IsEnabled=false};
@@ -23,7 +27,11 @@ internal sealed class CaptureDialog : Window
     private readonly Version version;
     private readonly bool removeDuplicates;
     private CancellationTokenSource? running;
+    private readonly (string Folder,bool Direct) initial;
     public CaptureResult? Result{get;private set;}
+    /// <summary>Destino escolhido nesta janela; null quando não mudou (vale o que estiver na Biblioteca).</summary>
+    public (string Folder,bool Direct)? NewDestination=>Chosen==initial?null:Chosen;
+    private (string Folder,bool Direct) Chosen=>((destination.Text??"").Trim(),direct.IsChecked==true);
 
     private static Button Action(string text,string color)
     {
@@ -31,15 +39,21 @@ internal sealed class CaptureDialog : Window
         b.Classes.Add(color);return b;
     }
 
-    public CaptureDialog(Version version,bool removeDuplicates)
+    public CaptureDialog(Version version,bool removeDuplicates,string folder,bool directFolder)
     {
         this.version=version;this.removeDuplicates=removeDuplicates;
-        Title="Capturar curso pelo navegador";Width=760;Height=720;MinWidth=600;MinHeight=660;WindowStartupLocation=WindowStartupLocation.CenterOwner;
+        destination.Text=folder;direct.IsChecked=directFolder;initial=Chosen;
+        Title="Capturar curso pelo navegador";Width=760;Height=780;MinWidth=600;MinHeight=720;WindowStartupLocation=WindowStartupLocation.CenterOwner;
         start.IsDefault=true;start.FontWeight=FontWeight.SemiBold;close.IsCancel=true;
         ToolTip.SetTip(number,"Ex.: \"01 - Fundamentos de Microsserviços\", \"02 - Comunicação entre microsserviços\". Assim as pastas ficam na ordem do curso.");
         modules.IsCheckedChanged+=(_,_)=>number.IsEnabled=modules.IsChecked==true&&running==null;
         ToolTip.SetTip(modules,"Desmarcado (padrão): todas as aulas ficam direto na pasta escolhida. Marcado: uma subpasta por módulo do curso.");
         ToolTip.SetTip(openBrowser,CourseCapture.OpenBrowserTip);
+        ToolTip.SetTip(destination,"Onde ficam os vídeos e o JSON do curso. É a mesma Pasta de destino da Biblioteca: se você mudar aqui, muda lá quando as aulas entrarem na tabela.");
+        ToolTip.SetTip(direct,"Marcado: tudo fica direto na pasta escolhida. Desmarcado: o Studio cria dentro dela uma pasta com o nome do curso.");
+        browse.Click+=async(_,_)=>await PickFolder();
+        var folderLabel=new TextBlock{Text="Pasta de destino",FontWeight=FontWeight.SemiBold,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,8,0)};
+        DockPanel.SetDock(folderLabel,Dock.Left);DockPanel.SetDock(browse,Dock.Right);
         var copy=new Button{Content="Copiar endereço",Margin=new Thickness(8,0,0,0)};
         copy.Click+=async(_,_)=>{
             try{if(Clipboard is { } clipboard){await clipboard.SetTextAsync(setupUrl.Text);message.Text="Endereço copiado. Cole na barra do navegador.";return;}}
@@ -54,9 +68,10 @@ internal sealed class CaptureDialog : Window
         void ShowSetup()=>setupUrl.Text=CourseCapture.OpenBrowserSetupUrl(SelectedBrowser);
         browser.SelectionChanged+=(_,_)=>ShowSetup();ShowSetup();
         var header=new StackPanel{Spacing=8,Children={
-            new TextBlock{Text="Cole o endereço da página do curso ou de uma aula. O Studio captura o link de vídeo de cada aula e coloca todas na tabela, prontas para baixar.",TextWrapping=TextWrapping.Wrap},
+            new TextBlock{Text="Cole o endereço da página do curso ou de uma aula. O Studio captura o link de vídeo de cada aula e coloca todas na tabela, prontas para baixar. O JSON do curso fica salvo na pasta de destino.",TextWrapping=TextWrapping.Wrap},
             new TextBlock{Text="Se o navegador pedir login, entre: a captura volta para o curso e começa sozinha. Use só em cursos que você tem direito de acessar.",TextWrapping=TextWrapping.Wrap,FontSize=12},
             new TextBlock{Text="Endereço do curso ou da aula",FontWeight=FontWeight.SemiBold},url,
+            new DockPanel{Children={folderLabel,browse,destination}},direct,
             new WrapPanel{Children={new TextBlock{Text="Navegador",VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,8,0)},browser,new Border{Width=20},modules}},number,openBrowser,setup,
             progress,message}};
         var footer=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Children={close,start}};
@@ -71,6 +86,15 @@ internal sealed class CaptureDialog : Window
 
     private string SelectedBrowser=>CourseCapture.Browsers[Math.Max(0,browser.SelectedIndex)];
 
+    private async Task PickFolder()
+    {
+        IStorageFolder? from=null;
+        try{var current=ExistingVideos.NormalizeRoot(destination.Text??"");if(Directory.Exists(current))from=await StorageProvider.TryGetFolderFromPathAsync(current);}
+        catch(Exception ex) when(ex is IOException or FormatException or ArgumentException or UnauthorizedAccessException){}
+        var selected=await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions{Title="Escolher destino",AllowMultiple=false,SuggestedStartLocation=from});
+        if(running==null&&selected.FirstOrDefault()?.TryGetLocalPath() is string path)destination.Text=path;
+    }
+
     private void Append(string line)
     {
         log.Text=string.IsNullOrEmpty(log.Text)?line:log.Text+Environment.NewLine+line;
@@ -81,7 +105,10 @@ internal sealed class CaptureDialog : Window
     {
         if(running!=null)return;
         if(!CourseCapture.IsValidUrl(url.Text,out _)){message.Text="Cole o endereço (https://...) do curso ou de uma aula.";return;}
+        try{ExistingVideos.NormalizeRoot(destination.Text??"");}
+        catch(Exception ex) when(ex is FormatException or ArgumentException or IOException){message.Text=ex.Message;destination.Focus();return;}
         running=new CancellationTokenSource();
+        destination.IsEnabled=browse.IsEnabled=direct.IsEnabled=false;
         start.IsEnabled=false;url.IsEnabled=browser.IsEnabled=modules.IsEnabled=number.IsEnabled=openBrowser.IsEnabled=false;close.Content="Parar";
         log.Text="";progress.IsIndeterminate=true;message.Text="Preparando a captura...";
         var options=new CaptureOptions(url.Text!.Trim(),SelectedBrowser,modules.IsChecked==true,number.IsChecked==true,openBrowser.IsChecked==true);
@@ -98,6 +125,7 @@ internal sealed class CaptureDialog : Window
         catch(Exception ex) when(ex is IOException or FormatException or HttpRequestException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or System.Text.Json.JsonException)
         {message.Text=ex.Message;}
         running=null;progress.IsIndeterminate=false;progress.Value=0;
+        destination.IsEnabled=browse.IsEnabled=direct.IsEnabled=true;
         start.IsEnabled=url.IsEnabled=browser.IsEnabled=modules.IsEnabled=openBrowser.IsEnabled=true;number.IsEnabled=modules.IsChecked==true;start.Content="Tentar de novo";close.Content="Fechar";
         WindowFocus.BringToFront(this); // o navegador estava na frente: mostra o motivo
     }

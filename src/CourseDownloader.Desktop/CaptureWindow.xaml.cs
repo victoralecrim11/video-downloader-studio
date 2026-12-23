@@ -3,6 +3,7 @@ using System.IO;
 using System.Net.Http;
 using System.Windows;
 using CourseDownloader.Core;
+using Microsoft.Win32;
 
 namespace CourseDownloader.Desktop;
 
@@ -12,12 +13,17 @@ public partial class CaptureWindow : Window
     private readonly Version version;
     private readonly bool removeDuplicates;
     private CancellationTokenSource? running;
+    private readonly (string Folder, bool Direct) initial;
     public CaptureResult? Result { get; private set; }
+    /// <summary>Destino escolhido nesta janela; null quando não mudou (vale o que estiver na Biblioteca).</summary>
+    public (string Folder, bool Direct)? NewDestination => Chosen == initial ? null : Chosen;
+    private (string Folder, bool Direct) Chosen => (Destination.Text.Trim(), DirectDestination.IsChecked == true);
 
-    public CaptureWindow(Version version, bool removeDuplicates)
+    public CaptureWindow(Version version, bool removeDuplicates, string destination, bool direct)
     {
         this.version = version; this.removeDuplicates = removeDuplicates;
         InitializeComponent();
+        Destination.Text = destination; DirectDestination.IsChecked = direct; initial = Chosen;
         Height = Math.Max(MinHeight, Math.Min(Height, SystemParameters.WorkArea.Height)); // telas baixas ou com escala alta
         void ShowSetup() => SetupUrl.Text = CourseCapture.OpenBrowserSetupUrl(SelectedBrowser);
         Browser.SelectionChanged += (_, _) => ShowSetup();
@@ -35,6 +41,14 @@ public partial class CaptureWindow : Window
         catch (System.Runtime.InteropServices.ExternalException) { SetupUrl.Focus(); SetupUrl.SelectAll(); Message.Text = "Não foi possível copiar. Use Ctrl+C no endereço selecionado."; }
     }
 
+    private void BrowseClick(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFolderDialog { Title = "Selecione a pasta de destino" };
+        try { var current = ExistingVideos.NormalizeRoot(Destination.Text); if (Directory.Exists(current)) dialog.InitialDirectory = current; }
+        catch (Exception ex) when (ex is FormatException or ArgumentException or IOException or NotSupportedException) { }
+        if (dialog.ShowDialog(this) == true) Destination.Text = dialog.FolderName;
+    }
+
     private void Append(string line)
     {
         Log.AppendText((Log.Text.Length == 0 ? "" : Environment.NewLine) + line);
@@ -43,7 +57,7 @@ public partial class CaptureWindow : Window
 
     private void SetRunning(bool value)
     {
-        StartButton.IsEnabled = Url.IsEnabled = Browser.IsEnabled = Modules.IsEnabled = OpenBrowser.IsEnabled = !value;
+        StartButton.IsEnabled = Url.IsEnabled = Browser.IsEnabled = Modules.IsEnabled = OpenBrowser.IsEnabled = Destination.IsEnabled = BrowseDestination.IsEnabled = DirectDestination.IsEnabled = !value;
         CloseButton.Content = value ? "Parar" : "Fechar";
         Progress.IsIndeterminate = value;
         if (!value) Progress.Value = 0;
@@ -53,6 +67,8 @@ public partial class CaptureWindow : Window
     {
         if (running != null) return;
         if (!CourseCapture.IsValidUrl(Url.Text, out _)) { Message.Text = "Cole o endereço (https://...) do curso ou de uma aula."; return; }
+        try { ExistingVideos.NormalizeRoot(Destination.Text); }
+        catch (Exception ex) when (ex is FormatException or ArgumentException or IOException or NotSupportedException) { Message.Text = ex.Message; Destination.Focus(); return; }
         running = new CancellationTokenSource();
         Log.Clear(); Message.Text = "Preparando a captura..."; SetRunning(true);
         var options = new CaptureOptions(Url.Text.Trim(), SelectedBrowser, Modules.IsChecked == true, NumberModules.IsChecked == true, OpenBrowser.IsChecked == true);

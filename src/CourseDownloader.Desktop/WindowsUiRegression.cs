@@ -81,7 +81,7 @@ internal static class WindowsUiRegression
             var close=Bounds("CloseButton");var start=Bounds("StartButton");
             Require(Math.Abs(close.Top-start.Top)<0.6&&Math.Abs(close.Height-start.Height)<0.6,$"Capture buttons misaligned: {close} / {start}");
             Require(Math.Abs(start.Right-Bounds("Url").Right)<0.6,$"Capture button not aligned to the fields: {start} / {Bounds("Url")}");
-            foreach(var name in new[]{"Url","Browser","OpenBrowser","SetupUrl","CopySetupUrl","Log","CloseButton","StartButton"})
+            foreach(var name in new[]{"Url","Destination","BrowseDestination","DirectDestination","Browser","OpenBrowser","SetupUrl","CopySetupUrl","Log","CloseButton","StartButton"})
             {
                 var bounds=Bounds(name);
                 Require(bounds.Width>0&&bounds.Height>0&&inside.Contains(bounds),

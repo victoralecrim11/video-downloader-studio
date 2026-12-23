@@ -681,7 +681,7 @@ public sealed class StudioWindow : Window
     {
         if(captureDialog!=null){WindowFocus.BringToFront(captureDialog);return;}
         // Janela não modal: o Studio continua livre (mover, redimensionar, olhar a tabela) enquanto o navegador captura.
-        var dialog=captureDialog=new CaptureDialog(InstalledVersion,RemoveDuplicates);
+        var dialog=captureDialog=new CaptureDialog(InstalledVersion,RemoveDuplicates,root.Text??"",direct.IsChecked==true);
         var closed=new TaskCompletionSource();
         dialog.Closed+=(_,_)=>closed.TrySetResult();
         WindowFocus.Track(this);
@@ -692,7 +692,14 @@ public sealed class StudioWindow : Window
         if(operation!=null){status.Text="Captura descartada: há uma operação em andamento. Capture de novo quando ela terminar.";return;}
         if(rows.Count>0&&!await ConfirmAction("Importar captura",$"Substituir a lista atual por {result.Manifest.Aulas.Count} aulas de {result.Manifest.Curso}? Nenhum vídeo será excluído.","Substituir"))
         {status.Text="Captura descartada; a lista atual foi mantida.";return;}
-        SetManifest(result.Manifest);status.Text=result.Summary;
+        if(dialog.NewDestination is {} destination)
+        {
+            // Lista local antiga não pode ser relida da pasta nova: as aulas capturadas entram logo abaixo.
+            scanningDestination=true;
+            try{root.Text=destination.Folder;direct.IsChecked=destination.Direct;}finally{scanningDestination=false;}
+        }
+        SetManifest(result.Manifest);
+        status.Text=result.Summary+CourseJson.SaveAndDescribe(()=>Snapshot(),Root,direct.IsChecked==true);
     }
     private async Task ImportTextFile()
     {
