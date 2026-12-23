@@ -36,8 +36,8 @@ internal sealed class LessonRow(Lesson lesson, string? path = null) : INotifyPro
     }
     public void Telemetry(DownloadTelemetry p)
     {
-        Speed=p.BytesPerSecond is double b?$"{b/1048576:0.00} MiB/s":"—";
-        Remaining=p.Eta is TimeSpan t?t.ToString(@"hh\:mm\:ss"):"—";
+        if(p.BytesPerSecond is double b)Speed=$"{b/1048576:0.00} MiB/s";
+        if(p.Eta is TimeSpan t)Remaining=t.ToString(@"hh\:mm\:ss");
         if(p.Live){Update(LiveStreams.RecordingStatus(p));return;}
         Update("Baixando",p.Percent);
     }

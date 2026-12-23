@@ -14,6 +14,8 @@ public sealed record DownloadTelemetry(double? Percent, double? BytesPerSecond, 
     private static readonly Regex PercentPattern = new(@"(?<!\d)(\d{1,3}(?:\.\d+)?)%", RegexOptions.Compiled | RegexOptions.RightToLeft);
     private static readonly Regex SpeedPattern = new(@"(\d+(?:\.\d+)?)\s*(B|KB|MB|GB|KiB|MiB|GiB)/s", RegexOptions.Compiled | RegexOptions.IgnoreCase);
     private static readonly Regex EtaPattern = new(@"(?<!\d)(\d{1,3}:\d{2}:\d{2})(?!\d)", RegexOptions.Compiled | RegexOptions.RightToLeft);
+    // yt-dlp escreve "ETA 00:08" e só inclui as horas quando passam de uma.
+    private static readonly Regex ShortEtaPattern = new(@"ETA\s+(\d{1,2}):(\d{2})(?![\d:])", RegexOptions.Compiled);
     public static DownloadTelemetry? Parse(string line)
     {
         line = Ansi.Replace(line, "");
@@ -29,6 +31,8 @@ public sealed record DownloadTelemetry(double? Percent, double? BytesPerSecond, 
         {
             var match = EtaPattern.Match(line);
             if (match.Success && TimeSpan.TryParse(match.Value, CultureInfo.InvariantCulture, out var time)) eta = time;
+            else if (ShortEtaPattern.Match(line) is { Success: true } clock)
+                eta = new TimeSpan(0, int.Parse(clock.Groups[1].Value, CultureInfo.InvariantCulture), int.Parse(clock.Groups[2].Value, CultureInfo.InvariantCulture));
         }
         return p.HasValue || b.HasValue ? new(p, b, eta) : null;
     }
