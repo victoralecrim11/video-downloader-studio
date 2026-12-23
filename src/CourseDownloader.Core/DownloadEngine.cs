@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 
 namespace CourseDownloader.Core;
 
@@ -6,7 +7,7 @@ public sealed class DownloadEngine(string executable, string ffmpeg, string? ytD
 {
     public async Task<string> DownloadAsync(Lesson lesson, string directory, CancellationToken token,
         IProgress<DownloadTelemetry>? progress = null, string? maxSpeed = null, OutputFormat format = OutputFormat.Mp4,
-        LiveRecordingControl? live = null)
+        LiveRecordingControl? live = null, int connections = DownloadConnections.Safe)
     {
         token.ThrowIfCancellationRequested();
         var tipo=MediaSources.NormalizeHint(lesson.Tipo);
@@ -53,57 +54,76 @@ public sealed class DownloadEngine(string executable, string ffmpeg, string? ytD
         foreach (var stale in new[] { output, final }) if (File.Exists(stale)) File.Delete(stale);
         if (kind == MediaKind.Page)
             foreach (var stale in Directory.EnumerateFiles(work, stem + ".source.*")) File.Delete(stale);
-        var info = new ProcessStartInfo(motor)
-        {
-            UseShellExecute = false, CreateNoWindow = true,
-            WorkingDirectory = work,
-            RedirectStandardOutput = true, RedirectStandardError = true
-        };
-        string[] arguments=kind switch
+        // MP4 direto ou DASH já em H.264/AAC é copiado como está; recodificar só quando o codec exige.
+        var encode = !direct ? [] : format == OutputFormat.Mp4
+            ? OutputFormats.Mp4Arguments(await StreamInfo.ProbeAsync(ffmpeg, lesson.Url,
+                ["-protocol_whitelist","http,https,tcp,tls,crypto","-rw_timeout","30000000",.. RequestHeaders.FfmpegArguments(headers)], token).ConfigureAwait(false))
+            : OutputFormats.EncodeArguments(format, sourceExtension);
+        string[] Arguments(int parallel)=>kind switch
         {
             MediaKind.Hls=>[lesson.Url,.. RequestHeaders.HlsArguments(headers),"--save-dir",work,"--tmp-dir",Path.Combine(work,"tmp"),
                 "--save-name",stem,"--auto-select","--ffmpeg-binary-path",ffmpeg,
-                "--mux-after-done","format=mp4","--no-ansi-color","--force-ansi-console","--thread-count","4"],
+                "--mux-after-done","format=mp4","--no-ansi-color","--force-ansi-console",
+                // Sem --concurrent-download: no 0.5.1 ele às vezes perde a faixa de áudio ou de vídeo e sai com código 0.
+                "--thread-count",parallel.ToString(CultureInfo.InvariantCulture)],
             MediaKind.YouTube=>["--ignore-config","--no-plugin-dirs","--no-playlist","--no-cache-dir",
-                "--no-overwrites","--ffmpeg-location",ffmpeg,"--newline",.. RequestHeaders.YtDlpArguments(headers),
+                "--no-overwrites","--ffmpeg-location",ffmpeg,"--newline",.. DownloadConnections.YtDlpArguments,.. RequestHeaders.YtDlpArguments(headers),
                 .. youtubeAudio ? new[]{"-f","ba[ext=m4a]/ba[acodec^=mp4a]"} :
                     ["-f","bv[ext=mp4][vcodec^=avc1]+ba[ext=m4a]/b[ext=mp4][vcodec^=avc1]","--merge-output-format","mp4"],
                 "-o",output.Replace("%","%%"),"--",MediaSources.YouTubeUrl(lesson.Url,false)],
             MediaKind.Page=>PageArguments(lesson.Url,work,stem,ffmpeg,pageAudio,headers),
             _=>["-nostdin","-hide_banner",.. FfmpegProgress.Arguments,"-protocol_whitelist","http,https,tcp,tls,crypto",
                 "-rw_timeout","30000000",.. RequestHeaders.FfmpegArguments(headers),"-i",lesson.Url,
-                .. OutputFormats.EncodeArguments(format,sourceExtension),"-n",output]
+                .. encode,"-n",output]
         };
-        foreach(var argument in arguments)info.ArgumentList.Add(argument);
-        if (kind == MediaKind.Hls) EngineTerminal(info);
-        if (!string.IsNullOrWhiteSpace(maxSpeed) && kind==MediaKind.Hls)
-        { info.ArgumentList.Add("--max-speed"); info.ArgumentList.Add(maxSpeed); }
-        else if(!string.IsNullOrWhiteSpace(maxSpeed)&&kind!=MediaKind.Hls)
+        if(!string.IsNullOrWhiteSpace(maxSpeed)&&kind!=MediaKind.Hls)
             throw new FormatException("O limite de velocidade desta fila é suportado apenas para HLS.");
-        using var process = Process.Start(info) ?? throw new InvalidOperationException("Não foi possível iniciar o motor.");
-        // Guarda o motivo reconhecido (403, 404, YouTube privado...) para explicar uma falha.
-        var failures = new DownloadFailures();
-        var elapsed = Stopwatch.StartNew();
-        var encoding = new FfmpegProgress(() => elapsed.Elapsed);
-        void Report(DownloadTelemetry sample) => progress?.Report(sample);
-        void Text(string line)
+        async Task<(int ExitCode, DownloadFailures Failures, bool Received)> RunAsync(int parallel)
         {
-            // HLS: as barras já foram separadas pelo EngineOutput; o resto é log do motor.
-            if (kind != MediaKind.Hls && DownloadTelemetry.Parse(line) is { } sample) Report(sample);
-            else failures.Observe(line);
+            var info = new ProcessStartInfo(motor)
+            {
+                UseShellExecute = false, CreateNoWindow = true,
+                WorkingDirectory = work,
+                RedirectStandardOutput = true, RedirectStandardError = true
+            };
+            foreach(var argument in Arguments(parallel))info.ArgumentList.Add(argument);
+            if (kind == MediaKind.Hls) EngineTerminal(info);
+            if (!string.IsNullOrWhiteSpace(maxSpeed)) { info.ArgumentList.Add("--max-speed"); info.ArgumentList.Add(maxSpeed); }
+            using var process = Process.Start(info) ?? throw new InvalidOperationException("Não foi possível iniciar o motor.");
+            // Guarda o motivo reconhecido (403, 404, YouTube privado...) para explicar uma falha.
+            var failures = new DownloadFailures();
+            var elapsed = Stopwatch.StartNew();
+            var encoding = new FfmpegProgress(() => elapsed.Elapsed);
+            var received = false;
+            void Report(DownloadTelemetry sample) { if (sample.Percent > 0) received = true; progress?.Report(sample); }
+            void Text(string line)
+            {
+                // HLS: as barras já foram separadas pelo EngineOutput; o resto é log do motor.
+                if (kind != MediaKind.Hls && DownloadTelemetry.Parse(line) is { } sample) Report(sample);
+                else failures.Observe(line);
+            }
+            var stdout = new EngineOutput(Report, direct ? line => { if (encoding.Parse(line) is { } sample) Report(sample); } : Text).ReadAsync(process.StandardOutput);
+            var stderr = new EngineOutput(Report, direct ? line => { if (!encoding.Observe(line)) failures.Observe(line); } : Text).ReadAsync(process.StandardError);
+            using var registration = token.Register(() => { try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { } catch (System.ComponentModel.Win32Exception) { } });
+            await process.WaitForExitAsync().ConfigureAwait(false);
+            await Task.WhenAll(stdout, stderr).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            return (process.ExitCode, failures, received);
         }
-        var stdout = new EngineOutput(Report, direct ? line => { if (encoding.Parse(line) is { } sample) Report(sample); } : Text).ReadAsync(process.StandardOutput);
-        var stderr = new EngineOutput(Report, direct ? line => { if (!encoding.Observe(line)) failures.Observe(line); } : Text).ReadAsync(process.StandardError);
-        using var registration = token.Register(() => { try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { } catch (System.ComponentModel.Win32Exception) { } });
-        await process.WaitForExitAsync().ConfigureAwait(false);
-        await Task.WhenAll(stdout, stderr).ConfigureAwait(false);
-        token.ThrowIfCancellationRequested();
+        var (exitCode, failures, received) = await RunAsync(connections).ConfigureAwait(false);
+        // Servidor que recusou tantas conexões no meio do download: continua de onde parou com o número antigo.
+        if (kind == MediaKind.Hls && connections > DownloadConnections.Safe && received && !Produced(exitCode, output)
+            && failures.Explain(headers != null)?.Status is not (404 or 410))
+        {
+            if (File.Exists(output)) File.Delete(output);
+            (exitCode, failures, _) = await RunAsync(DownloadConnections.Safe).ConfigureAwait(false);
+        }
         // Áudio de página: o yt-dlp escolhe o contêiner (m4a, webm, mp3...); a conversão parte dele.
-        if (pageAudio && process.ExitCode == 0)
+        if (pageAudio && exitCode == 0)
             output = PageAudioSource(work, stem) ?? output;
-        if (process.ExitCode != 0 || !File.Exists(output) || new FileInfo(output).Length == 0)
+        if (!Produced(exitCode, output))
             throw failures.Explain(headers != null) ?? new IOException(
-                $"Motor retornou código {process.ExitCode} ou não produziu o arquivo. Confira a validade e a permissão do link. {failures.Tail}".Trim());
+                $"Motor retornou código {exitCode} ou não produziu o arquivo. Confira a validade e a permissão do link. {failures.Tail}".Trim());
         if (output != final)
         {
             await ConvertAsync(ffmpeg, output, final, format, token).ConfigureAwait(false);
@@ -114,6 +134,8 @@ public sealed class DownloadEngine(string executable, string ffmpeg, string? ytD
         return DownloadStatus.Completed;
     }
 
+    private static bool Produced(int exitCode, string output) => exitCode == 0 && ExistingVideos.IsUsable(output);
+
     /// <summary>
     /// yt-dlp numa página de outro site. Vídeo: melhor qualidade, preferindo MP4/M4A, sempre entregue como
     /// &lt;stem&gt;.mp4 (merge ou remux sem recodificar). Áudio: melhor faixa de áudio em &lt;stem&gt;.source.&lt;ext&gt;.
@@ -122,7 +144,7 @@ public sealed class DownloadEngine(string executable, string ffmpeg, string? ytD
         IReadOnlyDictionary<string, string>? headers) =>
     [
         "--ignore-config", "--no-plugin-dirs", "--no-playlist", "--no-cache-dir", "--no-overwrites",
-        "--ffmpeg-location", ffmpeg, "--newline", .. RequestHeaders.YtDlpArguments(headers),
+        "--ffmpeg-location", ffmpeg, "--newline", .. DownloadConnections.YtDlpArguments, .. RequestHeaders.YtDlpArguments(headers),
         .. audio
             ? new[] { "-f", "ba[ext=m4a]/ba/b", "-o", Path.Combine(work, stem).Replace("%", "%%") + ".source.%(ext)s" }
             : ["-f", "bv*+ba/b", "-S", "ext:mp4:m4a", "--merge-output-format", "mp4", "--remux-video", "mp4",

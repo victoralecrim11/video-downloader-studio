@@ -82,5 +82,10 @@ public static class OutputFormats
         _ => throw new ArgumentOutOfRangeException(nameof(format))
     };
 
+    /// <summary>MP4 sem recodificar o que já é compatível: H.264 e AAC são copiados, o resto é convertido.</summary>
+    internal static string[] Mp4Arguments(StreamInfo? source) => source is not { PlainH264: true }
+        ? EncodeArguments(OutputFormat.Mp4, "")
+        : ["-map","0:v:0","-map","0:a:0?","-c:v","copy","-c:a",source.Aac?"copy":"aac","-movflags","+faststart"];
+
     private static bool SameAudio(string inputExtension, string target) => string.Equals(inputExtension, target, StringComparison.OrdinalIgnoreCase);
 }
