@@ -60,7 +60,7 @@ Os motores externos FFmpeg e N_m3u8DL-RE (e o yt-dlp para YouTube e outros sites
 
 ## Visualização das tabelas
 
-Nas abas Biblioteca e Downloads e YouTube Studio, em Windows e Linux, use **Expandir tabela** para ocultar as configurações, **Restaurar configurações** para voltar ao modo normal e **Ocultar tabela / Mostrar tabela** para recolher completamente a área de vídeos, liberando espaço para as configurações. A tabela tem rolagem própria; **Acompanhar aula ativa** é opcional. As abas e os principais controles têm ajuda ao passar o mouse. Os botões têm espaçamento e cores por finalidade; os contadores usam indicadores coloridos com rótulos. Essas ações não removem itens nem interrompem operações.
+Nas abas Biblioteca e Downloads e YouTube Studio, em Windows e Linux, use **Expandir tabela** para ocultar as configurações, **Restaurar configurações** para voltar ao modo normal e **Ocultar tabela / Mostrar tabela** para recolher completamente a área de vídeos, liberando espaço para as configurações. A tabela tem rolagem própria; **Acompanhar aula ativa** é opcional. As abas e os principais controles têm ajuda ao passar o mouse. Para trocar de aba pelo teclado, como no navegador, use **Ctrl + número** (1 é a primeira aba, na ordem em que aparecem), **Ctrl+9** para a última e **Ctrl+Tab** / **Ctrl+Shift+Tab** para a próxima e a anterior; servem os números de cima e os do teclado numérico, com o Num Lock ligado. Os botões têm espaçamento e cores por finalidade; os contadores usam indicadores coloridos com rótulos. Essas ações não removem itens nem interrompem operações.
 
 ## Como utilizar
 

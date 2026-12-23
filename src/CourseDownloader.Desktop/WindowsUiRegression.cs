@@ -2,6 +2,7 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -180,6 +181,38 @@ internal static class WindowsUiRegression
             return accepted;
         }
         finally{System.Runtime.InteropServices.Marshal.Release(data);}
+    }
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool GetKeyboardState(byte[] keys);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool SetKeyboardState(byte[] keys);
+    /// <summary>Pressiona as teclas com Ctrl marcado no estado de teclado desta thread, o mesmo que o WPF consulta.</summary>
+    internal static void TabShortcuts(Window window,TabControl tabs,TextBox field)
+    {
+        var original=new byte[256];GetKeyboardState(original);
+        var typed=field.Text;
+        int Press(Key key,params Key[] held)
+        {
+            var state=(byte[])original.Clone();
+            foreach(var modifier in new[]{Key.LeftCtrl,Key.RightCtrl,Key.LeftShift,Key.RightShift,Key.LeftAlt,Key.RightAlt})state[KeyInterop.VirtualKeyFromKey(modifier)]=0;
+            foreach(var modifier in held)state[KeyInterop.VirtualKeyFromKey(modifier)]=0x80;
+            SetKeyboardState(state);
+            try
+            {
+                var source=PresentationSource.FromVisual(window)!;
+                var target=tabs.SelectedIndex==0?(UIElement)field:(TabItem)tabs.SelectedItem;
+                target.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,source,0,key){RoutedEvent=Keyboard.PreviewKeyDownEvent});
+            }
+            finally{SetKeyboardState(original);}
+            Layout(window);
+            return tabs.SelectedIndex;
+        }
+        tabs.SelectedIndex=0;Layout(window);field.Focus();
+        foreach(var (key,expected) in new[]{(Key.NumPad4,3),(Key.NumPad1,0),(Key.D2,1),(Key.D5,4),(Key.D1,0),(Key.NumPad9,4),(Key.Tab,0),(Key.D7,0),(Key.D0,0)})
+            Require(Press(key,Key.LeftCtrl)==expected,$"Ctrl+{key} opened tab {tabs.SelectedIndex}, expected {expected}.");
+        Require(Press(Key.Tab,Key.LeftCtrl,Key.LeftShift)==4,"Ctrl+Shift+Tab did not go back.");
+        tabs.SelectedIndex=0;Layout(window);
+        Require(Press(Key.NumPad3)==0&&Press(Key.D3,Key.LeftCtrl,Key.LeftAlt)==0&&field.Text==typed,"Typing a number changed the tab.");
+        Require(((TabItem)tabs.Items[1]).ToolTip is string help&&help.EndsWith("Ctrl+2",StringComparison.Ordinal),"Tab shortcut missing from the tooltip.");
+        Console.WriteLine("PASS: browser-style tab shortcuts");
     }
     internal static void Verify(Window window,TabControl tabs,Action<bool> theme,FrameworkElement extension,FrameworkElement youtube,bool originalTheme)
     {
