@@ -3,10 +3,10 @@
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <StackPanel>
       <TextBlock Foreground="{DynamicResource StudioText}" Text="Capturar curso pelo navegador" FontSize="20" FontWeight="SemiBold"/>
-      <TextBlock Foreground="{DynamicResource StudioText}" TextWrapping="Wrap" Margin="0,5,0,0" Text="Cole o endereço de uma aula do curso. O Studio captura o link de vídeo de cada aula e coloca todas na tabela, prontas para baixar."/>
-      <TextBlock Foreground="{DynamicResource StudioText}" TextWrapping="Wrap" Margin="0,5,0,0" FontSize="12" Text="Se o navegador pedir login, entre e deixe uma aula aberta com a lista de aulas visível: a captura começa sozinha. Use só em cursos que você tem direito de acessar."/>
-      <TextBlock Foreground="{DynamicResource StudioText}" Text="Endereço da aula" FontWeight="SemiBold" Margin="0,10,0,3"/>
-      <TextBox x:Name="Url" Background="{DynamicResource StudioSurface}" Foreground="{DynamicResource StudioText}" BorderBrush="{DynamicResource StudioBorder}" Padding="6" AutomationProperties.Name="Endereço da aula" ToolTip="https://... (endereço de uma aula do curso)"/>
+      <TextBlock Foreground="{DynamicResource StudioText}" TextWrapping="Wrap" Margin="0,5,0,0" Text="Cole o endereço da página do curso ou de uma aula. O Studio captura o link de vídeo de cada aula e coloca todas na tabela, prontas para baixar."/>
+      <TextBlock Foreground="{DynamicResource StudioText}" TextWrapping="Wrap" Margin="0,5,0,0" FontSize="12" Text="Se o navegador pedir login, entre: a captura volta para o curso e começa sozinha. Use só em cursos que você tem direito de acessar."/>
+      <TextBlock Foreground="{DynamicResource StudioText}" Text="Endereço do curso ou da aula" FontWeight="SemiBold" Margin="0,10,0,3"/>
+      <TextBox x:Name="Url" Background="{DynamicResource StudioSurface}" Foreground="{DynamicResource StudioText}" BorderBrush="{DynamicResource StudioBorder}" Padding="6" AutomationProperties.Name="Endereço do curso ou da aula" ToolTip="https://... (página do curso ou de uma aula)"/>
       <WrapPanel Margin="0,8,0,0">
         <TextBlock Foreground="{DynamicResource StudioText}" Text="Navegador" VerticalAlignment="Center" Margin="0,0,8,0"/>
         <ComboBox x:Name="Browser" MinWidth="180" SelectedIndex="0" AutomationProperties.Name="Navegador"><ComboBoxItem Content="Google Chrome"/><ComboBoxItem Content="Microsoft Edge"/></ComboBox>

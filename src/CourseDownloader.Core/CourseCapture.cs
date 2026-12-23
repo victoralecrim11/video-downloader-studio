@@ -12,13 +12,16 @@ public sealed record CaptureEvent(string Kind, int Current = 0, int Total = 0, s
 {
     /// <summary>No "fim": posições das aulas que ficaram sem link.</summary>
     public IReadOnlyList<int> Missing { get; init; } = [];
+    /// <summary>No "navegador": a captura usa uma aba do curso que já estava aberta, em vez de abrir outra.</summary>
+    public bool ExistingTab { get; init; }
     /// <summary>No "fim": quando o primeiro link expira (ISO 8601), se o link informa.</summary>
     public DateTimeOffset? Expires { get; init; }
     public string Text => Kind switch
     {
-        "login" => "Faça login (se pedir) e abra uma aula com a lista de aulas visível na janela do navegador.",
+        "login" => "Procurando as aulas do curso. Se a plataforma pedir login, entre na janela do navegador.",
         "permissao" => $"Procurando seu login no {Title} já aberto. Se ele perguntar \"Permitir a depuração remota?\" (Allow remote debugging?), clique em Permitir (Allow).",
-        "navegador" => Ok ? $"Usando o {Title} que já estava aberto, numa aba nova. Não feche essa aba até o fim."
+        "navegador" => Ok ? $"Usando o {Title} que já estava aberto, " + (ExistingTab ? "na sua aba do curso. Não use nem feche essa aba até o fim; depois ela volta para a página em que estava."
+                : "numa aba nova, porque não havia aba da plataforma aberta. Não feche essa aba até o fim.")
             : $"Não deu para usar o navegador já aberto: {Error}. Abrindo uma janela própria.",
         "modulo" => $"Módulo {Current}: {Title} ({Total} aulas).",
         "lista" => $"{Total} aulas encontradas em {Title}.",
@@ -66,7 +69,7 @@ public static class CourseCapture
     public static readonly string[] Browsers = ["chrome", "msedge"];
     public const int MinimumNodeMajor = 20;
     public const string OpenBrowserLabel = "Usar o Chrome ou o Edge já aberto, com o meu login";
-    public const string OpenBrowserTip = "O Studio procura um Chrome ou Edge aberto com a depuração remota ativada e captura numa aba nova dele, sem novo login. O navegador pede sua permissão a cada captura. Se não encontrar, abre a janela própria do Studio.";
+    public const string OpenBrowserTip = "O Studio procura um Chrome ou Edge aberto com a depuração remota ativada e captura na aba do curso que já estiver aberta (sem nenhuma, abre uma nova), sem novo login. O navegador pede sua permissão a cada captura. Se não encontrar, abre a janela própria do Studio.";
     public const string OpenBrowserSetup = "Ative uma vez: cole este endereço na barra do navegador e marque \"Allow remote debugging for this browser instance\". Permita só capturas que você iniciou.";
     /// <summary>Página do navegador onde se ativa a depuração remota (ele não deixa outro programa abri-la).</summary>
     public static string OpenBrowserSetupUrl(string browser) => (browser == "msedge" ? "edge" : "chrome") + "://inspect/#remote-debugging";
@@ -105,7 +108,8 @@ public static class CourseCapture
             {
                 "login" => new(kind),
                 "permissao" => new(kind, Title: Str("nome")),
-                "navegador" => new(kind, Title: Str("nome"), Ok: root.TryGetProperty("aberto", out var open) && open.ValueKind == JsonValueKind.True, Error: Str("motivo")),
+                "navegador" => new(kind, Title: Str("nome"), Ok: root.TryGetProperty("aberto", out var open) && open.ValueKind == JsonValueKind.True, Error: Str("motivo")) {
+                    ExistingTab = root.TryGetProperty("abaExistente", out var tab) && tab.ValueKind == JsonValueKind.True },
                 "modulo" => new(kind, Int("pagina"), Int("aulas"), Str("nome")),
                 "lista" => new(kind, Total: Int("aulas"), Title: Str("curso")),
                 "inicio" => new(kind, Total: Int("total")),
@@ -286,7 +290,7 @@ public static class CourseCapture
     public static async Task<CaptureResult> RunAsync(CaptureOptions options, Version appVersion, bool removeDuplicateUrls,
         IProgress<string> log, IProgress<CaptureEvent> events, CancellationToken token)
     {
-        if (!IsValidUrl(options.Url, out _)) throw new FormatException("Cole o endereço (https://...) de uma aula do curso.");
+        if (!IsValidUrl(options.Url, out _)) throw new FormatException("Cole o endereço (https://...) do curso ou de uma aula.");
         var node = FindNode() ?? throw new NodeMissingException();
         var nodeVersion = await NodeVersionAsync(node, token);
         if (nodeVersion == null || nodeVersion.Major < MinimumNodeMajor) throw new NodeMissingException(nodeVersion);
@@ -329,7 +333,7 @@ public static class CourseCapture
                 string[] lines; lock (tail) lines = tail.ToArray();
                 throw new IOException(process.ExitCode switch
                 {
-                    3 => "A lista de aulas não apareceu. Abra uma aula do curso com a lista de aulas visível e tente de novo.",
+                    3 => "A lista de aulas não apareceu. Use o endereço da página do curso (a que mostra os módulos) ou de uma aula com a lista visível.",
                     4 => "Nenhuma aula teve link capturado (sem acesso ou player sem HLS/DASH).",
                     _ => "A captura falhou (código " + process.ExitCode + ")." + (lines.Length > 0 ? " " + lines[^1] : "")
                 });

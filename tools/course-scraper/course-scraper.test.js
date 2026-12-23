@@ -269,10 +269,34 @@ test("ponta a ponta: curso em níveis com seções em sanfona e próximo módulo
     res.writeHead(403); res.end();
   });
   playerOrigin = `http://localhost:${player.address().port}`;
+  let gated = false, plain = false;
   const site = await listen((req, res) => {
     const path = req.url.split("?")[0];
     const m = /^\/jornada\/curso\/sala\/nivel-(\d)/.exec(path) || /^\/classroom\/nivel-(\d)/.exec(path);
     res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+    // Página do curso como a da Rocketseat: níveis recolhidos, um certificado com cadeado e um "Continuar" no topo.
+    if (path === "/jornada/curso/conteudos" && !String(req.headers.cookie || "").includes("sessao=abc") && gated) {
+      res.end("<!doctype html><title>Entrar</title><form><input type=email><input type=password></form>" +
+        "<script>if (location.pathname !== '/entrar') location.replace('/entrar');</script>");
+      return;
+    }
+    if (path === "/entrar") {
+      res.end("<!doctype html><title>Entrar</title><form><input type=email><input type=password></form>" +
+        "<script>setTimeout(() => { document.cookie = 'sessao=abc; path=/'; location.href = '/inicio'; }, 2500);</script>");
+      return;
+    }
+    if (path === "/inicio") { res.end('<!doctype html><title>Início</title><a href="/jornada/outro/sala/a">Outro</a>'); return; }
+    if (path === "/jornada/curso/conteudos") {
+      res.end(`<!doctype html><title>Conteúdos | Curso em Níveis | Escola</title><main><h1>Curso em Níveis</h1><a href="/jornada/curso/sala/nivel-2/aula/22">Continuar</a>
+        ${[1, 2, 3].map((n) => `<div><button aria-expanded="false" data-n="${n}">NÍVEL ${n}<h3>Nome ${n}</h3><span>${n + 1} AULAS</span></button><div></div></div>`).join("")}
+        <div><button aria-expanded="true">NÍVEL 4<h3>Certificado final</h3></button><a href="/jornada/curso/sala/certificado">Certificado</a></div></main>
+        <script>for (const b of document.querySelectorAll("button[data-n]")) b.onclick = () => {
+          for (const o of document.querySelectorAll("button[data-n]")) { const on = o === b; o.setAttribute("aria-expanded", on);
+            o.nextElementSibling.innerHTML = on && LINKS ? '<a href="/jornada/curso/sala/nivel-' + o.dataset.n + '/grupo/g/aula/1">Aulas</a>' : on ? '<button onclick="location.href=\\'/jornada/curso/sala/nivel-' + o.dataset.n + '\\'"><span>Introdução</span><span>00:01:00</span></button><button><span>Outra aula</span><span>00:02:00</span></button>' : ""; }
+        };</script>`.replace("LINKS", String(!plain)).replace(plain ? /<a href[^>]*>(Continuar|Certificado)<\/a>/g : /$^/, ""));
+      return;
+    }
+    if (path === "/jornada/curso/sala/certificado") { res.end("<!doctype html><title>Certificado</title><p>Conclua o curso.</p>"); return; }
     if (path === "/journey/curso/contents") {
       res.end(`<!doctype html><title>Curso em Níveis</title><h1>Conteúdos</h1>${[1, 2, 3].map((n) => `<a href="/jornada/curso/sala/nivel-${n}">Nível ${n}</a>`).join("")}
         <a href="/jornada/outro-curso/visao-geral">Outro curso</a>`);
@@ -293,6 +317,20 @@ test("ponta a ponta: curso em níveis com seções em sanfona e próximo módulo
   assert.deepEqual(aulas.map((a) => a.modulo), ["Nível 1", "Nível 1", "Nível 1", "Nível 1", "Nível 1", "Nível 2", "Nível 2", "Nível 3", "Nível 3"]);
   assert.deepEqual(aulas.map((a) => new URL(a.url).pathname), [11, 12, 13, 14, 15, 21, 22, 31, 32].map((n) => `/v/${n}/playlist.m3u8`));
 
+  // Só com o endereço da página do curso: abre cada nível recolhido e chega às mesmas aulas, na mesma ordem.
+  const lean = (list) => list.map((a) => [a.ordem, a.titulo, a.modulo, new URL(a.url).pathname]);
+  const contents = [base[0].replace("/sala/nivel-1", "/conteudos"), ...base.slice(1)];
+  const all = path.join(tmp, "conteudos.json");
+  gated = true; // e com o login no caminho: a plataforma leva para a página inicial, e o scraper volta para o curso
+  assert.equal(await cs.main([...contents, "--login", "--tempo-lista", "60", "--saida", all]), 0);
+  const fromContents = JSON.parse(fs.readFileSync(all, "utf8"));
+  assert.equal(fromContents.curso, "Curso em Níveis");
+  assert.deepEqual(lean(fromContents.aulas), lean(aulas));
+  gated = false; plain = true; // níveis sem links: entra pela primeira aula
+  const clicked = path.join(tmp, "sem-links.json");
+  assert.equal(await cs.main([...contents, "--login", "--tempo-lista", "60", "--aulas", "1,9", "--saida", clicked]), 0);
+  assert.deepEqual(lean(JSON.parse(fs.readFileSync(clicked, "utf8")).aulas), lean([aulas[0], aulas[8]]));
+
   // Só a primeira página, com as seções como módulos.
   const one = path.join(tmp, "um.json");
   assert.equal(await cs.main([...base, "--saida", one, "--so-esta-pagina", "--aulas", "3"]), 0);
@@ -306,6 +344,13 @@ test("pageModule e sameCourse", () => {
   assert.ok(cs.sameCourse("https://a.com/jornada/x/sala/1", "https://a.com/jornada/x/sala/2"));
   assert.ok(!cs.sameCourse("https://a.com/jornada/x/sala/1", "https://a.com/jornada/y/visao-geral"));
   assert.ok(!cs.sameCourse("https://a.com/jornada/x/sala/1", "https://b.com/jornada/x/sala/2"));
+});
+
+test("courseModules: só módulos deste curso, no molde mais comum", () => {
+  const at = "https://a.com/jornada/x/conteudos";
+  assert.deepEqual(cs.courseModules(["https://a.com/jornada/x/sala/1/aula/9", "https://a.com/jornada/x/sala/2", "https://a.com/jornada/x/sala/1", "https://a.com/jornada/y/sala/3",
+    "https://a.com/jornada/x/forum/topico", "https://a.com/inicio", ""], at), ["https://a.com/jornada/x/sala/1", "https://a.com/jornada/x/sala/2"]);
+  assert.deepEqual(cs.courseModules(["https://a.com/jornada/x/sala/1"], "https://a.com/"), []);
 });
 
 test("moduleKey e orderModules", () => {
@@ -330,7 +375,17 @@ test("userDataDir, activePort e sameSite", () => {
 });
 
 const chromium = process.env.COURSE_SCRAPER_CHROMIUM;
-test("navegador já aberto: usa a sessão dele numa aba nova e deixa as outras abas em paz",
+test("tabRank: aula, curso, plataforma", () => {
+  const url = "https://app.escola.com/jornada/x/sala/1";
+  assert.equal(cs.tabRank("https://app.escola.com/jornada/x/sala/1?t=9#a", url), 3);
+  assert.equal(cs.tabRank("https://app.escola.com/jornada/x/sala/2", url), 2);
+  assert.equal(cs.tabRank("https://app.escola.com/inicio", url), 1);
+  assert.equal(cs.tabRank("https://blog.escola.com/jornada/x/sala/1", url), 0);
+  assert.equal(cs.tabRank("chrome://newtab/", url), 0);
+  assert.equal(cs.tabRank("", url), 0);
+});
+
+test("navegador já aberto: captura na aba do curso e a devolve; sem ela, usa uma aba nova e a fecha",
   { skip: (!hasPlaywright() && "playwright-core não instalado") || (!chromium && "defina COURSE_SCRAPER_CHROMIUM") || (process.platform !== "linux" && "só Linux") }, async (t) => {
   let playerOrigin = "";
   const player = await listen((req, res) => {
@@ -349,7 +404,8 @@ test("navegador já aberto: usa a sessão dele numa aba nova e deixa as outras a
       return;
     }
     res.writeHead(200, headers);
-    res.end(String(req.headers.cookie || "").includes("sessao=abc") ? COURSE_HTML.replace("PLAYER", playerOrigin) : HOME_HTML);
+    const opened = req.url.endsWith("/2") ? 'open(2, "Instalando o ambiente");' : 'open(1, "Boas-vindas");';
+    res.end(String(req.headers.cookie || "").includes("sessao=abc") ? COURSE_HTML.replace("PLAYER", playerOrigin).replace('open(1, "Boas-vindas");', opened) : HOME_HTML);
   });
   const origin = `http://127.0.0.1:${site.address().port}`;
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "scraper-aberto-"));
@@ -367,22 +423,56 @@ test("navegador já aberto: usa a sessão dele numa aba nova e deixa as outras a
   for (let i = 0; i < 100 && !fs.existsSync(portFile); i++) await new Promise((r) => setTimeout(r, 100));
   const port = cs.activePort(fs.readFileSync(portFile, "utf8"));
   const tabs = async () => (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).filter((x) => x.type === "page").map((x) => x.url);
-  for (let i = 0; i < 50 && !(await tabs()).includes(`${origin}/outra`); i++) await new Promise((r) => setTimeout(r, 100));
+  const waitTabs = async (n) => { for (let i = 0; i < 50 && (await tabs()).filter((u) => u.startsWith("http")).length !== n; i++) await new Promise((r) => setTimeout(r, 100)); };
+  await waitTabs(1); // o modo sem janela só aceita um endereço ao iniciar
+  const open = (url) => fetch(`http://127.0.0.1:${port}/json/new?${encodeURIComponent(url)}`, { method: "PUT" });
+  await open(`${origin}/curso/aula/2`); await waitTabs(2);
+  const targets = async () => (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).filter((x) => x.type === "page").map((x) => `${x.id} ${x.url}`).sort();
+  const opened = await targets();
 
   const out = path.join(tmp, "curso.json");
   const args = [`${origin}/curso/aula/1`, "--login", "--navegador-aberto", "--eventos", "--perfil", path.join(tmp, "perfil"), "--tempo", "8", "--pausa", "0.1", "--saida", out];
-  const lines = [], original = console.log;
-  console.log = (m) => lines.push(String(m));
-  let code;
-  try { code = await cs.main(args); } finally { console.log = original; }
-  assert.equal(code, 0);
-  const events = lines.filter((l) => l.startsWith(cs.EVENT_PREFIX)).map((l) => JSON.parse(l.slice(cs.EVENT_PREFIX.length)));
-  assert.deepEqual(events.slice(0, 2), [{ tipo: "permissao", nome: "Google Chrome" }, { tipo: "navegador", nome: "Google Chrome", aberto: true, motivo: "" }]);
+  let lines = [];
+  const capture = async (list) => {
+    lines = [];
+    const original = console.log;
+    console.log = (m) => lines.push(String(m));
+    try { return await cs.main(list); } finally { console.log = original; }
+  };
+  const browserEvents = () => lines.filter((l) => l.startsWith(cs.EVENT_PREFIX)).map((l) => JSON.parse(l.slice(cs.EVENT_PREFIX.length))).slice(0, 2);
+  assert.equal(await capture(args), 0);
+  assert.deepEqual(browserEvents(), [{ tipo: "permissao", nome: "Google Chrome" }, { tipo: "navegador", nome: "Google Chrome", aberto: true, abaExistente: true, motivo: "" }]);
   assert.ok(lines.some((l) => l.includes("onde a plataforma do curso já está aberta")));
   const aulas = JSON.parse(fs.readFileSync(out, "utf8")).aulas;
   assert.deepEqual(aulas.map((a) => new URL(a.url).pathname), ["/v/1/playlist.m3u8", "/v/2/playlist.m3u8", "/v/4/playlist.m3u8"]);
   assert.ok(!fs.existsSync(path.join(tmp, "perfil"))); // não abriu a janela própria
-  assert.deepEqual(await tabs(), [`${origin}/outra`]); // só a aba da captura fechou
+  assert.deepEqual(await targets(), opened); // nenhuma aba nova nem fechada, e a do curso voltou para a aula 2
+
+  // Parar no meio (o Studio fecha a entrada do processo): a aba também volta, e continua aberta.
+  const child = spawn(process.execPath, [path.join(__dirname, "course-scraper.js"), ...args, "--pausa", "3", "--parar-pela-entrada"], { stdio: ["pipe", "pipe", "ignore"] });
+  const ended = new Promise((resolve) => child.once("exit", resolve));
+  await new Promise((resolve) => { let text = ""; child.stdout.on("data", (d) => { text += d; if (text.includes('"tipo":"aula"')) resolve(); }); child.once("exit", resolve); });
+  const stopping = Date.now();
+  child.stdin.end();
+  assert.equal(await ended, 130);
+  assert.ok(Date.now() - stopping < 5000);
+  assert.deepEqual(await targets(), opened);
+
+  // Sem aba do curso, vale outra da mesma plataforma, que também volta para onde estava.
+  const close = async (url) => { for (const x of await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()) if (x.url === url) await fetch(`http://127.0.0.1:${port}/json/close/${x.id}`); };
+  await close(`${origin}/curso/aula/2`); await waitTabs(1);
+  const left = await targets();
+  assert.equal(await capture([...args, "--aulas", "1"]), 0);
+  assert.equal(browserEvents()[1].abaExistente, true);
+  assert.deepEqual(await targets(), left);
+
+  // Nenhuma aba da plataforma: abre uma nova e fecha só ela.
+  await open(`${playerOrigin}/embed/9`); await waitTabs(2);
+  await close(`${origin}/outra`); await waitTabs(1);
+  const foreign = await targets();
+  assert.equal(await capture([...args, "--aulas", "1"]), 0);
+  assert.equal(browserEvents()[1].abaExistente, false);
+  assert.deepEqual(await targets(), foreign);
 });
 
 test("navegador já aberto: arquivo de porta que sobrou não conta", async (t) => {

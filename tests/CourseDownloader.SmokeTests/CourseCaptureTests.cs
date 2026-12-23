@@ -28,6 +28,9 @@ internal static class CourseCaptureTests
             "Capture keeps modules and skips the open browser only when asked");
         var open = CourseCapture.ParseEvent("::studio::{\"tipo\":\"navegador\",\"nome\":\"Microsoft Edge\",\"aberto\":true,\"motivo\":\"\"}");
         var own = CourseCapture.ParseEvent("::studio::{\"tipo\":\"navegador\",\"nome\":\"Google Chrome\",\"aberto\":false,\"motivo\":\"sem resposta\"}");
+        var reused = CourseCapture.ParseEvent("::studio::{\"tipo\":\"navegador\",\"nome\":\"Google Chrome\",\"aberto\":true,\"abaExistente\":true,\"motivo\":\"\"}");
+        check(reused is { Ok: true, ExistingTab: true } && reused.Text.Contains("na sua aba do curso", StringComparison.Ordinal) && open is { ExistingTab: false } && open.Text.Contains("aba nova", StringComparison.Ordinal),
+            "Capture tells whether it uses the course tab that was already open");
         check(open is { Ok: true } && open.Text.StartsWith("Usando o Microsoft Edge", StringComparison.Ordinal) && own is { Ok: false } && own.Text.Contains("sem resposta. Abrindo", StringComparison.Ordinal) &&
               CourseCapture.ParseEvent("::studio::{\"tipo\":\"permissao\",\"nome\":\"Google Chrome\"}")?.Text.Contains("Google Chrome", StringComparison.Ordinal) == true,
             "Capture tells which browser is used and why it fell back");
