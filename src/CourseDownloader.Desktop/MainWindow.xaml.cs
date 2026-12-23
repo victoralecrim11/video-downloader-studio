@@ -1252,18 +1252,31 @@ public partial class MainWindow : Window
             throw new IOException("Já existe um compilado com o nome previsto. Renomeie ou mova o arquivo existente antes de gerar outro.");
         var ffmpeg = EnginePaths.ResolveFFmpeg();
         PauseButton.IsEnabled = ResumeButton.IsEnabled = StopLiveButton.IsEnabled = false;
+        var (maximum, value, compiling) = (Progress.Maximum, Progress.Value, true);
         Progress.IsIndeterminate = true;
         try
         {
             for (int i = 0; i < jobs.Count; i++)
             {
                 var prefix = $"Compilado {i+1}/{jobs.Count}: ";
-                var progress = new Progress<string>(s => { if (!token.IsCancellationRequested && Progress.IsIndeterminate) Summary.Text = prefix + s; });
+                var progress = new Progress<CompilationProgress>(s =>
+                {
+                    if (token.IsCancellationRequested || !compiling) return;
+                    Summary.Text = prefix + s.Message;
+                    StudioCounters.RenderText(Metrics, s.Metrics);
+                    Progress.IsIndeterminate = s.Percent == null;
+                    if (s.Percent is { } percent) { Progress.Maximum = 100; Progress.Value = percent; }
+                });
                 await VideoCompiler.CompileAsync(ffmpeg,jobs[i],height,token,progress);
             }
             Summary.Text = $"{jobs.Count} compilado(s) gerado(s) em .compilados. Aulas individuais preservadas.";
         }
-        finally { Progress.IsIndeterminate = false; }
+        finally
+        {
+            compiling = false;
+            Progress.IsIndeterminate = false; Progress.Maximum = maximum; Progress.Value = value;
+            StudioCounters.RenderText(Metrics, "Ativos: 0 | Velocidade medida: — | Restante dos ativos: —");
+        }
     }
     private async void CompileExistingClick(object sender, RoutedEventArgs e)
     {

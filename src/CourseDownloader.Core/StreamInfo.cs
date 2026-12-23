@@ -13,6 +13,7 @@ internal sealed record StreamInfo(string Video, string? Audio, bool Rotated)
 {
     private static readonly Regex Stream = new(@"^\s*Stream #0:\d+.*?: (?<kind>Video|Audio): (?<text>.+)$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private static readonly Regex Dimensions = new(@", (?<width>\d{2,5})x(?<height>\d{2,5})\b", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    private static readonly Regex PixelAspect = new(@"\bSAR (\d+:\d+)", RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private static readonly Regex AudioLayout = new(@"^(?<codec>\w+(?: \([^)/]+\))?).*?, (?<rate>\d+) Hz, (?<layout>[^,]+)", RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     /// <summary>H.264 de 8 bits 4:2:0, o vídeo que qualquer player de MP4 reproduz.</summary>
@@ -24,6 +25,9 @@ internal sealed record StreamInfo(string Video, string? Audio, bool Rotated)
     /// <summary>Codec, taxa e canais do áudio, sem a taxa de bits, que varia de aula para aula.</summary>
     public string? AudioFormat => Audio != null && AudioLayout.Match(Audio) is { Success: true } m
         ? $"{m.Groups["codec"].Value}|{m.Groups["rate"].Value}|{m.Groups["layout"].Value.Trim()}" : null;
+
+    /// <summary>Tamanho, proporção do pixel e faixa de cores: o que precisa ser igual em todo o vídeo de um MP4.</summary>
+    public string Frame => $"{Width}x{Height}|{(PixelAspect.Match(Video) is { Success: true } m ? m.Groups[1].Value : "1:1")}|{(Video.Contains(", yuvj", StringComparison.Ordinal) ? "full" : "tv")}";
 
     private int Dimension(string name) => Dimensions.Match(Video) is { Success: true } m ? int.Parse(m.Groups[name].Value, CultureInfo.InvariantCulture) : 0;
 
@@ -50,14 +54,14 @@ internal sealed record StreamInfo(string Video, string? Audio, bool Rotated)
     }
 
     /// <summary>
-    /// Faixas de um arquivo local e os parâmetros H.264 (SPS e PPS) do primeiro quadro. Dois vídeos só podem ser
-    /// emendados sem recodificar quando esses parâmetros são idênticos, porque o MP4 guarda um único conjunto.
+    /// Faixas e duração de um arquivo local e os parâmetros H.264 (SPS e PPS) do primeiro quadro. Um vídeo só pode
+    /// ser emendado sem recodificar quando começa por um quadro IDR com esses parâmetros.
     /// </summary>
-    public static async Task<(StreamInfo Info, string? Parameters)?> ProbeFileAsync(string ffmpeg, string path, CancellationToken token)
+    public static async Task<(StreamInfo Info, string? Parameters, double Seconds)?> ProbeFileAsync(string ffmpeg, string path, CancellationToken token)
     {
         var (exitCode, data, log) = await RunAsync(ffmpeg, ["-hide_banner", "-nostdin", "-i", path, "-map", "0:v:0", "-c:v", "copy",
             "-frames:v", "1", "-bsf:v", "h264_mp4toannexb", "-f", "h264", "pipe:1"], token).ConfigureAwait(false);
-        return Parse(log) is { } info ? (info, exitCode == 0 ? ParameterSets(data) : null) : null;
+        return Parse(log) is { } info ? (info, exitCode == 0 ? ParameterSets(data) : null, UploadPreflight.ParseDuration(log)?.TotalSeconds ?? 0) : null;
     }
 
     /// <summary>SPS e PPS que antecedem um quadro IDR, em hexadecimal; null se o fluxo não começa por eles.</summary>
