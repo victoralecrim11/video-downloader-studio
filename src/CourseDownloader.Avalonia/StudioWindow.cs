@@ -687,8 +687,8 @@ public sealed class StudioWindow : Window
         WindowFocus.Track(this);
         dialog.Show(this);
         try{await closed.Task;}finally{captureDialog=null;}
+        WindowFocus.BringToFront(this); // com ou sem aulas capturadas: volta para o Studio, não para o navegador nem para a área de trabalho
         if(dialog.Result is not {} result)return;
-        WindowFocus.BringToFront(this); // o navegador fechou: volta para o Studio, não para a área de trabalho
         if(operation!=null){status.Text="Captura descartada: há uma operação em andamento. Capture de novo quando ela terminar.";return;}
         if(rows.Count>0&&!await ConfirmAction("Importar captura",$"Substituir a lista atual por {result.Manifest.Aulas.Count} aulas de {result.Manifest.Curso}? Nenhum vídeo será excluído.","Substituir"))
         {status.Text="Captura descartada; a lista atual foi mantida.";return;}

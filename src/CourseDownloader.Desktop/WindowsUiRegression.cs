@@ -112,6 +112,41 @@ internal static class WindowsUiRegression
         }
         finally{if(!other.HasExited)other.Kill();window.WindowState=oldState;Layout(window);}
     }
+    /// <summary>Fechar a janela de captura (Fechar ou X, com ou sem captura antes) devolve o Studio, com o navegador aberto por cima dele.</summary>
+    internal static void VerifyCaptureClose(Window window,Func<CaptureWindow> open)
+    {
+        var oldState=window.WindowState;
+        try
+        {
+            foreach(var state in new[]{WindowState.Maximized,WindowState.Normal})
+            foreach(var minimized in new[]{false,true})
+            foreach(var afterCapture in new[]{false,true})
+            foreach(var button in new[]{true,false})
+            {
+                var scenario=$"{state}, minimized={minimized}, afterCapture={afterCapture}, button={button}";
+                window.WindowState=state;WindowFocus.BringToFront(window);Layout(window);
+                var capture=open();Layout(capture);
+                using var other=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("notepad.exe"){UseShellExecute=false})!;
+                try
+                {
+                    for(var i=0;i<100&&other.MainWindowHandle==IntPtr.Zero;i++){Thread.Sleep(100);other.Refresh();}
+                    Require(other.MainWindowHandle!=IntPtr.Zero,"The covering window did not open.");
+                    if(minimized){window.WindowState=WindowState.Minimized;Layout(window);}
+                    // Depois de falhar ou cancelar, a captura se traz para a frente; senão, a pessoa clica nela.
+                    if(afterCapture||minimized)WindowFocus.BringToFront(capture);else capture.Activate();
+                    Layout(capture);
+                    if(button)((Button)capture.FindName("CloseButton")).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                    else capture.Close();
+                    Layout(window);Thread.Sleep(200);Layout(window);
+                    Require(!capture.IsVisible,$"Capture window still open ({scenario}).");
+                    Require(window.IsVisible&&window.WindowState==state,$"Studio gone after closing the capture window: {window.WindowState} ({scenario}).");
+                    Require(WindowFocus.IsAbove(window,other.MainWindowHandle),$"Studio left behind another program after closing the capture window ({scenario}).");
+                }
+                finally{if(!other.HasExited)other.Kill();if(capture.IsVisible)capture.Close();}
+            }
+        }
+        finally{window.WindowState=oldState;Layout(window);}
+    }
     internal static void Verify(Window window,TabControl tabs,Action<bool> theme,FrameworkElement extension,FrameworkElement youtube,bool originalTheme)
     {
         var oldWidth=window.Width;var oldHeight=window.Height;var oldState=window.WindowState;var oldTab=tabs.SelectedIndex;
