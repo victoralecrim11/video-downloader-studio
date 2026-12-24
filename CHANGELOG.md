@@ -2,6 +2,11 @@
 
 Versões publicadas do Video Downloader Studio, da mais nova para a mais antiga. Depois de cada release, o workflow **Changelog e README** acrescenta a versão aqui e atualiza o README. Números que faltam na sequência não tiveram release própria: as mudanças saíram na versão seguinte.
 
+## 1.1.63 - 24/12/2026
+
+- Cria o changelog com todas as versões publicadas e passa a registrar cada nova versão nele e no README automaticamente. ([#82](https://github.com/victoralecrim11/video-downloader-studio/pull/82))
+- Atualiza o README e os guias do Studio, da extensão, do Linux, do YouTube e das atualizações. ([#82](https://github.com/victoralecrim11/video-downloader-studio/pull/82))
+
 ## 1.1.62 - 24/12/2026
 
 - Traz o módulo de cada aula sempre na coluna **Módulo da aula** e no JSON do curso, quando a plataforma mostra a divisão. ([#81](https://github.com/victoralecrim11/video-downloader-studio/pull/81))
