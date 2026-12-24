@@ -1,0 +1,58 @@
+name: Changelog e README
+# Depois de cada release, registra a versão no CHANGELOG.md e atualiza o README na main.
+# O push usa o GITHUB_TOKEN, que não dispara outros workflows: não gera nova release.
+on:
+  workflow_run:
+    workflows: ['Prepare official release (automatic or manual)']
+    branches: [main]
+    types: [completed]
+  workflow_dispatch:
+permissions:
+  contents: write
+  pull-requests: read
+concurrency:
+  group: studio-changelog
+  cancel-in-progress: false
+jobs:
+  record:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_branch == 'main' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/heads/main
+          fetch-depth: 0
+      - name: Record published versions
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          # A commit on top of a merge still waiting for its release would make prepare-release
+          # treat that merge as superseded. Its own release records every missing version.
+          if [[ -n "$(git diff --name-only "$tag" HEAD -- . ':(exclude)README.md' ':(exclude)CHANGELOG.md')" ]]; then
+            echo "::notice::main is ahead of $tag; the next release will update the changelog."
+            exit 0
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$RUNNER_TEMP/releases.json"
+          gh api "repos/$GITHUB_REPOSITORY/pulls?state=closed&base=main&sort=updated&direction=desc&per_page=100" > "$RUNNER_TEMP/pulls.json"
+          version="$(python3 scripts/update-changelog.py --releases "$RUNNER_TEMP/releases.json" --pulls "$RUNNER_TEMP/pulls.json")"
+          if git diff --quiet; then
+            echo "Version $version is already recorded."
+            exit 0
+          fi
+          base="$(git rev-parse HEAD)"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "docs: registrar a versão $version no changelog" -m "Changelog-Release: v$version" -- CHANGELOG.md README.md
+          if ! git push origin HEAD:refs/heads/main; then
+            current="$(git ls-remote origin refs/heads/main | cut -f1)"
+            [[ -n "$current" && "$current" != "$base" ]] || { echo "Push refused." >&2; exit 1; }
+            echo "::notice::main moved during the update; the next release will update the changelog."
+          fi

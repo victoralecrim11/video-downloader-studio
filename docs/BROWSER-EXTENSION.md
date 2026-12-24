@@ -1,4 +1,8 @@
-# Video Downloader Capture — Chrome, Edge e Chromium (0.3.0)
+# Video Downloader Capture — Chrome, Edge e Chromium
+
+A versão atual está no `manifest.json` da extensão e no [README](../README.md#funcionalidades). Este guia vale para a 0.4.2 ou mais nova.
+
+Para capturar um curso inteiro, o botão **Capturar curso pelo navegador** do Studio costuma ser mais simples: não precisa instalar a extensão nem aprovar cada origem. Veja o [guia do Studio](COURSE-STUDIO.md#capturar-curso-pelo-navegador).
 
 ## Instalação e atualização
 
@@ -6,10 +10,19 @@ Use somente em dispositivos e navegadores onde a instalação seja autorizada.
 
 1. Prefira o ZIP `video-downloader-capture-chrome-edge.zip` nas [releases oficiais](https://github.com/victoralecrim11/video-downloader-studio/releases); para testes, baixe o artefato `video-downloader-capture-chrome-edge` de uma execução aprovada do [CI](https://github.com/victoralecrim11/video-downloader-studio/actions/workflows/course-studio-ci.yml) ou use a pasta `extensions/course-downloader-capture` do checkout atualizado.
 2. Extraia o ZIP para uma pasta estável, com o manifest.json na raiz. Abra chrome://extensions, edge://extensions ou chromium://extensions. Habilite o modo de desenvolvedor, se permitido, e clique Carregar sem compactação.
-3. Se já instalada, atualize os arquivos na mesma pasta e clique Recarregar na página de extensões. Confirme a versão 0.3.0. A mudança de nome não altera o ID de uma instalação existente se recarregada no mesmo local. Aceite a nova permissão de downloads se o navegador solicitar; ela permite salvar as listas pelo gerenciador de downloads.
+3. Se já instalada, atualize os arquivos na mesma pasta e clique Recarregar na página de extensões. Confirme se o número da versão mudou. A mudança de nome não altera o ID de uma instalação existente se recarregada no mesmo local. Aceite a nova permissão de downloads se o navegador solicitar; ela permite salvar as listas pelo gerenciador de downloads.
 4. Copie o ID de 32 caracteres se quiser usar Native Messaging. Não altere políticas corporativas nem desative proteções.
 
-A versão 0.1.8 mudou apenas a identidade pública da extensão em relação à 0.1.7; mantenha a instalação existente para preservar o cache. A 0.2.0 acrescenta novos tipos de mídia, o formato do download e a página de configurações com origens permitidas (seções abaixo), sem pedir permissões novas no manifest. A 0.3.0 reconhece links sem extensão pelo Content-Type e repassa ao Studio os cabeçalhos da requisição (seção abaixo), também sem permissões novas.
+A versão 0.1.8 mudou apenas a identidade pública da extensão em relação à 0.1.7; mantenha a instalação existente para preservar o cache. A 0.2.0 acrescenta novos tipos de mídia, o formato do download e a página de configurações com origens permitidas (seções abaixo), sem pedir permissões novas no manifest. A 0.3.0 reconhece links sem extensão pelo Content-Type e repassa ao Studio os cabeçalhos da requisição (seção abaixo), também sem permissões novas. A 0.4.0 lê a estrutura do curso e guia a captura; a 0.4.1 sugere as origens do player ao ler a estrutura e aceita playlists que voltam do cache (304); a 0.4.2 mostra as origens ignoradas e explica por que a exportação sem capturas não funciona.
+
+## Estrutura do curso e captura guiada (0.4.0)
+
+1. Com a página do curso aberta, clique **Ler estrutura do curso**. A extensão lê módulos, títulos e links das aulas do JSON embutido na página ou, sem ele, da lista de links. Se a lista não for reconhecida, informe o **Seletor CSS dos links das aulas (opcional)**. A estrutura não contém links de vídeo.
+2. A leitura também preenche as origens do player e da CDN conhecidas (Bunny e Vimeo). Confira e clique **Iniciar nesta aba**: só então o navegador pede as permissões. Se o monitoramento já estava ativo, inicie de novo para incluir as origens.
+3. Abra as aulas e reproduza cada uma. **Abrir próxima aula pendente** leva à próxima sem captura. Cada playlist entra na aula aberta, uma por aula, na ordem do curso.
+4. Exporte ou envie ao Studio. A numeração do curso é mantida mesmo com aulas pendentes. **Limpar estrutura** apaga a estrutura e mantém as capturas.
+
+Ler a estrutura não captura os vídeos: para exportar TXT ou JSON é preciso ter ao menos uma aula capturada. Se uma playlist vier de uma origem fora da sessão, o popup mostra a origem e a contagem para você decidir se a adiciona.
 
 ## Tipos de mídia capturados (0.2.0)
 
@@ -42,7 +55,7 @@ O popup tem o campo **Formato do download no Studio**: MP4 (padrão), MKV, WebM,
 Abra **Gerenciar origens permitidas** no popup (ou Detalhes > Opções da extensão) para cadastrar servidores de player ou de mídia que você tem autorização para usar.
 
 1. Digite a origem, por exemplo `https://media.exemplo.com` (sem `https://` também é aceito), e clique **Adicionar e pedir permissão**. O navegador mostra o pedido de permissão só para essa origem; sem a sua confirmação nada é cadastrado.
-2. Somente `http://` ou `https://` com servidor e porta são aceitos. Caminhos, parâmetros, usuário, senha, curingas (`*`) e outros esquemas são recusados.
+2. Somente `http://` ou `https://` com servidor e porta são aceitos. Caminhos, parâmetros, usuário, senha, curingas (`*`) e outros esquemas são recusados neste cadastro. O curinga de um subdomínio, como `https://*.b-cdn.net`, só vale no campo de origens do popup, para a aba atual.
 3. A lista mostra se a permissão está concedida ou pendente (por exemplo, se foi revogada em chrome://extensions) e oferece **Conceder** e **Remover**. Remover também devolve a permissão ao navegador, exceto quando a origem é a página da captura ativa.
 4. As origens cadastradas entram no escopo quando você clica **Iniciar nesta aba**; o monitoramento continua manual e limitado à aba. O campo do popup segue disponível para origens usadas só naquela aba.
 
@@ -121,7 +134,7 @@ Na versão 0.1.7, as origens selecionadas no diagnóstico são salvas imediatame
 
 A versão 0.1.7 distingue permissões do navegador, escopo ativo da aba e contagem das linhas de diagnóstico. A autorização visual é restaurada apenas para a sessão ativa na mesma aba e origem; desmarcá-la pausa a sessão. A ausência de eventos não comprova ausência de mídia. Nenhum acesso adicional é concedido automaticamente.
 
-O painel de rede 0.1.7 distingue gravação confirmada, duplicata/resposta não elegível, falha de armazenamento e observações antigas. Os totais cobrem apenas as 40 linhas agregadas disponíveis da sessão, não todo o tráfego do navegador. Somente respostas HTTP 2xx elegíveis são aceitas. Não amplia permissões, não lê conteúdo protegido nem recupera requisições invisíveis ao navegador.
+O painel de rede 0.1.7 distingue gravação confirmada, duplicata/resposta não elegível, falha de armazenamento e observações antigas. Os totais cobrem apenas as 40 linhas agregadas disponíveis da sessão, não todo o tráfego do navegador. São aceitas respostas HTTP 2xx elegíveis e, desde a 0.4.1, `304 Not Modified`. Não amplia permissões, não lê conteúdo protegido nem recupera requisições invisíveis ao navegador.
 
 ## Teste de integração com o host nativo
 

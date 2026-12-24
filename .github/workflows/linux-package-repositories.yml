@@ -40,6 +40,7 @@ jobs:
         with:
           ref: ${{ github.event_name == 'pull_request' && github.sha || 'refs/heads/main' }}
           persist-credentials: false
+          fetch-depth: 0
       - name: Install repository tooling
         run: |
           set -euo pipefail
@@ -67,13 +68,14 @@ jobs:
         run: |
           set -euo pipefail
           approved_commit=$(cat "$RUNNER_TEMP/studio-release/commit")
-          checkout_commit=$(git rev-parse HEAD)
-          if [[ "$EVENT" != pull_request && "$ENABLED" == true && "$approved_commit" == "$checkout_commit" ]]; then
+          # changelog.yml may already have recorded the release on top of its commit.
+          changed=$(git diff --name-only "$approved_commit" HEAD -- . ':(exclude)README.md' ':(exclude)CHANGELOG.md')
+          if [[ "$EVENT" != pull_request && "$ENABLED" == true && -z "$changed" ]]; then
             echo publish=true >> "$GITHUB_OUTPUT"
           else
             echo publish=false >> "$GITHUB_OUTPUT"
             echo "Validation only; production signing and deployment are disabled."
-            if [[ "$approved_commit" != "$checkout_commit" ]]; then
+            if [[ -n "$changed" ]]; then
               echo "The approved release is older than the checkout; do not publish candidate packaging."
             fi
           fi

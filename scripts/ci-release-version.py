@@ -10,6 +10,8 @@ ANCHOR = "3c8530a945bda5c6bc8b19ccdcd64d459f24e155"
 BASE = (1, 1, 1)
 PROJECTS = ("Directory.Build.props", "src/CourseDownloader.Desktop/CourseDownloader.Desktop.csproj",
             "src/CourseDownloader.Avalonia/CourseDownloader.Avalonia.csproj")
+# Commits from changelog.yml only record a version that is already published.
+CHANGELOG_COMMIT = "^Changelog-Release: "
 PATTERN = re.compile(r"(<(?:Version|AppVersion)>)([0-9]+\.[0-9]+\.[0-9]+)(</(?:Version|AppVersion)>)")
 
 def version_for(history, anchor=ANCHOR, base=BASE):
@@ -22,12 +24,16 @@ def version_for(history, anchor=ANCHOR, base=BASE):
         raise ValueError("Patch exceeds assembly version range; establish a new version epoch")
     return f"{base[0]}.{base[1]}.{patch}"
 
+def release_history(root=ROOT):
+    return subprocess.check_output(
+        ["git", "-C", str(root), "rev-list", "--first-parent", "--invert-grep", f"--grep={CHANGELOG_COMMIT}", "HEAD"],
+        text=True).splitlines()
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--apply", action="store_true")
     args = parser.parse_args()
-    history = subprocess.check_output(["git", "-C", str(ROOT), "rev-list", "--first-parent", "HEAD"], text=True).splitlines()
-    version = version_for(history)
+    version = version_for(release_history())
     if args.apply:
         projects = []
         for path in PROJECTS:

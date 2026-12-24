@@ -2,7 +2,7 @@
 
 O Studio mantém o mesmo aplicativo e identificador de pacote em todos os formatos. Os repositórios abaixo são próprios do projeto, não fazem parte dos repositórios oficiais das distribuições.
 
-**Situação (13/12/2026):** ativos e publicados em https://victoralecrim11.github.io/video-downloader-studio/ desde a v1.1.25. A workflow `Signed Linux package repositories` roda depois de cada release estável, instala o pacote pelos repositórios em contêineres Arch, Debian 13, Ubuntu 24.04 e Fedora 44 (sem desligar verificação de assinatura) e só então publica no GitHub Pages. Fingerprint da chave de assinatura:
+**Situação:** ativos e publicados em https://victoralecrim11.github.io/video-downloader-studio/ desde a v1.1.25. A workflow `Signed Linux package repositories` roda depois de cada release estável, instala o pacote pelos repositórios em contêineres Arch, Debian 13, Ubuntu 24.04 e Fedora 44 (sem desligar verificação de assinatura) e só então publica no GitHub Pages. Fingerprint da chave de assinatura:
 
 ```text
 A082E68B63055EDF5AAA062957FFA837E15AB2FA
@@ -37,7 +37,7 @@ O script recusa chave diferente, instala apenas a chave pública e configura o g
 | Fedora (RPM) | Só informa se há versão nova; não instala RPM | `sudo dnf upgrade --refresh video-downloader-studio` |
 | Binário portátil / TAR.GZ / AppImage | Substitui ou extrai sem sudo | Não se aplica |
 
-Nas instalações por pacote, o botão **Copiar comando de atualização** (aba Configurações) copia o comando certo para o terminal. O terminal gráfico usado pelo atualizador interno é procurado entre konsole, gnome-terminal, xfce4-terminal e xterm; se nenhum existir, use o comando do terminal.
+Nas instalações por pacote, o botão **Copiar comando de atualização** (aba Configurações) copia o comando certo para o terminal. O terminal gráfico usado pelo atualizador interno é procurado entre konsole, gnome-terminal, ptyxis, kgx, xfce4-terminal e xterm; se nenhum existir, use o comando do terminal.
 
 Para atualizar uma instalação nativa já existente, não é necessário desinstalá-la: o gerenciador migra o pacote antigo para video-downloader-studio. Em Arch/CachyOS, aceite a substituição em pacman -Syu. Em APT, sudo apt full-upgrade instala o novo pacote via pacote transitório; em Fedora, sudo dnf upgrade usa Obsoletes. O caminho /opt/course-downloader-studio, os dados e o comando antigo continuam compatíveis. O novo comando é video-downloader-studio. Não apague a pasta de dados do usuário. Em caso de metadados desatualizados após nova publicação, atualize os índices (`--refresh` no DNF, `apt update` no APT) e tente novamente. A chave não é importada automaticamente sem verificação do fingerprint.
 
@@ -49,7 +49,7 @@ Desinstale com sudo pacman -R video-downloader-studio, sudo apt remove video-dow
 
 Estes passos já foram concluídos (chave dedicada, secret, variáveis e GitHub Pages); ficam aqui para rotação de chave ou recriação do site. A workflow `Signed Linux package repositories` valida com uma chave descartável nas PRs; não publica nem usa o segredo de produção nelas.
 
-1. Em Settings > Pages > Build and deployment, escolha GitHub Actions. A URL planejada é https://victoralecrim11.github.io/video-downloader-studio/.
+1. Em Settings > Pages > Build and deployment, escolha GitHub Actions. O site fica em https://victoralecrim11.github.io/video-downloader-studio/.
 2. Gere uma chave OpenPGP RSA 3072 ou superior dedicada exclusivamente à assinatura dos pacotes (assinatura SHA-256, chave v4 compatível com RPM). Mantenha backup seguro, plano de revogação/rotação e limite o acesso às configurações do repositório. Não use uma chave pessoal. O processo automatizado requer uma chave de assinatura utilizável sem interação; proteja sua cópia privada e jamais a grave no Git.
 3. Crie o secret de Actions `STUDIO_PACKAGE_REPO_SIGNING_KEY` com a chave privada ASCII-armored. Crie a variável `STUDIO_PACKAGE_REPO_KEY_FINGERPRINT` com o fingerprint completo (40 caracteres hexadecimais). Não envie a chave privada por chat ou logs.
 4. Após revisar e aprovar os formatos e seus avisos de terceiros, crie a variável `STUDIO_PACKAGE_REPOS_ENABLED` com valor `true`. Execute a workflow manualmente na main ou aguarde a conclusão de uma publicação oficial. A configuração das aprovações de licenças de releases continua separada; somente releases estáveis já aprovadas são usadas.
@@ -61,4 +61,4 @@ A workflow é acionada por workflow_run após a automação de release (eventos 
 
 O pacote declara as bibliotecas nativas do .NET, inclusive ICU (76/74/72), OpenSSL, Kerberos e zlib. A validação sem publicação recompõe Arch e DEB usando o empacotador candidato e o TAR.GZ oficial verificado; não altera releases publicadas. A publicação usa exclusivamente o DEB da release oficial e recusa metadados sem a dependência ICU. Mudanças na política de empacotamento exigem nova revisão do fingerprint de licenças.
 
-A publicação de produção só ocorre quando o commit da última release oficial corresponde ao checkout utilizado para construir os repositórios. Enquanto a revisão de uma versão nova estiver pendente, a execução apenas valida os pacotes candidatos com uma chave descartável e preserva o site já publicado.
+A publicação de produção só ocorre quando o commit da última release oficial corresponde ao checkout utilizado para construir os repositórios. Diferenças só no README.md e no CHANGELOG.md, gravadas pelo registro automático de versões, são aceitas. Enquanto a revisão de uma versão nova estiver pendente, a execução apenas valida os pacotes candidatos com uma chave descartável e preserva o site já publicado.

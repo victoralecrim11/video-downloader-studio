@@ -3,7 +3,7 @@
 Alternativa à extensão **Video Downloader Capture**. Abre o curso num navegador controlado pelo Playwright,
 lê a lista de aulas da tela, abre aula por aula e registra pela rede, inclusive dentro do iframe do player
 (por exemplo Bunny: `iframe.mediadelivery.net` e `*.b-cdn.net`), a playlist HLS/DASH de cada aula com
-`Referer`, `Origin`, `User-Agent` e `Cookie`. O resultado é o JSON que o Studio importa (**Importar lista**).
+`Referer`, `Origin`, `User-Agent` e `Cookie`. O resultado é o JSON que o Studio importa (**Importar TXT / CSV / JSON**).
 
 Use somente em cursos que você tem direito de acessar. Conteúdo com DRM não é baixável: o scraper avisa.
 
@@ -39,7 +39,7 @@ Continuam valendo os limites de qualquer ferramenta:
 
 ## Instalação (Windows ou Linux)
 
-Precisa do Node.js 18.3 ou mais novo.
+Pelo terminal, precisa do Node.js 18.3 ou mais novo. O botão do Studio exige o Node.js 20 ou mais novo.
 
 ```
 cd tools/course-scraper
