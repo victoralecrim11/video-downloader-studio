@@ -32,19 +32,33 @@ public sealed record CaptureEvent(string Kind, int Current = 0, int Total = 0, s
     };
 }
 
-/// <param name="NumberModules">Com <paramref name="Modules"/>, prefixa cada módulo com a posição dele no curso ("01 - Fundamentos").</param>
+/// <param name="NumberModules">Prefixa cada módulo com a posição dele no curso ("01 - Fundamentos").</param>
+/// <param name="ListOnly">Só lê a lista de aulas e módulos, sem abrir as aulas nem capturar links.</param>
 /// <param name="UseOpenBrowser">Tenta antes o Chrome ou o Edge já aberto e logado; sem ele, abre a janela com o perfil próprio.</param>
-public sealed record CaptureOptions(string Url, string Browser = "chrome", bool Modules = false, bool NumberModules = true, bool UseOpenBrowser = true);
+public sealed record CaptureOptions(string Url, string Browser = "chrome", bool NumberModules = true, bool UseOpenBrowser = true, bool ListOnly = false);
 
 public sealed record CaptureResult(CourseManifest Manifest, int Captured, int Total, IReadOnlyList<int> Missing, DateTimeOffset? Expires)
 {
+    /// <summary>Só a lista de aulas e módulos foi lida: as aulas não têm link e servem para preencher os módulos da tabela.</summary>
+    public bool ListOnly { get; init; }
+
+    /// <summary>Frase para depois de preencher a tabela com os módulos lidos do site.</summary>
+    public string ModulesSummary(IReadOnlyList<Lesson> filled, int matched)
+    {
+        var modules = filled.Select(a => a.Modulo?.Trim()).Where(m => !string.IsNullOrEmpty(m)).Distinct().Count();
+        if (matched == 0) return Manifest.Aulas.All(a => string.IsNullOrWhiteSpace(a.Modulo))
+            ? $"O site mostrou {Manifest.Aulas.Count} aulas de {Manifest.Curso}, mas sem divisão em módulos. A tabela não mudou."
+            : $"Nenhuma aula da tabela tem o mesmo título das aulas de {Manifest.Curso}. Confira se é o mesmo curso; a tabela não mudou.";
+        return $"Módulo preenchido em {matched} de {filled.Count} aulas ({modules} {(modules == 1 ? "módulo" : "módulos")}). Nenhum vídeo foi baixado nem movido.";
+    }
+
     public string Summary
     {
         get
         {
             var text = $"{Captured} de {Total} aulas capturadas de {Manifest.Curso}.";
-            var levels = Manifest.Aulas.Select(a => a.Nivel).Where(n => !string.IsNullOrWhiteSpace(n)).Distinct().Count();
-            if (levels > 1) text += $" {levels} módulos reconhecidos para o MP4 único por módulo.";
+            var modules = Manifest.Aulas.Select(a => a.Modulo).Where(n => !string.IsNullOrWhiteSpace(n)).Distinct().Count();
+            text += modules > 1 ? $" {modules} módulos reconhecidos." : " O site não mostrou divisão em módulos.";
             if (Missing.Count > 0) text += " Sem link: " + string.Join(", ", Missing.Select(n => n.ToString("D3"))) + ".";
             if (Expires is { } expires) text += $" Os links expiram às {expires.ToLocalTime():HH:mm} de {expires.ToLocalTime():dd/MM}; baixe antes disso.";
             return text;
@@ -70,6 +84,10 @@ public static class CourseCapture
     public static readonly string[] Files = ["course-scraper.js", "lesson_list.js", "package.json", "package-lock.json"];
     public static readonly string[] Browsers = ["chrome", "msedge"];
     public const int MinimumNodeMajor = 20;
+    public const string NumberModulesLabel = "Numerar os módulos (01 - , 02 - ...)";
+    public const string NumberModulesTip = "Ex.: \"01 - Fundamentos de Microsserviços\", \"02 - Comunicação entre microsserviços\". Assim os módulos ficam na ordem do curso, na tabela e nas pastas. Para baixar em subpastas, marque a opção na Biblioteca.";
+    public const string ListOnlyLabel = "Só buscar os módulos das aulas que já estão na tabela";
+    public const string ListOnlyTip = "Lê a lista do curso e preenche a coluna Módulo da aula. Não captura links, não baixa e não move nada. Serve para um curso que você já baixou.";
     public const string OpenBrowserLabel = "Usar o Chrome ou o Edge já aberto, com o meu login";
     public const string OpenBrowserTip = "O Studio procura um Chrome ou Edge aberto com a depuração remota ativada e captura na aba do curso que já estiver aberta (sem nenhuma, abre uma nova), sem novo login. O navegador pede sua permissão a cada captura. Se não encontrar, abre a janela própria do Studio.";
     public const string OpenBrowserSetup = "Ative uma vez: cole este endereço na barra do navegador e marque \"Allow remote debugging for this browser instance\". Permita só capturas que você iniciou.";
@@ -92,7 +110,7 @@ public static class CourseCapture
         var args = new List<string> { script, options.Url.Trim(), "--login", "--eventos", "--parar-pela-entrada", "--saida", output,
             "--navegador", Browsers.Contains(options.Browser) ? options.Browser : "chrome" };
         if (options.UseOpenBrowser) args.Add("--navegador-aberto");
-        if (!options.Modules) args.Add("--sem-modulos");
+        if (options.ListOnly) args.Add("--somente-lista");
         return args;
     }
 
@@ -342,10 +360,11 @@ public static class CourseCapture
             }
             var imported = JsonSerializer.Deserialize<CourseManifest>(await File.ReadAllTextAsync(output, token),
                 new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? throw new FormatException("JSON vazio.");
-            var manifest = CourseManifest.PreserveMetadata(imported, null, null, removeDuplicateUrls: removeDuplicateUrls);
-            if (options.Modules && options.NumberModules) manifest = manifest with { Aulas = CourseManifest.NumberModules(manifest.Aulas) };
+            var manifest = options.ListOnly ? CourseManifest.Validate(imported, allowMissingUrls: true)
+                : CourseManifest.PreserveMetadata(imported, null, null, removeDuplicateUrls: removeDuplicateUrls);
+            if (options.NumberModules) manifest = manifest with { Aulas = CourseManifest.NumberModules(manifest.Aulas) };
             var total = finished?.Total ?? manifest.Aulas.Count;
-            return new(manifest, manifest.Aulas.Count, total, finished?.Missing ?? [], finished?.Expires);
+            return new(manifest, manifest.Aulas.Count, total, finished?.Missing ?? [], finished?.Expires) { ListOnly = options.ListOnly };
         }
         finally { TryDelete(output); } // o JSON tem cookies e links com token: o Studio guarda só o que importou
     }

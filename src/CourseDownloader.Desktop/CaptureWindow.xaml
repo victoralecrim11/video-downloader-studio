@@ -2,7 +2,7 @@
   <Grid Margin="20">
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <StackPanel>
-      <TextBlock Foreground="{DynamicResource StudioText}" TextWrapping="Wrap" Text="Cole o endereço da página do curso ou de uma aula. O Studio captura o link de vídeo de cada aula e coloca todas na tabela, prontas para baixar. O JSON do curso fica salvo na pasta de destino."/>
+      <TextBlock Foreground="{DynamicResource StudioText}" TextWrapping="Wrap" Text="Cole o endereço da página do curso ou de uma aula. O Studio captura o link de vídeo e o módulo de cada aula e coloca todas na tabela, prontas para baixar. O JSON do curso fica salvo na pasta de destino."/>
       <TextBlock Foreground="{DynamicResource StudioText}" TextWrapping="Wrap" Margin="0,5,0,0" FontSize="12" Text="Se o navegador pedir login, entre: a captura volta para o curso e começa sozinha. Use só em cursos que você tem direito de acessar."/>
       <TextBlock Foreground="{DynamicResource StudioText}" Text="Endereço do curso ou da aula" FontWeight="SemiBold" Margin="0,10,0,3"/>
       <TextBox x:Name="Url" Background="{DynamicResource StudioSurface}" Foreground="{DynamicResource StudioText}" BorderBrush="{DynamicResource StudioBorder}" Padding="6" AutomationProperties.Name="Endereço do curso ou da aula" ToolTip="https://... (página do curso ou de uma aula)"/>
@@ -15,9 +15,9 @@
       <WrapPanel Margin="0,8,0,0">
         <TextBlock Foreground="{DynamicResource StudioText}" Text="Navegador" VerticalAlignment="Center" Margin="0,0,8,0"/>
         <ComboBox x:Name="Browser" MinWidth="180" SelectedIndex="0" AutomationProperties.Name="Navegador"><ComboBoxItem Content="Google Chrome"/><ComboBoxItem Content="Microsoft Edge"/></ComboBox>
-        <CheckBox x:Name="Modules" Foreground="{DynamicResource StudioText}" Content="Separar as aulas em subpastas por módulo" VerticalAlignment="Center" Margin="20,0,0,0" ToolTip="Desmarcado (padrão): todas as aulas ficam direto na pasta escolhida. Marcado: uma subpasta por módulo do curso."/>
+        <CheckBox x:Name="NumberModules" Foreground="{DynamicResource StudioText}" Content="{x:Static core:CourseCapture.NumberModulesLabel}" IsChecked="True" VerticalAlignment="Center" Margin="20,0,0,0" ToolTip="{x:Static core:CourseCapture.NumberModulesTip}"/>
       </WrapPanel>
-      <CheckBox x:Name="NumberModules" Foreground="{DynamicResource StudioText}" Content="Numerar as subpastas na ordem do curso (01 - , 02 - ...)" IsChecked="True" IsEnabled="{Binding IsChecked, ElementName=Modules}" Margin="0,8,0,0" ToolTip="Ex.: &quot;01 - Fundamentos de Microsserviços&quot;, &quot;02 - Comunicação entre microsserviços&quot;. Assim as pastas ficam na ordem do curso."/>
+      <CheckBox x:Name="ListOnly" Foreground="{DynamicResource StudioText}" Content="{x:Static core:CourseCapture.ListOnlyLabel}" Margin="0,8,0,0" ToolTip="{x:Static core:CourseCapture.ListOnlyTip}" ToolTipService.ShowOnDisabled="True"/>
       <CheckBox x:Name="OpenBrowser" Foreground="{DynamicResource StudioText}" Content="{x:Static core:CourseCapture.OpenBrowserLabel}" IsChecked="True" Margin="0,8,0,0" ToolTip="{x:Static core:CourseCapture.OpenBrowserTip}"/>
       <StackPanel x:Name="OpenBrowserSetup" Margin="20,4,0,0">
         <TextBlock Foreground="{DynamicResource StudioText}" TextWrapping="Wrap" FontSize="12" Text="{x:Static core:CourseCapture.OpenBrowserSetup}"/>

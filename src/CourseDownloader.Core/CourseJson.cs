@@ -17,9 +17,7 @@ public static class CourseJson
     {
         var folder = manifest.CourseDirectory(ExistingVideos.NormalizeRoot(root), direct);
         Directory.CreateDirectory(folder);
-        var name = CourseManifest.SafeName(manifest.Curso);
-        var path = Path.Combine(folder, name + ".json");
-        for (var n = 2; Path.Exists(path) && !IsSameCourse(path, manifest.Curso); n++) path = Path.Combine(folder, $"{name} ({n}).json");
+        var path = PathFor(folder, manifest.Curso);
         var temp = Path.Combine(folder, $".{Guid.NewGuid():N}.tmp");
         try
         {
@@ -27,6 +25,14 @@ public static class CourseJson
             File.Move(temp, path, overwrite: true);
         }
         finally { File.Delete(temp); }
+        return path;
+    }
+
+    private static string PathFor(string folder, string course)
+    {
+        var name = CourseManifest.SafeName(course);
+        var path = Path.Combine(folder, name + ".json");
+        for (var n = 2; Path.Exists(path) && !IsSameCourse(path, course); n++) path = Path.Combine(folder, $"{name} ({n}).json");
         return path;
     }
 
@@ -38,8 +44,28 @@ public static class CourseJson
         { return $" As aulas estão na tabela, mas o JSON não foi salvo: {ex.Message} Use Exportar JSON."; }
     }
 
-    /// <summary>Recupera, do JSON do curso que está na pasta, o módulo visto na captura das aulas cujo arquivo tem o mesmo nome.</summary>
-    internal static List<LocalVideo> RestoreLevels(string folder, List<LocalVideo> videos)
+    /// <summary>Leva os módulos da tabela para o JSON do curso que já está na pasta, sem tocar nos links. Devolve o caminho, ou null se não há JSON desse curso.</summary>
+    public static string? UpdateModules(string course, IReadOnlyList<Lesson> lessons, string root, bool direct)
+    {
+        var folder = new CourseManifest(course, null, []).CourseDirectory(ExistingVideos.NormalizeRoot(root), direct);
+        var path = PathFor(folder, course);
+        if (!File.Exists(path)) return null;
+        var saved = JsonSerializer.Deserialize<CourseManifest>(File.ReadAllText(path), new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+        if (saved?.Aulas is not { Count: > 0 } || saved.Aulas.Any(a => a is not { Titulo: not null })) return null;
+        var (updated, matched) = CourseManifest.FillModules(saved.Aulas, lessons);
+        return matched > 0 ? Save(saved with { Aulas = updated }, root, direct) : null;
+    }
+
+    /// <summary>Atualiza os módulos do JSON da pasta e devolve a frase para o resumo. Uma falha aqui não desfaz a tabela.</summary>
+    public static string UpdateAndDescribe(string course, IReadOnlyList<Lesson> lessons, Func<string> root, bool direct)
+    {
+        try { return UpdateModules(course, lessons, root(), direct) is { } path ? $" Módulos gravados também em {path}." : ""; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or FormatException or ArgumentException or NotSupportedException)
+        { return $" Os módulos estão na tabela, mas o JSON da pasta não foi atualizado: {ex.Message}"; }
+    }
+
+    /// <summary>Recupera, do JSON do curso que está na pasta, o módulo das aulas cujo arquivo tem o mesmo nome.</summary>
+    internal static List<LocalVideo> RestoreModules(string folder, List<LocalVideo> videos)
     {
         if (videos.Count == 0 || videos.Any(v => !string.IsNullOrWhiteSpace(v.Lesson.Modulo))) return videos;
         foreach (var path in Directory.EnumerateFiles(folder, "*.json", SearchOption.TopDirectoryOnly).Where(p => new FileInfo(p).Length < 20_000_000))
@@ -47,10 +73,10 @@ public static class CourseJson
             try
             {
                 var course = JsonSerializer.Deserialize<CourseManifest>(File.ReadAllText(path), new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-                var levels = (course?.Aulas ?? []).Where(a => a is { Titulo: not null } && !string.IsNullOrWhiteSpace(a.Nivel))
-                    .GroupBy(CourseManifest.FileStem, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First().Nivel, StringComparer.OrdinalIgnoreCase);
-                if (!videos.Any(v => levels.ContainsKey(Path.GetFileNameWithoutExtension(v.Path)))) continue;
-                return videos.Select(v => levels.TryGetValue(Path.GetFileNameWithoutExtension(v.Path), out var level) ? v with { Lesson = v.Lesson with { Nivel = level } } : v).ToList();
+                var modules = (course?.Aulas ?? []).Where(a => a is { Titulo: not null }).Select(a => a.WithModule()).Where(a => !string.IsNullOrWhiteSpace(a.Modulo))
+                    .GroupBy(CourseManifest.FileStem, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First().Modulo!.Trim(), StringComparer.OrdinalIgnoreCase);
+                if (!videos.Any(v => modules.ContainsKey(Path.GetFileNameWithoutExtension(v.Path)))) continue;
+                return videos.Select(v => modules.TryGetValue(Path.GetFileNameWithoutExtension(v.Path), out var module) ? v with { Lesson = v.Lesson with { Modulo = module } } : v).ToList();
             }
             catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException) { }
         }

@@ -8,9 +8,20 @@ public static class ExistingVideos
 {
     public static bool IsUsable(string path) => File.Exists(path) && new FileInfo(path).Length > 0;
 
+    /// <summary>Arquivo da aula: na organização escolhida (soltas ou em subpastas por módulo) ou, se já foi baixado na outra, onde ele está.
+    /// Mudar a opção nunca faz baixar de novo nem move arquivos. Sem arquivo, devolve o caminho em que ele será baixado.</summary>
+    public static string Locate(string root, CourseManifest manifest, Lesson lesson, bool direct = false, string extension = ".mp4")
+    {
+        var name = CourseManifest.FileStem(lesson) + extension;
+        var expected = Path.Combine(manifest.Destination(root, lesson, direct), name);
+        if (IsUsable(expected)) return expected;
+        var other = Path.Combine((manifest with { SemSubpastas = !manifest.SemSubpastas }).Destination(root, lesson, direct), name);
+        return IsUsable(other) ? other : expected;
+    }
+
     public static VideoMatch? Find(string root, CourseManifest manifest, Lesson lesson, bool direct = false, string extension = ".mp4")
     {
-        var target = Path.Combine(manifest.Destination(root, lesson, direct), CourseManifest.FileStem(lesson) + extension);
+        var target = Locate(root, manifest, lesson, direct, extension);
         if (IsUsable(target)) return new(target, true, lesson.Titulo);
         // Only inspect the selected module directory. Never match by ordinal across unrelated modules.
         var folder = manifest.Destination(root, lesson, direct);

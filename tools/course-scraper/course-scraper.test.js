@@ -232,7 +232,11 @@ test("ponta a ponta: lista de botões, player em outra origem que exige o Refere
   const partial = path.join(tmp, "parcial.json");
   assert.equal(await cs.main([...base, "--aulas", "4", "--saida", partial, "--curso", "X"]), 0);
   assert.deepEqual(JSON.parse(fs.readFileSync(partial, "utf8")).aulas.map((a) => [a.ordem, a.titulo]), [[4, "Primeiro projeto"]]);
-  assert.equal(await cs.main([...base, "--somente-lista"]), 0);
+  const listed = path.join(tmp, "lista.json");
+  assert.equal(await cs.main([...base, "--somente-lista", "--saida", listed]), 0);
+  const list = JSON.parse(fs.readFileSync(listed, "utf8")).aulas; // sem links: só para preencher módulos no Studio
+  assert.ok(list.length >= 4 && list.every((a) => a.titulo && !("url" in a) && !a.cabecalhos) && list[3].ordem === 4);
+  assert.ok(new Set(list.map((a) => a.modulo)).size > 1);
 
   // --eventos: o Studio acompanha o progresso pelas linhas JSON.
   const lines = [], original = console.log;

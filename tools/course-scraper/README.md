@@ -9,7 +9,7 @@ Use somente em cursos que você tem direito de acessar. Conteúdo com DRM não �
 
 ## Dentro do Studio
 
-O Studio usa este scraper no botão **Capturar curso pelo navegador**: roda `node course-scraper.js <url> --login --eventos --parar-pela-entrada --saida <temporário> --navegador chrome|msedge --navegador-aberto` (sem o último se você desmarcar **Usar o Chrome ou o Edge já aberto, com o meu login**; com `--sem-modulos`, a menos que você marque as subpastas por módulo), mostra o progresso, importa as aulas na tabela e apaga o JSON. Com `--eventos`, além do texto normal, cada etapa sai numa linha `::studio::{json}`:
+O Studio usa este scraper no botão **Capturar curso pelo navegador**: roda `node course-scraper.js <url> --login --eventos --parar-pela-entrada --saida <temporário> --navegador chrome|msedge --navegador-aberto` (sem o último se você desmarcar **Usar o Chrome ou o Edge já aberto, com o meu login**; com `--somente-lista` quando é só para preencher os módulos de um curso que já está na tabela), mostra o progresso, importa as aulas na tabela e apaga o JSON. Com `--eventos`, além do texto normal, cada etapa sai numa linha `::studio::{json}`:
 
 | `tipo` | Campos |
 | --- | --- |
@@ -68,14 +68,14 @@ Opções úteis:
 
 | Opção | Para quê |
 | --- | --- |
-| `--somente-lista` | Só mostra a lista de aulas detectada (confira antes de capturar) |
+| `--somente-lista` | Só mostra a lista de aulas detectada (confira antes de capturar). Com `--saida`, grava a lista em JSON, com módulos e sem links |
 | `--eventos` | Também escreve o progresso em linhas `::studio::{json}` (usado pelo Studio) |
 | `--aulas 1-5,8,10-` | Captura só essas posições (ex.: repetir as que falharam) |
 | `--curso "Nome"` / `--saida arquivo.json` | Nome do curso e arquivo de saída |
 | `--expandir-modulos` | Abre módulos recolhidos antes de ler a lista |
 | `--titulo-da-pagina` | Usa o h1 da aula aberta como título |
 | `--so-esta-pagina` | Não segue o link “Próximo conteúdo - módulo” (curso dividido em várias páginas) |
-| `--sem-modulos` | Sem subpastas no Studio: o módulo vai no campo `nivel`, que o Studio usa só para gerar um MP4 por módulo. Mesmo sem ela, um título genérico como “Conteúdo” ou um módulo único não viram pasta |
+| `--sem-modulos` | Grava o módulo no campo `nivel` em vez de `modulo`. O Studio atual não precisa dela: a escolha das subpastas é feita nele, na hora de baixar. Mesmo sem ela, um título genérico como “Conteúdo” ou um módulo único não contam como módulo |
 | `--seletor-aulas CSS` / `--seletor-modulos CSS` | Quando a lista não é detectada sozinha |
 | `--tempo 25` | Segundos de espera pela playlist de cada aula |
 | `--navegador-aberto` | Usa o Chrome ou o Edge já aberto e logado (veja abaixo) |

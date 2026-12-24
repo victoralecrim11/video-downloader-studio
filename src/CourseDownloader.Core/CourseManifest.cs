@@ -10,8 +10,11 @@ public sealed record Lesson(int Ordem, string Titulo, string Url, string? Duraca
 {
     /// <summary>Dica de tipo (hls, dash, video ou audio) vinda do Content-Type visto pela extensão, ou "pagina" (yt-dlp). Opcional.</summary>
     public string? Tipo { get; init; }
-    /// <summary>Módulo do curso visto na captura sem subpastas: só separa os MP4 por módulo e nunca muda a pasta da aula. <see cref="Modulo"/> tem preferência.</summary>
+    /// <summary>Só para ler listas e tabelas da v1.1.61, que guardavam aqui o módulo das capturas sem subpastas. Ver <see cref="WithModule"/>.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? Nivel { get; init; }
+    /// <summary>A aula com o módulo sempre em <see cref="Modulo"/>.</summary>
+    public Lesson WithModule() => Nivel == null ? this : this with { Modulo = string.IsNullOrWhiteSpace(Modulo) ? Nivel.Trim() : Modulo, Nivel = null };
     /// <summary>Referer, Origin, User-Agent e Cookie capturados no navegador. Nunca saem em arquivos exportados.</summary>
     public IReadOnlyDictionary<string, string>? Cabecalhos { get; init; }
 }
@@ -19,6 +22,11 @@ public sealed record CourseManifest(string Curso, string? Modulo, List<Lesson> A
 {
     /// <summary>Formato sugerido para o download (mp4, mkv, webm, mp3, m4a ou opus). Ausente significa MP4.</summary>
     public string? Formato { get; init; }
+
+    /// <summary>Aulas soltas na pasta do curso, mesmo com módulo: ele fica só na tabela, no JSON e no MP4 único por módulo.
+    /// É uma escolha feita na hora de baixar, por isso não é salva na lista.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool SemSubpastas { get; init; }
 
     /// <summary>A consulta ao yt-dlp parou no limite de vídeos por playlist; só os primeiros foram listados. Não é salvo.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
@@ -126,10 +134,11 @@ public sealed record CourseManifest(string Curso, string? Modulo, List<Lesson> A
         var normalized = new List<Lesson>();
         int removed = 0;
         var source = removeDuplicateUrls && !organizeOnly ? manifest.Aulas.OrderBy(a => a?.Ordem ?? 0).ToList() : manifest.Aulas;
-        foreach (var lesson in source)
+        foreach (var original in source)
         {
-            if (lesson is null || lesson.Ordem < 1 || !orders.Add(lesson.Ordem) || string.IsNullOrWhiteSpace(lesson.Titulo))
+            if (original is null || original.Ordem < 1 || !orders.Add(original.Ordem) || string.IsNullOrWhiteSpace(original.Titulo))
                 throw new FormatException("Ordem inválida/repetida ou título vazio.");
+            var lesson = original.WithModule();
             if (organizeOnly) { normalized.Add(lesson); continue; }
             var url = (lesson.Url ?? "").Trim().TrimStart('\uFEFF').Trim();
             if (url.Length >= 2 && ((url[0] == '"' && url[^1] == '"') || (url[0] == '\'' && url[^1] == '\'')))
@@ -177,7 +186,7 @@ public sealed record CourseManifest(string Curso, string? Modulo, List<Lesson> A
     public string Destination(string root) => Destination(root, null);
     public string Destination(string root, Lesson? lesson, bool direct = false)
     {
-        var module = string.IsNullOrWhiteSpace(lesson?.Modulo) ? Modulo : lesson.Modulo;
+        var module = SemSubpastas ? null : string.IsNullOrWhiteSpace(lesson?.Modulo) ? Modulo : lesson.Modulo;
         return Path.Combine(CourseDirectory(root, direct), string.IsNullOrWhiteSpace(module) ? "" : SafeName(module));
     }
     public static List<Lesson> AssignModule(IEnumerable<Lesson> lessons, IEnumerable<int> selectedOrders, string prefix, int number)
@@ -204,9 +213,32 @@ public sealed record CourseManifest(string Curso, string? Modulo, List<Lesson> A
     }
     private static bool AlreadyNumbered(string? name) => name != null && System.Text.RegularExpressions.Regex.IsMatch(name, @"^\d+\s*[-.)_]|\b(m[oó]dulo|n[ií]vel|module|level)\s+\d+\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
-    /// <summary>Módulo da aula para gerar um MP4 por módulo: o da aula, o visto na captura ou o padrão do curso. Null se nenhum foi informado.</summary>
+    /// <summary>Módulo da aula para gerar um MP4 por módulo: o da aula ou o padrão do curso. Null se nenhum foi informado.</summary>
     public string? CompilationModule(Lesson lesson) =>
-        new[] { lesson.Modulo, lesson.Nivel, Modulo }.FirstOrDefault(m => !string.IsNullOrWhiteSpace(m))?.Trim();
+        new[] { lesson.Modulo, Modulo }.FirstOrDefault(m => !string.IsNullOrWhiteSpace(m))?.Trim();
+
+    /// <summary>Copia o módulo de cada aula de outra lista do mesmo curso (nova leitura do site ou JSON), sem mudar mais nada.
+    /// Casa pelo título, ignorando pontuação e caracteres trocados no nome do arquivo; títulos repetidos exigem a mesma ordem.
+    /// Se as duas listas têm o mesmo tamanho e a maioria das aulas casou na mesma ordem, as de título editado seguem a ordem.</summary>
+    public static (List<Lesson> Lessons, int Matched) FillModules(IReadOnlyList<Lesson> lessons, IReadOnlyList<Lesson> source)
+    {
+        static string Key(Lesson a) => string.Concat(SafeName(a.Titulo).Normalize().Where(char.IsLetterOrDigit)).ToLowerInvariant();
+        var titles = source.GroupBy(Key).Where(g => g.Key.Length > 0).ToDictionary(g => g.Key, g => g.ToList());
+        var repeated = lessons.GroupBy(Key).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
+        var orders = source.GroupBy(a => a.Ordem).ToDictionary(g => g.Key, g => g.First());
+        var found = lessons.Select(a => titles.TryGetValue(Key(a), out var same)
+            ? same.Count == 1 && !repeated.Contains(Key(a)) ? same[0] : same.FirstOrDefault(s => s.Ordem == a.Ordem) : null).ToList();
+        if (lessons.Count == source.Count && lessons.Where((a, i) => found[i]?.Ordem == a.Ordem).Count() * 2 > lessons.Count)
+            found = lessons.Select((a, i) => found[i] ?? orders.GetValueOrDefault(a.Ordem)).ToList();
+        var matched = 0;
+        var result = lessons.Select((a, i) =>
+        {
+            if (string.IsNullOrWhiteSpace(found[i]?.WithModule().Modulo)) return a;
+            matched++;
+            return a with { Modulo = found[i]!.WithModule().Modulo!.Trim(), Nivel = null };
+        }).ToList();
+        return (result, matched);
+    }
 
     public static List<Lesson> ApplyModules(IEnumerable<Lesson> lessons, string prefix, int start, int perModule)
     {

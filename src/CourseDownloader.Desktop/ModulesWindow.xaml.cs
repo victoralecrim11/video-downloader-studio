@@ -9,6 +9,9 @@ public partial class ModulesWindow : Window
     private readonly List<Lesson> lessons;
     private List<Lesson> draft;
     public List<Lesson>? Result { get; private set; }
+    /// <summary>O usuário preferiu ler os módulos do site do curso em vez de atribuir à mão.</summary>
+    public bool FetchModules { get; private set; }
+    private void FetchClick(object sender,RoutedEventArgs e){FetchModules=true;DialogResult=false;}
     public bool MoveFiles => MoveExisting.IsChecked == true;
     // Módulos só para a união: todas as aulas precisam de um, e nenhum arquivo é movido.
     private readonly bool forUnion;
@@ -21,7 +24,7 @@ public partial class ModulesWindow : Window
         if(forUnion)
         {
             Title="Módulos para o MP4 único";Intro.Text=VideoCompiler.ModulesPrompt;ApplyButton.Content="Continuar";
-            MoveExisting.Visibility=Visibility.Collapsed;
+            MoveExisting.Visibility=Visibility.Collapsed;FetchButton.Visibility=Visibility.Visible;
         }
         Refresh();
     }
