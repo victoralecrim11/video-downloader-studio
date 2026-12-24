@@ -91,6 +91,8 @@ internal static class SpeedTests
         check(silentMix.Frames.Length == 60 + 60 + 30 + 90 && silentMix.Frames[..60].SequenceEqual(pieces[0]) && Math.Abs(silentMix.Seconds - 8) < 0.3, "União mista também refaz o áudio que falta");
         check(await Plan(720, a, b, small, wide) == null, "Aula maior que a maioria não perde resolução");
 
+        if (!OperatingSystem.IsWindows()) await ChipAsync(ffmpeg, root, check, [a, small, b, fast, matrix], [a, larger]);
+
         // Junção sem FFmpeg: compara com a decodificação de cada origem, com B-frames, GOP aberto e parâmetros diferentes.
         var plain = Path.Combine(root, "sem-b.mp4"); var open = Path.Combine(root, "aberto.mp4");
         await RunAsync(ffmpeg, ["-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=60:d=1.51", "-f", "lavfi", "-i", "sine=frequency=700:sample_rate=48000:duration=1.51",
@@ -119,10 +121,51 @@ internal static class SpeedTests
 
         var time = TimeSpan.Zero;
         var tracker = new CompilationTracker(new Samples(samples), [60, 180], () => time);
-        tracker.Start(0, "x", 60); time = TimeSpan.FromSeconds(10); tracker.Observe("out_time_us=30000000");
+        tracker.Start(0, "x", 60); time = TimeSpan.FromSeconds(10); tracker.Observe(0, "out_time_us=30000000");
         check(samples[^1] is { Percent: 12.5, Pace: 3 } first && first.Eta == TimeSpan.FromSeconds(70), "Restante considera todas as conversões");
-        tracker.Finish(0); time = TimeSpan.FromSeconds(20); tracker.Start(1, "y", 180); tracker.Observe("out_time_us=N/A");
+        tracker.Finish(0); time = TimeSpan.FromSeconds(20); tracker.Start(1, "y", 180); tracker.Observe(1, "out_time_us=N/A");
         check(samples[^1] is { Percent: 25, Pace: null } second && second.Eta == TimeSpan.FromSeconds(60) && second.Metrics == "Progresso: 25% | Velocidade: — | Restante: 00:01:00", "Rodapé da união");
+    }
+
+    // Chip de vídeo simulado: um FFmpeg de fachada troca o Quick Sync por x264, ou falha, e anota o que foi pedido.
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    private static async Task ChipAsync(string ffmpeg, string root, Action<bool, string> check, CompilationInput[] mixed, CompilationInput[] different)
+    {
+        async Task<string[]> Run(string name, string failure, int frames, CompilationInput[] inputs, int height)
+        {
+            var (fake, log, output) = (Path.Combine(root, name), Path.Combine(root, name + ".log"), Path.Combine(root, name + ".mp4"));
+            await File.WriteAllTextAsync(fake, $$"""
+                #!/bin/bash
+                kind=x264; [[ "$*" == *"h264_qsv -preset"* ]] && kind=chip; [[ "$*" == *vpp_qsv* ]] && kind=completo; [[ "$*" == *"color=black"* ]] && kind=teste
+                [[ "$*" == *libx264* || $kind != x264 ]] && echo $kind >> "{{log}}"
+                {{failure}}
+                args=(); skip=0; opened=0
+                for a in "$@"; do
+                  if (( skip )); then skip=0; continue; fi
+                  case "$a" in
+                    -hwaccel|-hwaccel_output_format|-global_quality) skip=1; continue;;
+                    -i) opened=1;;
+                    h264_qsv) if (( opened )); then a=libx264; else a=h264; fi;;
+                    vpp_qsv=*) a="scale=${a#vpp_qsv=}";;
+                  esac
+                  args+=("$a")
+                done
+                exec "{{ffmpeg}}" "${args[@]}"
+                """.Replace("\r", ""));
+            File.SetUnixFileMode(fake, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            await VideoCompiler.CompileAsync(fake, new(output, inputs), height, CancellationToken.None);
+            check((await Frames(ffmpeg, output)).Length == frames, $"Chip de vídeo ({name}): nenhum quadro perdido");
+            return await File.ReadAllLinesAsync(log);
+        }
+        var full = await Run("completo", "", 270, mixed, 720);
+        check(full.SequenceEqual(["teste", "completo"]), "Aula de outro tamanho é convertida inteira no chip de vídeo");
+        var broken = await Run("quebrado", "[[ $kind == completo || $kind == chip ]] && exit 1", 270, mixed, 720);
+        check(broken.SequenceEqual(["teste", "completo", "chip", "x264"]), "Falha do chip passa a aula para o processador");
+        var absent = await Run("ausente", "[[ $kind != x264 ]] && exit 1", 270, mixed, 720);
+        check(absent.SequenceEqual(["teste", "x264"]), "Sem chip de vídeo, a conversão usa o processador");
+        // A última opção é a saída: aqui o chip grava um quadro só e termina com código 0.
+        var cut = await Run("cortado", "[[ $kind == completo ]] && set -- \"${@:1:$#-1}\" -frames:v 1 \"${@: -1}\"", 90, different, 1080);
+        check(cut.Contains("completo") && cut.Count(k => k == "chip") == 2, "Vídeo que o chip deixou incompleto é refeito");
     }
 
     private sealed class Samples(List<CompilationProgress> list) : IProgress<CompilationProgress>
