@@ -26,7 +26,7 @@ public static class LocalLibrary
             })).OrderBy(x => x.Number == 0 ? int.MaxValue : x.Number)
             .ThenBy(x => x.Path, StringComparer.OrdinalIgnoreCase).ToList();
         bool preserve = items.All(x => x.Number > 0) && items.Select(x => x.Number).Distinct().Count() == items.Count;
-        return items.Select((x, i) => new LocalVideo(new Lesson(preserve ? x.Number : i + 1, x.Title, "", Modulo: x.Module), x.Path)).ToList();
+        return CourseJson.RestoreLevels(folder, items.Select((x, i) => new LocalVideo(new Lesson(preserve ? x.Number : i + 1, x.Title, "", Modulo: x.Module), x.Path)).ToList());
     }
 
     public static (string Folder,bool Direct,List<LocalVideo> Videos) Discover(string root,string? course,bool direct)

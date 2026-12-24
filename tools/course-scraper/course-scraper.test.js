@@ -80,7 +80,10 @@ test("cleanModules: sem subpasta para título genérico ou módulo único", () =
   assert.deepEqual(single.map((l) => l.modulo), ["", ""]);
   const two = cs.cleanModules([{ modulo: "Módulo 1" }, { modulo: "Conteúdo" }, { modulo: "Módulo 2" }]);
   assert.deepEqual(two.map((l) => l.modulo), ["Módulo 1", "", "Módulo 2"]);
-  assert.deepEqual(cs.cleanModules([{ modulo: "A" }, { modulo: "B" }], false).map((l) => l.modulo), ["", ""]);
+  // Sem subpastas o módulo não se perde: vai em "nivel", para o Studio unir um MP4 por módulo.
+  const flat = cs.cleanModules([{ modulo: "A" }, { modulo: "B" }], false);
+  assert.deepEqual(flat.map((l) => [l.modulo, l.nivel]), [["", "A"], ["", "B"]]);
+  assert.deepEqual(cs.buildManifest("C", [{ ordem: 1, titulo: "x", url: "u", ...flat[0] }]).aulas, [{ ordem: 1, titulo: "x", url: "u", nivel: "A" }]);
 });
 
 test("parseCli", () => {

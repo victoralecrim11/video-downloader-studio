@@ -1089,7 +1089,9 @@ public sealed class StudioWindow : Window
         if(rows.Any(r=>string.IsNullOrWhiteSpace(r.Lesson.Url))){status.Text="Use uma lista de links para baixar; MP4 locais podem ser compilados separadamente.";return;}
         var limit=DownloadLimit();
         if((limit is null||limit>8)&&!await ConfirmHighConcurrency())return;
-        var manifest=Snapshot();var destination=Root();var isDirect=direct.IsChecked==true;
+        var mode=OutputMode;
+        if(await WithCompilationModules(Snapshot(),mode) is not {} manifest)return;
+        var destination=Root();var isDirect=direct.IsChecked==true;
         using var claim=DestinationClaims.Claim(manifest,destination,isDirect);
         var kinds=manifest.Aulas.Select(a=>MediaSources.Classify(a.Url,a.Tipo)).ToHashSet();
         // DASH só precisa do N_m3u8DL-RE se for ao vivo: sem ele, o VOD continua pelo FFmpeg.
@@ -1100,7 +1102,7 @@ public sealed class StudioWindow : Window
         if(kinds.Overlaps([MediaKind.YouTube,MediaKind.Page]))ytDlp=ToolPaths.Resolve(null,"yt-dlp");
         else if(kinds.Contains(MediaKind.Unknown))try{ytDlp=ToolPaths.Resolve(null,"yt-dlp");}catch(IOException){}
         var engine=new DownloadEngine(downloaderPath,ToolPaths.Resolve(ffmpeg.Text,"ffmpeg"),ytDlp);
-        var mode=OutputMode;var height=CompilationHeight;var format=DownloadFormat;
+        var height=CompilationHeight;var format=DownloadFormat;
         OutputFormats.EnsureCompatible(format,mode,manifest.Aulas.Select(a=>a.Url));
         string? maxSpeed=null;
         if(!string.IsNullOrWhiteSpace(speedLimit.Text))
@@ -1171,13 +1173,25 @@ public sealed class StudioWindow : Window
     {
         var mode=OutputMode;
         if(mode==CompilationMode.Separate){status.Text="Selecione MP4 único por módulo ou MP4 único do curso.";return;}
-        var manifest=BatchSnapshot();var destination=Root();var height=CompilationHeight;
+        if(await WithCompilationModules(BatchSnapshot(),mode) is not {} manifest)return;
+        var destination=Root();var height=CompilationHeight;
         var inputs=CompilationInputs(manifest,destination);
-        if(!await ConfirmAction("Compilar vídeos",$"Unir {inputs.Count} vídeo(s) em {height}p? Os MP4 individuais serão preservados."))return;
+        if(!await ConfirmAction("Compilar vídeos",$"Unir {inputs.Count} vídeo(s) em {height}p?\n\nSerá gerado: {VideoCompiler.Describe(manifest,mode)}.\n\nOs MP4 individuais serão preservados."))return;
         using var claim=DestinationClaims.Claim(manifest,destination,direct.IsChecked==true);
         operation=new();Busy(true);
         try{await Compile(manifest,destination,direct.IsChecked==true,mode,height,operation.Token);status.Text="Compilação concluída em .compilados.";}
         finally{operation.Dispose();operation=null;Busy(false);}
+    }
+    /// <summary>"Por módulo" numa lista sem módulos: pergunta quais são, em vez de juntar o curso inteiro. Null se o usuário desistir.</summary>
+    private async Task<CourseManifest?> WithCompilationModules(CourseManifest manifest,CompilationMode mode)
+    {
+        if(!VideoCompiler.NeedsModules(manifest,mode))return manifest;
+        var dialog=new ModulesDialog(manifest.Aulas,"Módulo",1,1,false,forUnion:true);
+        if(!await dialog.ShowDialog<bool>(this)||dialog.Result==null){status.Text=VideoCompiler.ModulesMissing;return null;}
+        var levels=dialog.Result.ToDictionary(a=>a.Ordem,a=>a.Modulo);
+        foreach(var row in rows.Where(r=>levels.ContainsKey(r.Order)))row.Edit(row.Lesson with {Nivel=levels[row.Order]});
+        ScheduleTableSave();
+        return manifest with {Aulas=manifest.Aulas.Select(a=>a with {Nivel=levels[a.Ordem]}).ToList()};
     }
     private List<CompilationInput> CompilationInputs(CourseManifest manifest,string destination)
     {
@@ -1332,6 +1346,10 @@ public sealed class StudioWindow : Window
                 throw new InvalidOperationException("Automatic local library discovery failed.");
             compilation.SelectedIndex=1;compilationQuality.SelectedIndex=1;
             if(OutputMode!=CompilationMode.PerModule||CompilationHeight!=720||CompilationInputs(Snapshot(true),Root()).Count!=1)throw new InvalidOperationException("Compilation control regression.");
+            var union=new ModulesDialog(Snapshot(true).Aulas,"Módulo",1,1,false,forUnion:true);
+            union.Show(this);union.UpdateLayout();var blocked=!union.CanApply;union.UseAutomatic();
+            if(!blocked||!union.CanApply||union.Result is not [{Modulo:"Módulo 1"}])throw new InvalidOperationException("Union modules dialog failed.");
+            union.Close();
             compilation.SelectedIndex=2;compilationQuality.SelectedIndex=0;
             if(OutputMode!=CompilationMode.WholeCourse||CompilationHeight!=1080)throw new InvalidOperationException("Compilation quality regression.");
             compilation.SelectedIndex=0;

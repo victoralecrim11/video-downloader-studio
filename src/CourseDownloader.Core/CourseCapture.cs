@@ -43,6 +43,8 @@ public sealed record CaptureResult(CourseManifest Manifest, int Captured, int To
         get
         {
             var text = $"{Captured} de {Total} aulas capturadas de {Manifest.Curso}.";
+            var levels = Manifest.Aulas.Select(a => a.Nivel).Where(n => !string.IsNullOrWhiteSpace(n)).Distinct().Count();
+            if (levels > 1) text += $" {levels} módulos reconhecidos para o MP4 único por módulo.";
             if (Missing.Count > 0) text += " Sem link: " + string.Join(", ", Missing.Select(n => n.ToString("D3"))) + ".";
             if (Expires is { } expires) text += $" Os links expiram às {expires.ToLocalTime():HH:mm} de {expires.ToLocalTime():dd/MM}; baixe antes disso.";
             return text;

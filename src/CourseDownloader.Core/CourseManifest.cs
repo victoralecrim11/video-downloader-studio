@@ -10,6 +10,8 @@ public sealed record Lesson(int Ordem, string Titulo, string Url, string? Duraca
 {
     /// <summary>Dica de tipo (hls, dash, video ou audio) vinda do Content-Type visto pela extensão, ou "pagina" (yt-dlp). Opcional.</summary>
     public string? Tipo { get; init; }
+    /// <summary>Módulo do curso visto na captura sem subpastas: só separa os MP4 por módulo e nunca muda a pasta da aula. <see cref="Modulo"/> tem preferência.</summary>
+    public string? Nivel { get; init; }
     /// <summary>Referer, Origin, User-Agent e Cookie capturados no navegador. Nunca saem em arquivos exportados.</summary>
     public IReadOnlyDictionary<string, string>? Cabecalhos { get; init; }
 }
@@ -201,6 +203,10 @@ public sealed record CourseManifest(string Curso, string? Modulo, List<Lesson> A
         return list.Select(a => a.Modulo?.Trim() is { Length: > 0 } n ? a with { Modulo = numbered[n] } : a).ToList();
     }
     private static bool AlreadyNumbered(string? name) => name != null && System.Text.RegularExpressions.Regex.IsMatch(name, @"^\d+\s*[-.)_]|\b(m[oó]dulo|n[ií]vel|module|level)\s+\d+\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    /// <summary>Módulo da aula para gerar um MP4 por módulo: o da aula, o visto na captura ou o padrão do curso. Null se nenhum foi informado.</summary>
+    public string? CompilationModule(Lesson lesson) =>
+        new[] { lesson.Modulo, lesson.Nivel, Modulo }.FirstOrDefault(m => !string.IsNullOrWhiteSpace(m))?.Trim();
 
     public static List<Lesson> ApplyModules(IEnumerable<Lesson> lessons, string prefix, int start, int perModule)
     {

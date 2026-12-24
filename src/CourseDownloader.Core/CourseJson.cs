@@ -38,6 +38,25 @@ public static class CourseJson
         { return $" As aulas estão na tabela, mas o JSON não foi salvo: {ex.Message} Use Exportar JSON."; }
     }
 
+    /// <summary>Recupera, do JSON do curso que está na pasta, o módulo visto na captura das aulas cujo arquivo tem o mesmo nome.</summary>
+    internal static List<LocalVideo> RestoreLevels(string folder, List<LocalVideo> videos)
+    {
+        if (videos.Count == 0 || videos.Any(v => !string.IsNullOrWhiteSpace(v.Lesson.Modulo))) return videos;
+        foreach (var path in Directory.EnumerateFiles(folder, "*.json", SearchOption.TopDirectoryOnly).Where(p => new FileInfo(p).Length < 20_000_000))
+        {
+            try
+            {
+                var course = JsonSerializer.Deserialize<CourseManifest>(File.ReadAllText(path), new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+                var levels = (course?.Aulas ?? []).Where(a => a is { Titulo: not null } && !string.IsNullOrWhiteSpace(a.Nivel))
+                    .GroupBy(CourseManifest.FileStem, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First().Nivel, StringComparer.OrdinalIgnoreCase);
+                if (!videos.Any(v => levels.ContainsKey(Path.GetFileNameWithoutExtension(v.Path)))) continue;
+                return videos.Select(v => levels.TryGetValue(Path.GetFileNameWithoutExtension(v.Path), out var level) ? v with { Lesson = v.Lesson with { Nivel = level } } : v).ToList();
+            }
+            catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException) { }
+        }
+        return videos;
+    }
+
     private static bool IsSameCourse(string path, string course)
     {
         try

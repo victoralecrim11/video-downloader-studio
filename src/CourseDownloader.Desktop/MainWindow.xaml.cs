@@ -19,6 +19,7 @@ public sealed class LessonRow(Lesson lesson) : INotifyPropertyChanged
     public string Url { get; set; } = lesson.Url;
     public string? Duracao { get; set; } = lesson.Duracao;
     public string? Modulo { get; set; } = lesson.Modulo;
+    public string? Nivel { get; set; } = lesson.Nivel;
     public string? LocalPath { get; set; }
     private double? percent;
     private double? speed;
@@ -51,7 +52,7 @@ public sealed class LessonRow(Lesson lesson) : INotifyPropertyChanged
     private string status = "Na fila";
     public string Status { get => status; set { status = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Status))); NotifyTelemetry(); } }
     public event PropertyChangedEventHandler? PropertyChanged;
-    public Lesson ToLesson() => source with { Ordem = Ordem, Titulo = Titulo, Url = Url, Duracao = Duracao, Modulo = Modulo };
+    public Lesson ToLesson() => source with { Ordem = Ordem, Titulo = Titulo, Url = Url, Duracao = Duracao, Modulo = Modulo, Nivel = Nivel };
 }
 public partial class MainWindow : Window
 {
@@ -945,6 +946,14 @@ public partial class MainWindow : Window
             if (modules.Result is not { Count: 2 } || modules.Result[0].Modulo != "Módulo 1" || modules.Result[1].Modulo != "Módulo 2")
                 throw new InvalidOperationException("Module preview failed.");
             modules.Close();
+            var union = new ModulesWindow(manifest.Aulas.Select(a => a with { Modulo = null }).ToList(), forUnion: true) { Owner = this, ShowInTaskbar = false };
+            union.Show(); union.UpdateLayout();
+            var continueUnion = (System.Windows.Controls.Button)union.FindName("ApplyButton");
+            var blockedUnion = !continueUnion.IsEnabled;
+            ((System.Windows.Controls.RadioButton)union.FindName("Automatic")).IsChecked = true;
+            if (!blockedUnion || !continueUnion.IsEnabled || ((UIElement)union.FindName("MoveExisting")).IsVisible)
+                throw new InvalidOperationException("Union modules dialog failed.");
+            union.Close();
             var paste = new PasteWindow("Curso", "Aula A | https://example.com/a.m3u8\nhttps://example.com/b.m3u8 | Aula B") { Owner = this, ShowInTaskbar = false };
             paste.Show(); paste.UpdateLayout();
             if (paste.Result?.Aulas.Count != 2 || paste.Result.Aulas[1].Titulo != "Aula B")
@@ -1283,6 +1292,17 @@ public partial class MainWindow : Window
     }
     private CompilationMode SelectedCompilation => (CompilationMode)OutputMode.SelectedIndex;
     private int CompilationHeight => CompilationQuality.SelectedIndex == 1 ? 720 : 1080;
+    /// <summary>"Por módulo" numa lista sem módulos: pergunta quais são, em vez de juntar o curso inteiro. Null se o usuário desistir.</summary>
+    private CourseManifest? WithCompilationModules(CourseManifest manifest, CompilationMode mode)
+    {
+        if (!VideoCompiler.NeedsModules(manifest, mode)) return manifest;
+        var dialog = new ModulesWindow(manifest.Aulas, forUnion: true) { Owner = this };
+        if (dialog.ShowDialog() != true || dialog.Result == null) { Summary.Text = VideoCompiler.ModulesMissing; return null; }
+        var levels = dialog.Result.ToDictionary(a => a.Ordem, a => a.Modulo);
+        foreach (var row in rows.Where(r => levels.ContainsKey(r.Ordem))) row.Nivel = levels[row.Ordem];
+        ScheduleTableSave();
+        return manifest with { Aulas = manifest.Aulas.Select(a => a with { Nivel = levels[a.Ordem] }).ToList() };
+    }
     private async Task CompileFiles(CourseManifest manifest, string root, bool direct, CompilationMode mode, int height, CancellationToken token)
     {
         var inputs = manifest.Aulas.Select(lesson =>
@@ -1331,9 +1351,9 @@ public partial class MainWindow : Window
         {
             var mode = SelectedCompilation;
             if (mode == CompilationMode.Separate) throw new FormatException("Selecione MP4 único por módulo ou MP4 único do curso.");
-            var manifest = BatchManifest();
+            if (WithCompilationModules(BatchManifest(), mode) is not { } manifest) return;
             var root = Root(); var direct = Direct; var height = CompilationHeight;
-            if (MessageBox.Show(this, $"Unir {manifest.Aulas.Count} vídeos locais em {height}p? Os MP4 originais serão preservados. A conversão pode consumir espaço e CPU.", "Compilar vídeos", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+            if (MessageBox.Show(this, $"Unir {manifest.Aulas.Count} vídeos locais em {height}p?\n\nSerá gerado: {VideoCompiler.Describe(manifest, mode)}.\n\nOs MP4 originais serão preservados. A conversão pode consumir espaço e CPU.", "Compilar vídeos", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
             using var claim = DestinationClaims.Claim(manifest, root, direct);
             cancellation = new(); SetBusy(true);
             await CompileFiles(manifest,root,direct,mode,height,cancellation.Token);
@@ -1352,10 +1372,11 @@ public partial class MainWindow : Window
             if (rows.Count > 0 && rows.All(r => r.LocalPath != null)) { ScanExisting(); Summary.Text = "Lista de vídeos locais. Use os botões de organização; não é necessário baixar novamente."; return; }
             if (Authorized.IsChecked != true) throw new InvalidOperationException("Confirme as autorizações antes de iniciar.");
             if (string.IsNullOrWhiteSpace(Destination.Text)) throw new FormatException("Informe a pasta de destino.");
-            var manifest = Current();
+            var mode = SelectedCompilation;
+            if (WithCompilationModules(Current(), mode) is not { } manifest) return;
             var root = Root();
             var direct = Direct;
-            var mode = SelectedCompilation; var height = CompilationHeight; var format = SelectedFormat;
+            var height = CompilationHeight; var format = SelectedFormat;
             using var claim = DestinationClaims.Claim(manifest, root, direct);
             OutputFormats.EnsureCompatible(format, mode, manifest.Aulas.Select(a => a.Url));
             var existing = manifest.Aulas.ToDictionary(a => a.Ordem, a => ExistingVideos.Find(root, manifest, a, direct, OutputFormats.Extension(format)));
