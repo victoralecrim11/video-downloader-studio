@@ -278,13 +278,7 @@ public partial class MainWindow : Window
             ApplyTheme(ThemeToggle.IsChecked == true);
         }
         else SetUpExtraWindow(source??primary);
-        CapturePanel.Import = manifest =>
-        {
-            if (cancellation != null) { MessageBox.Show("Aguarde o término dos downloads."); return false; }
-            if (rows.Count > 0 && MessageBox.Show(this, $"Substituir a lista atual por {manifest.Aulas.Count} aulas de {manifest.Curso}? Nenhum vídeo será excluído.", "Importar da extensão", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return false;
-            LoadManifest(manifest); StudioTabs.SelectedIndex = 0; return true;
-        };
-        YouTubeDownloadsTab.Content=new YouTubeImportPanel(this,manifest=>CapturePanel.Import?.Invoke(manifest)==true,Main.PublicationPanel.DownloadPlaylistCatalog,()=>Main.PublicationPanel.DownloadCatalogChannel,Main.PublicationPanel.InspectOwnedPlaylist);
+        YouTubeDownloadsTab.Content=new YouTubeImportPanel(this,manifest=>ImportReceived(this,manifest),Main.PublicationPanel.DownloadPlaylistCatalog,()=>Main.PublicationPanel.DownloadCatalogChannel,Main.PublicationPanel.InspectOwnedPlaylist);
         PublicationPanel.Course = () => CourseName.Text;
         PublicationPanel.Library = GetUploadRows;
         if(primary==null&&!verifyImport)
@@ -295,11 +289,37 @@ public partial class MainWindow : Window
         tableTimer.Tick+=(_,_)=>{if(!SaveTable())Summary.Text=SavedTableStore.SaveFailed;};
         rows.CollectionChanged+=(_,_)=>ScheduleTableSave();
         DownloadFormat.SelectionChanged+=(_,_)=>ScheduleTableSave();
+        ReceivedListsButton.ToolTip = ReceivedLists.Help;
+        if (!verifyImport)
+        {
+            inboxTimer.Tick += (_, _) => ShowReceivedLists(NativeInbox.Count());
+            Closed += (_, _) => inboxTimer.Stop();
+            ShowReceivedLists(NativeInbox.Count()); inboxTimer.Start();
+        }
         TabKeys.Enable(this, StudioTabs);
         FileDrop.Enable(this, ReadDrop, files => Try(() => DropFiles(files)), ShowDropHint);
         themeReady = true;
         ScanExisting(loadWhenEmpty: saved!=null);
         if(tableUnreadable)Summary.Text=SavedTableStore.UnreadableNotice;
+    }
+    // Listas enviadas pela extensão ("Enviar ao Studio"): não têm aba; o botão da Biblioteca aparece quando chega uma.
+    private readonly System.Windows.Threading.DispatcherTimer inboxTimer=new(){Interval=TimeSpan.FromSeconds(3)};
+    private void ShowReceivedLists(int count)
+    {
+        var label = ReceivedLists.Label(count);
+        ReceivedListsButton.Visibility = label == null ? Visibility.Collapsed : Visibility.Visible;
+        if (label != null) ReceivedListsButton.Content = label;
+    }
+    private void ReceivedListsClick(object sender, RoutedEventArgs e) => Try(() =>
+    {
+        new InboxWindow(ImportReceived) { Owner = this }.ShowDialog();
+        ShowReceivedLists(NativeInbox.Count());
+    });
+    private bool ImportReceived(Window owner, CourseManifest manifest)
+    {
+        if (cancellation != null) { MessageBox.Show(owner, "Aguarde o término dos downloads."); return false; }
+        if (rows.Count > 0 && MessageBox.Show(owner, $"Substituir a lista atual por {manifest.Aulas.Count} aulas de {manifest.Curso}? Nenhum vídeo será excluído.", "Importar lista", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return false;
+        LoadManifest(manifest); StudioTabs.SelectedIndex = 0; return true;
     }
     private void SetUpExtraWindow(MainWindow source)
     {
@@ -610,8 +630,7 @@ public partial class MainWindow : Window
     private void SaveDestinationClick(object sender, RoutedEventArgs e) => SaveDestination();
     private CourseManifest ReadList(string path) => CourseManifest.Import(path, CourseName.Text, ModuleName.Text, RemoveDuplicates);
     private void ImportFile(string path) => LoadManifest(ReadList(path));
-    private DropPlace CurrentDropPlace => StudioTabs.SelectedItem == PublicationTab ? DropPlace.UploadQueue
-        : CapturePanel.IsVisible ? DropPlace.Inbox : DropPlace.Library;
+    private DropPlace CurrentDropPlace => StudioTabs.SelectedItem == PublicationTab ? DropPlace.UploadQueue : DropPlace.Library;
     private DroppedFiles ReadDrop(IReadOnlyList<string>? paths)
     {
         var place = CurrentDropPlace;
@@ -631,7 +650,6 @@ public partial class MainWindow : Window
     private void DropFiles(DroppedFiles files)
     {
         if (files.Kind == DropKind.Videos) { PublicationPanel.AddFiles(files.Paths); return; }
-        if (files.Kind == DropKind.List && CapturePanel.IsVisible) { CapturePanel.OpenFile(files.Paths[0]); return; }
         if (cancellation != null) { Summary.Text = "Aguarde o término dos downloads."; return; }
         if (files.Kind == DropKind.Folder)
         {
@@ -745,11 +763,7 @@ public partial class MainWindow : Window
             Require(!WindowsUiRegression.Drop(this, LessonGrid, [json, text]), "two lists accepted");
             Require(File.Exists(json) && File.Exists(text), "original file removed");
             Require(WindowsUiRegression.Drop(this, LessonGrid, [folder]) && Destination.Text == folder, "folder not used as destination");
-            StudioTabs.SelectedIndex = 1; UpdateLayout();
-            Require(WindowsUiRegression.Drop(this, CapturePanel, [json]) && ((System.Windows.Controls.DataGrid)CapturePanel.FindName("Preview")).Items.Count == 2, "list not shown in the extension tab");
-            Require(StudioTabs.SelectedIndex == 1 && rows.Count == 1, "extension preview changed the table");
-            CapturePanel.UpdateInbox([], true); CapturePanel.CloseFile();
-            StudioTabs.SelectedIndex = 2; UpdateLayout();
+            StudioTabs.SelectedItem = PublicationTab; UpdateLayout();
             Require(!WindowsUiRegression.Drop(this, PublicationPanel, [json]), "JSON accepted in the upload queue");
             StudioTabs.SelectedIndex = 0; UpdateLayout();
             var paste = new PasteWindow("Curso") { Owner = this, ShowInTaskbar = false };
@@ -778,10 +792,44 @@ public partial class MainWindow : Window
         }
     }
 
+    /// <summary>Sem lista o botão some; com lista ele abre a prévia, e importar leva as aulas para a tabela.</summary>
+    private void VerifyReceivedLists(List<InboxItem> received)
+    {
+        static void Require(bool ok, string message) { if (!ok) throw new InvalidOperationException("Received lists: " + message + "."); }
+        Require(!StudioTabs.Items.OfType<System.Windows.Controls.TabItem>().Any(t => t.Header as string == "Extensão"), "extension tab is back");
+        StudioTabs.SelectedIndex = 0; UpdateLayout();
+        Require(!ReceivedListsButton.IsVisible, "button visible without lists");
+        ShowReceivedLists(received.Count); UpdateLayout();
+        Require(ReceivedListsButton.IsVisible && ReceivedListsButton.Content as string == "Ver lista recebida", "button missing");
+        var original = ThemeToggle.IsChecked == true;
+        CourseManifest? imported = null;
+        try
+        {
+            foreach (bool dark in new[] { true, false })
+            {
+                ApplyTheme(dark);
+                var window = new InboxWindow((_, manifest) => { imported = manifest; return true; }) { Owner = this, ShowInTaskbar = false };
+                var closed = false; window.Closed += (_, _) => closed = true;
+                try
+                {
+                    window.Show(); window.Panel.UpdateInbox(received, true);
+                    WindowsUiRegression.ReceivedLists(window, window.Panel, dark);
+                    // A mensagem de teste é apagada pelo próprio Importar no segundo tema; no primeiro só confere a tela.
+                    if (dark) continue;
+                    ((System.Windows.Controls.Button)window.Panel.FindName("Accept")).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                    Require(closed && imported?.Aulas.Count == 2 && !File.Exists(received[0].Path), "import did not finish");
+                }
+                finally { if (!closed) window.Close(); }
+            }
+        }
+        finally { ApplyTheme(original); ShowReceivedLists(0); }
+        Require(ReceivedListsButton.Visibility == Visibility.Collapsed, "button stayed after import");
+    }
+
     internal void VerifyImportRendering(string path)
     {
-        WindowsUiRegression.Verify(this,StudioTabs,ApplyTheme,CapturePanel,PublicationPanel,ThemeToggle.IsChecked==true);
-        StudioTabs.SelectedIndex=4;UpdateLayout();
+        WindowsUiRegression.Verify(this,StudioTabs,ApplyTheme,PublicationPanel,ThemeToggle.IsChecked==true);
+        StudioTabs.SelectedItem=YouTubeDownloadsTab;UpdateLayout();
         ((YouTubeImportPanel)YouTubeDownloadsTab.Content).VerifyUi();
         StudioTabs.SelectedIndex=0;UpdateLayout();
         VerifyDialogThemes();
@@ -824,13 +872,11 @@ public partial class MainWindow : Window
                     throw new InvalidOperationException("Native ping failed.");
                 if (NativeInbox.Read(inboxFolder).Count != 1) throw new InvalidOperationException("Ping changed inbox.");
             }
-            CapturePanel.UpdateInbox(received,true);
-            CapturePanel.UpdateInbox([],true);
+            if (NativeInbox.Count(inboxFolder) != 1) throw new InvalidOperationException("Inbox count failed.");
+            VerifyReceivedLists(received);
             NativeInbox.Remove(received[0]);
-            if (NativeInbox.Read(inboxFolder).Count != 0) throw new InvalidOperationException("Inbox removal failed.");
-            StudioTabs.SelectedIndex = 1; UpdateLayout();
-            if (!CapturePanel.IsVisible) throw new InvalidOperationException("Extension tab not visible.");
-            StudioTabs.SelectedIndex = 2; UpdateLayout();
+            if (NativeInbox.Read(inboxFolder).Count != 0 || NativeInbox.Count(inboxFolder) != 0) throw new InvalidOperationException("Inbox removal failed.");
+            StudioTabs.SelectedItem = PublicationTab; UpdateLayout();
             if (!PublicationPanel.IsVisible) throw new InvalidOperationException("YouTube tab not visible.");
             PublicationPanel.VerifyUploadUi();
             var savedState=WindowState;
@@ -1043,7 +1089,7 @@ public partial class MainWindow : Window
             var second=OpenExtraWindow(this);second.ShowInTaskbar=false;second.Show();second.UpdateLayout();
             var third=second.Main.OpenExtraWindow(second);third.ShowInTaskbar=false;third.Show();
             if(second.windowNumber!=2||third.windowNumber!=3||third.primary!=this||extraWindows.Count!=2)throw new InvalidOperationException("Extra window numbering failed.");
-            if(second.Destination.Text!=folder||second.Direct||second.rows.Count!=0||second.StudioTabs.Items.Count!=3||second.ThemeToggle.IsVisible||!second.NewWindowButton.IsVisible||Title!=savedTitle)
+            if(second.Destination.Text!=folder||second.Direct||second.rows.Count!=0||second.StudioTabs.Items.Count!=2||second.ThemeToggle.IsVisible||!second.NewWindowButton.IsVisible||Title!=savedTitle)
                 throw new InvalidOperationException("Extra window initial state failed.");
             second.LoadManifest(new CourseManifest("Curso B",null,[new Lesson(1,"Aula","https://example.com/z.mp4")]));
             if(rows.Count!=savedRows||third.rows.Count!=0)throw new InvalidOperationException("Extra windows share the lesson list.");

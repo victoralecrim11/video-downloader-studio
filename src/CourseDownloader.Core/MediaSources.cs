@@ -102,7 +102,7 @@ public static class MediaSources
         var page=PageUrl(url);
         var (json,error)=await DumpJsonAsync(executable,page,playlist,token).ConfigureAwait(false);
         if(json==null)throw new IOException(error.Contains("Unsupported URL",StringComparison.OrdinalIgnoreCase)
-            ? "O yt-dlp não encontrou vídeo nesta página. Use a extensão para capturar a playlist (.m3u8) ou o arquivo de mídia."
+            ? "O yt-dlp não encontrou vídeo nesta página. Se for uma aula de curso, use Capturar curso pelo navegador, na Biblioteca."
             : error.Contains("DRM",StringComparison.OrdinalIgnoreCase)
                 ? "O vídeo desta página é protegido por DRM e não pode ser baixado."
                 : "Não foi possível consultar a página. Confira a URL e se o vídeo é público. "+LastLine(error));

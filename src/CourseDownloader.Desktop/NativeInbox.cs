@@ -51,6 +51,12 @@ internal static class NativeInbox
         BinaryPrimitives.WriteInt32LittleEndian(size, response.Length);
         output.Write(size); output.Write(response); output.Flush();
     }
+    /// <summary>Quantas mensagens esperam, sem abrir nem descriptografar nenhuma.</summary>
+    public static int Count(string? testFolder = null)
+    {
+        try { return Directory.Exists(testFolder ?? Folder) ? Directory.EnumerateFiles(testFolder ?? Folder, "*.bin").Take(100).Count() : 0; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return 0; }
+    }
     public static List<InboxItem> Read(string? testFolder = null)
     {
         var result = new List<InboxItem>();

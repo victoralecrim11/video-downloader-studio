@@ -60,7 +60,7 @@ O cadastro fica no armazenamento local da extensão (até 50 origens) e não exp
 
 Clique Exportar JSON ou Exportar TXT. O navegador abre o diálogo de salvamento e gerencia a transferência independentemente do popup. Confira a conclusão em chrome://downloads ou edge://downloads. JSON preserva curso, ordem, título, módulo individual, URL e duração disponível; TXT usa Título | URL, sem módulos individuais. Sem nome de curso, JSON usa Curso. Apenas aulas marcadas são exportadas. Para uma lista muito grande, exporte subconjuntos. Não compartilhe nem versione arquivos com URLs privadas.
 
-No Studio, use Biblioteca e Downloads > Importar TXT / CSV / JSON, ou a aba Extensão > Importar JSON / TXT (Windows) / Importar TXT/JSON manualmente (Linux). Não é necessário Native Messaging para exportar e importar arquivos.
+No Studio, use Biblioteca e Downloads > Importar TXT / CSV / JSON. Não é necessário Native Messaging para exportar e importar arquivos.
 
 ## Native Messaging (opcional)
 
@@ -98,7 +98,7 @@ Substitua chromium por chrome ou edge conforme o navegador. Instale jq e habilit
 
 ### Testar e receber
 
-Clique Testar conexão com Studio na extensão. O teste de conexão (ping) não exige aulas e não cria uma mensagem. Depois de revisar a seleção, clique Enviar ao Studio. Na aba Extensão do aplicativo, clique Atualizar caixa de entrada, selecione uma mensagem e confirme a importação. No Windows, o seletor Listas recebidas fica desabilitado quando vazio e a caixa se atualiza a cada três segundos enquanto visível; no Linux, use a atualização manual. A caixa de entrada é protegida por DPAPI no Windows e AES-GCM com chave no Secret Service no Linux. Limites: 100 mensagens, 500 aulas por mensagem. Importar não inicia downloads automaticamente.
+Clique Testar conexão com Studio na extensão. O teste de conexão (ping) não exige aulas e não cria uma mensagem. Depois de revisar a seleção, clique Enviar ao Studio. O Studio não tem mais uma aba para a extensão: em até três segundos o botão Ver lista recebida aparece em Biblioteca e Downloads, no Windows e no Linux. Clique nele, confira a prévia, selecione a mensagem se houver mais de uma e confirme a importação. Sem listas esperando, o botão fica oculto. A caixa de entrada é protegida por DPAPI no Windows e AES-GCM com chave no Secret Service no Linux. Limites: 100 mensagens, 500 aulas por mensagem. Importar não inicia downloads automaticamente.
 
 Se o teste falhar, confirme o ID, caminho do executável, navegador, registro, permissões e, no Linux, o cofre. Se mover o executável, registre novamente. Como alternativa, exporte JSON. Para remover o registro, exclua somente a entrada com.coursestudio.capture em HKCU/Software/Google/Chrome/NativeMessagingHosts ou HKCU/Software/Microsoft/Edge/NativeMessagingHosts; no Linux, remova somente o manifesto correspondente do navegador. Nenhum registro precisa ser alterado para exportação manual.
 

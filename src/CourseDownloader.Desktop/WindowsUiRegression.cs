@@ -206,15 +206,23 @@ internal static class WindowsUiRegression
             return tabs.SelectedIndex;
         }
         tabs.SelectedIndex=0;Layout(window);field.Focus();
-        foreach(var (key,expected) in new[]{(Key.NumPad4,3),(Key.NumPad1,0),(Key.D2,1),(Key.D5,4),(Key.D1,0),(Key.NumPad9,4),(Key.Tab,0),(Key.D7,0),(Key.D0,0)})
+        foreach(var (key,expected) in new[]{(Key.NumPad4,3),(Key.NumPad1,0),(Key.D2,1),(Key.D5,1),(Key.D1,0),(Key.NumPad9,3),(Key.Tab,0),(Key.D7,0),(Key.D0,0)})
             Require(Press(key,Key.LeftCtrl)==expected,$"Ctrl+{key} opened tab {tabs.SelectedIndex}, expected {expected}.");
-        Require(Press(Key.Tab,Key.LeftCtrl,Key.LeftShift)==4,"Ctrl+Shift+Tab did not go back.");
+        Require(Press(Key.Tab,Key.LeftCtrl,Key.LeftShift)==3,"Ctrl+Shift+Tab did not go back.");
         tabs.SelectedIndex=0;Layout(window);
         Require(Press(Key.NumPad3)==0&&Press(Key.D3,Key.LeftCtrl,Key.LeftAlt)==0&&field.Text==typed,"Typing a number changed the tab.");
         Require(((TabItem)tabs.Items[1]).ToolTip is string help&&help.EndsWith("Ctrl+2",StringComparison.Ordinal),"Tab shortcut missing from the tooltip.");
         Console.WriteLine("PASS: browser-style tab shortcuts");
     }
-    internal static void Verify(Window window,TabControl tabs,Action<bool> theme,FrameworkElement extension,FrameworkElement youtube,bool originalTheme)
+    internal static void ReceivedLists(Window window,FrameworkElement panel,bool dark)
+    {
+        Layout(window);
+        Combo((ComboBox)panel.FindName("Messages"),dark);
+        Require(Color(window.Background)==(dark?"#ff111827":"#ffe9edf2"),"Received lists window palette mismatch.");
+        Require(((DataGrid)panel.FindName("Preview")).Items.Count==2&&((Button)panel.FindName("Accept")).IsEnabled,"Received list not shown.");
+        Save(window,$"{(dark?"dark":"light")}-received-lists");
+    }
+    internal static void Verify(Window window,TabControl tabs,Action<bool> theme,FrameworkElement youtube,bool originalTheme)
     {
         var oldWidth=window.Width;var oldHeight=window.Height;var oldState=window.WindowState;var oldTab=tabs.SelectedIndex;
         try
@@ -273,9 +281,6 @@ internal static class WindowsUiRegression
                 }
                 finally{mode.IsDropDownOpen=false;}
                 tabs.SelectedIndex=1;Layout(window);
-                Combo((ComboBox)extension.FindName("Messages"),dark);
-                Save(window,$"{width:0}x{height:0}-{(dark?"dark":"light")}-extension");
-                tabs.SelectedIndex=2;Layout(window);
                 foreach(var name in new[]{"LoginBrowser","SavedAccounts","Privacy","PlaylistMode","Audience"})Combo((ComboBox)youtube.FindName(name),dark);
                 var queue=(DataGrid)youtube.FindName("Queue");
                 Require(queue.ActualHeight>=64&&((RowDefinition)youtube.FindName("QueueTableRow")).ActualHeight>=64,$"YouTube queue collapsed or clipped: {width}x{height}, row={((RowDefinition)youtube.FindName("QueueTableRow")).ActualHeight}.");
@@ -284,9 +289,9 @@ internal static class WindowsUiRegression
                 var options=(ScrollViewer)youtube.FindName("OptionsScroll");
                 options.ScrollToTop();Layout(window);
                 Save(window,$"{width:0}x{height:0}-{(dark?"dark":"light")}-youtube");
-                tabs.SelectedIndex=3;Layout(window);
+                tabs.SelectedIndex=2;Layout(window);
                 Save(window,$"{width:0}x{height:0}-{(dark?"dark":"light")}-settings");
-                tabs.SelectedIndex=4;Layout(window);
+                tabs.SelectedIndex=3;Layout(window);
                 Save(window,$"{width:0}x{height:0}-{(dark?"dark":"light")}-youtube-downloads");
             }
         }

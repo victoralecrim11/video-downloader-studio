@@ -81,7 +81,7 @@ public sealed class DownloadFailures
             Cause.Http => ForStatus(status!.Value, statusText!, sentHeaders),
             Cause.YouTubeLogin => new("O YouTube exige login para este vídeo (restrito por idade, só para membros ou verificação anti-robô). Ele não pode ser baixado sem sessão.", null, true),
             Cause.YouTubeUnavailable => new("O vídeo do YouTube é privado, foi removido ou está indisponível.", null, true),
-            Cause.UnsupportedPage => new("O yt-dlp não encontrou vídeo nesta página. Se for uma aula de curso, abra-a no navegador, dê play e capture o link com a extensão.", null, true),
+            Cause.UnsupportedPage => new("O yt-dlp não encontrou vídeo nesta página. Se for uma aula de curso, use Capturar curso pelo navegador, na Biblioteca.", null, true),
             Cause.Drm => new("O vídeo é protegido por DRM e não pode ser baixado.", null, true),
             Cause.Connection => new("Não foi possível conectar ao servidor do vídeo. Confira a internet, VPN ou proxy e tente de novo.", null, false),
             _ => null
@@ -114,7 +114,7 @@ public sealed class DownloadFailures
 
     private static DownloadFailedException ForStatus(int code, string shown, bool sentHeaders)
     {
-        const string recapture = "Abra a aula no navegador, dê play e capture o link de novo com a extensão.";
+        const string recapture = "Se for uma aula de curso, use Capturar curso pelo navegador, na Biblioteca, para pegar um link novo.";
         return code switch
         {
             401 or 403 => new(sentHeaders

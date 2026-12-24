@@ -13,7 +13,7 @@ internal static class DownloadFailureTests
 
         // Linhas reais de cada motor.
         var ffmpeg = Explain(false, "[https @ 0x55d] HTTP error 403 Forbidden", "https://cdn.test/a.mp4: Server returned 403 Forbidden (access denied)");
-        check(ffmpeg is { Status: 403, Permanent: true } && ffmpeg.Message.Contains("expirou") && ffmpeg.Message.Contains("extensão"), "FFmpeg 403 explicado");
+        check(ffmpeg is { Status: 403, Permanent: true } && ffmpeg.Message.Contains("expirou") && ffmpeg.Message.Contains("Capturar curso"), "FFmpeg 403 explicado");
         var hls = Explain(true, "12:00:01.123 WARN : Response status code does not indicate success: 403 (Forbidden).", "12:00:02.000 ERROR: Response status code does not indicate success: 403 (Forbidden).");
         check(hls is { Status: 403, Permanent: true } && hls.Message.Contains("mesmo com os cabeçalhos"), "N_m3u8DL-RE 403 com cabeçalhos explicado");
         var ytdlp = Explain(false, "ERROR: unable to download video data: HTTP Error 403: Forbidden");
