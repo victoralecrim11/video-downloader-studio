@@ -56,7 +56,7 @@ internal static class PageSourceTests
 
         var failures = new DownloadFailures();
         failures.Observe("ERROR: Unsupported URL: https://curso.test/login");
-        check(failures.Explain(false) is { Permanent: true } f && f.Message.Contains("extensão"), "Página sem vídeo explicada");
+        check(failures.Explain(false) is { Permanent: true } f && f.Message.Contains("Capturar curso"), "Página sem vídeo explicada");
         failures = new DownloadFailures();
         failures.Observe("ERROR: [Generic] This video is DRM protected");
         failures.Observe("ERROR: HTTP Error 403: Forbidden");

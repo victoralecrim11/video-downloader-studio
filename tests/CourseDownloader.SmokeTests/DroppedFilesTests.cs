@@ -13,8 +13,8 @@ static class DroppedFilesTests
             DropKind Kind(DropPlace place, params string[] paths) => DroppedFiles.Read(paths, place).Kind;
             check(new[] { json, csv, txt }.All(p => Kind(DropPlace.Library, p) == DropKind.List), "Library accepts dropped JSON, CSV and TXT");
             check(DroppedFiles.Read([json], DropPlace.Library).Message.Contains("Microsserviços com Node.JSON"), "Drop hint names the file");
-            check(Kind(DropPlace.Library, folder) == DropKind.Folder && Kind(DropPlace.Inbox, folder) == DropKind.Rejected, "Dropped folder is a destination only in the library");
-            check(Kind(DropPlace.Inbox, json) == DropKind.List && Kind(DropPlace.Inbox, csv) == DropKind.Rejected, "Extension tab accepts the same formats as its button");
+            check(Kind(DropPlace.Library, folder) == DropKind.Folder && Kind(DropPlace.TextEditor, folder) == DropKind.Rejected, "Dropped folder is a destination only in the library");
+            check(ReceivedLists.Label(0) == null && ReceivedLists.Label(1) == "Ver lista recebida" && ReceivedLists.Label(3) == "Ver listas recebidas (3)", "Received lists button only has text when a list is waiting");
             check(Kind(DropPlace.TextEditor, txt) == DropKind.List && Kind(DropPlace.TextEditor, json) == DropKind.Rejected, "Editors accept only dropped TXT");
             check(Kind(DropPlace.UploadQueue, mp4, mp4) == DropKind.Videos && Kind(DropPlace.UploadQueue, mp4, txt) == DropKind.Rejected, "Upload queue accepts only dropped MP4");
             check(Kind(DropPlace.Library, json, txt) == DropKind.Rejected && Kind(DropPlace.Library, mp4) == DropKind.Rejected && Kind(DropPlace.Library, other) == DropKind.Rejected

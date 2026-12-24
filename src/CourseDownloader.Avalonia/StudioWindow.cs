@@ -455,9 +455,19 @@ public sealed class StudioWindow : Window
         checkUpdate.Classes.Add("blue");downloadUpdate.Classes.Add("blue");installUpdate.Classes.Add("green");cancelUpdate.Classes.Add("red");
         focusLibrary.Click+=(_,_)=>SetLibraryView(settingsScroll.IsVisible?"expanded":"normal");
         hideLibrary.Click+=(_,_)=>SetLibraryView(libraryTableArea?.IsVisible==false?"normal":"hidden");
+        receivedLists=ActionButton(ReceivedLists.WindowTitle,OpenReceivedLists);
+        receivedLists.Classes.Remove("blue");receivedLists.Classes.Add("green");ToolTip.SetTip(receivedLists,ReceivedLists.Help);
+        ShowReceivedLists(0);
+        if(!Program.VerifyUi&&OperatingSystem.IsLinux())
+        {
+            inboxTimer.Tick+=(_,_)=>ShowReceivedLists(NativeInbox.Count());
+            Opened+=(_,_)=>{ShowReceivedLists(NativeInbox.Count());inboxTimer.Start();};
+            Closed+=(_,_)=>inboxTimer.Stop();
+        }
         var actionRow = new WrapPanel { Children = {
             ActionButton("Capturar curso pelo navegador", CaptureCourse),
             ActionButton("Importar TXT / CSV / JSON", ImportFile),
+            receivedLists,
             ActionButton("Colar links e títulos",()=>RunSync(()=>OpenSection(pasteSettings))),
             ActionButton("Carregar MP4 da pasta", LoadLocalConfirmed),
             ActionButton("Verificar existentes",()=>RunSync(()=>ScanDestination())),
@@ -512,18 +522,16 @@ public sealed class StudioWindow : Window
         },Main.youtube.DownloadPlaylistCatalog,()=>Main.youtube.DownloadCatalogChannel,Main.youtube.InspectOwnedPlaylist);
         var tabs = new TabControl { Margin=new Thickness(14,0,14,0), ItemsSource = primary!=null ? new[] {
             new TabItem { Header = "Biblioteca e Downloads", Content = library },
-            new TabItem { Header = "Extensão", Content = BuildInboxPanel() },
             new TabItem { Header = "YouTube e sites", Content = youtubeImport }
         } : new[] {
             new TabItem { Header = "Biblioteca e Downloads", Content = library },
-            new TabItem { Header = "Extensão", Content = BuildInboxPanel() },
             new TabItem { Header = "YouTube Studio", Content = youtube },
             new TabItem { Header = "Configurações", Content = UpdateSettings() },
             new TabItem { Header = "YouTube e sites", Content = youtubeImport }
         }};
         mainTabs=tabs;
-        var tabHelp=new[]{"Importe listas, organize aulas, acompanhe downloads e reúna vídeos locais.","Receba listas da extensão do navegador ou importe TXT/JSON autorizados.","Conecte sua conta e publique vídeos próprios ou licenciados, acompanhando a fila e playlists.","Verifique releases oficiais, instale atualizações e consulte preferências e licenças.","Consulte vídeos e playlists públicas do YouTube ou páginas de outros sites, selecione apenas os vídeos autorizados e envie à biblioteca."};
-        for(var i=0;i<(primary==null?tabHelp.Length:2);i++)if(i!=4&&tabs.ItemsSource is TabItem[] items)ToolTip.SetTip(items[i],tabHelp[i]);
+        var tabHelp=new[]{"Importe listas, organize aulas, acompanhe downloads e reúna vídeos locais.","Conecte sua conta e publique vídeos próprios ou licenciados, acompanhando a fila e playlists.","Verifique releases oficiais, instale atualizações e consulte preferências e licenças."};
+        for(var i=0;i<(primary==null?tabHelp.Length:1);i++)if(tabs.ItemsSource is TabItem[] items)ToolTip.SetTip(items[i],tabHelp[i]);
         TabKeys.Enable(this,tabs);
         var header = new DockPanel { Margin = new Thickness(14,10), LastChildFill = true };
         var theme = new Button { Content = "Alternar tema" };ToolTip.SetTip(theme,StudioHelp.Describe("Alternar tema"));
@@ -533,7 +541,7 @@ public sealed class StudioWindow : Window
         newWindow.Click+=(_,_)=>Main.OpenExtraWindow(this).Show();
         DockPanel.SetDock(newWindow,Dock.Right);header.Children.Add(newWindow);
         theme.IsVisible=updatesHeader.IsVisible=primary==null;
-        updatesHeader.Click+=(_,_)=>tabs.SelectedIndex=3;DockPanel.SetDock(updatesHeader,Dock.Right);header.Children.Add(updatesHeader);
+        updatesHeader.Click+=(_,_)=>tabs.SelectedIndex=2;DockPanel.SetDock(updatesHeader,Dock.Right);header.Children.Add(updatesHeader);
         header.Children.Add(new StackPanel{Spacing=2,Children={new TextBlock { Text = "VIDEO DOWNLOADER STUDIO", FontSize = 19, FontWeight = Avalonia.Media.FontWeight.Bold },new TextBlock{Text=primary==null?"Versão "+InstalledVersion.ToString(3)+" • Linux • Prévia multiplataforma":$"Janela {number} • lista, pasta e downloads independentes",FontSize=12}}});
         var layout = new DockPanel(); DockPanel.SetDock(header,Dock.Top); layout.Children.Add(header); layout.Children.Add(tabs);
         Content = layout; Refresh();
@@ -884,7 +892,32 @@ public sealed class StudioWindow : Window
         yes.Classes.Add("green");no.Classes.Add("red");
         var dialog=new Window{Title=title,Width=520,SizeToContent=SizeToContent.Height,CanResize=false,WindowStartupLocation=WindowStartupLocation.CenterOwner,
             Content=new StackPanel{Margin=new Thickness(20),Spacing=12,Children={Help(message),new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Spacing=10,Children={no,yes}}}}};
-        yes.Click+=(_,_)=>dialog.Close(true);no.Click+=(_,_)=>dialog.Close(false);return dialog.ShowDialog<bool>(this);
+        yes.Click+=(_,_)=>dialog.Close(true);no.Click+=(_,_)=>dialog.Close(false);return dialog.ShowDialog<bool>(inboxWindow??this);
+    }
+    // Listas enviadas pela extensão ("Enviar ao Studio"): não têm aba; o botão da Biblioteca aparece quando chega uma.
+    private readonly Avalonia.Threading.DispatcherTimer inboxTimer=new(){Interval=TimeSpan.FromSeconds(3)};
+    private Button? receivedLists;
+    private Control? inboxPanel;
+    private Window? inboxWindow;
+    private void ShowReceivedLists(int count)
+    {
+        var label=ReceivedLists.Label(count);
+        receivedLists!.IsVisible=label!=null;
+        if(label!=null)receivedLists.Content=label;
+    }
+    private Window CreateInboxWindow()
+    {
+        var window=inboxWindow=new Window{Title=ReceivedLists.WindowTitle,Width=860,Height=560,MinWidth=560,MinHeight=400,
+            WindowStartupLocation=WindowStartupLocation.CenterOwner,Content=inboxPanel??=BuildInboxPanel()};
+        window[!BackgroundProperty]=this[!BackgroundProperty];
+        window.Closed+=(_,_)=>{window.Content=null;inboxWindow=null;};
+        return window;
+    }
+    private async Task OpenReceivedLists()
+    {
+        var window=CreateInboxWindow();RefreshInbox();
+        await window.ShowDialog(this);
+        ShowReceivedLists(NativeInbox.Count());
     }
     private Control BuildInboxPanel()
     {
@@ -925,7 +958,7 @@ public sealed class StudioWindow : Window
     }
     private async Task PreviewInboxFile()
     {
-        var selected=await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions{Title="Revisar lista da extensão",AllowMultiple=false,FileTypeFilter=[new FilePickerFileType("Listas"){Patterns=["*.json","*.txt"]}]});
+        var selected=await (inboxWindow??this).StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions{Title="Revisar lista da extensão",AllowMultiple=false,FileTypeFilter=[new FilePickerFileType("Listas"){Patterns=["*.json","*.txt"]}]});
         if(selected.FirstOrDefault()?.TryGetLocalPath() is string path){var manifest=CourseManifest.Import(path);inbox.SelectedIndex=-1;ShowInbox(manifest,null);}
     }
     private async Task RemoveInbox()
@@ -940,7 +973,7 @@ public sealed class StudioWindow : Window
         if(rows.Count>0&&!await ConfirmYouTubeImport())return;
         SetManifest(manifest);mainTabs!.SelectedIndex=0;
         if(item!=null)NativeInbox.Remove(item);
-        ShowInbox(null,null);
+        ShowInbox(null,null);inboxWindow?.Close();
     }
     private void BatchTitles()=>ApplyBatchTitlesText(batchTitles.Text??"");
     private void ApplyBatchTitlesText(string text)
@@ -1021,7 +1054,7 @@ public sealed class StudioWindow : Window
                 new TextBlock{Text="Substituir a lista atual da biblioteca? Os arquivos locais não serão removidos.",TextWrapping=Avalonia.Media.TextWrapping.Wrap},
                 new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Spacing=10,Children={no,yes}}}}};
         yes.Click+=(_,_)=>dialog.Close(true);no.Click+=(_,_)=>dialog.Close(false);
-        return dialog.ShowDialog<bool>(this);
+        return dialog.ShowDialog<bool>(inboxWindow??this);
     }
     private int? DownloadLimit() => concurrency.SelectedItem is string value
         ? value == "Ilimitado" ? null : value=="Personalizado" ? decimal.ToInt32(customConcurrency.Value??2) : int.Parse(value,System.Globalization.CultureInfo.InvariantCulture)
@@ -1198,6 +1231,28 @@ public sealed class StudioWindow : Window
         }
         Console.WriteLine("PASS: library table restored after reopening");
     }
+    /// <summary>Sem lista o botão some; com lista ele abre a prévia, e importar leva as aulas para a tabela.</summary>
+    private void VerifyReceivedLists()
+    {
+        if(mainTabs!.Items.OfType<TabItem>().Any(t=>t.Header as string=="Extensão"))throw new InvalidOperationException("Extension tab is back.");
+        if(receivedLists!.IsVisible)throw new InvalidOperationException("Received lists button visible without lists.");
+        ShowReceivedLists(2);
+        if(!receivedLists.IsVisible||receivedLists.Content as string!="Ver listas recebidas (2)")throw new InvalidOperationException("Received lists button missing.");
+        var before=rows.Select(r=>r.Lesson).ToList();var (savedCourse,savedModule)=(course.Text,module.Text);
+        foreach(var _ in new[]{1,2}) // abrir de novo reaproveita o painel
+        {
+            rows.Clear();
+            var window=CreateInboxWindow();window.Show(this);
+            ShowInbox(new CourseManifest("Lista recebida",null,[new Lesson(1,"Aula A","https://example.com/a.m3u8"),new Lesson(2,"Aula B","https://example.com/b.m3u8")]),null);
+            window.UpdateLayout();
+            if(inboxPreview.Bounds.Height<100||window.Background is not Avalonia.Media.ISolidColorBrush brush||brush.Color!=((Avalonia.Media.ISolidColorBrush)Background!).Color)throw new InvalidOperationException("Received lists window layout regression.");
+            inboxAccept!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            if(inboxWindow!=null||rows.Count!=2||course.Text!="Lista recebida")throw new InvalidOperationException("Received list import regression.");
+        }
+        ShowReceivedLists(0);
+        SetManifest(new CourseManifest(string.IsNullOrWhiteSpace(savedCourse)?"Curso":savedCourse,string.IsNullOrWhiteSpace(savedModule)?null:savedModule,before));
+        Console.WriteLine("PASS: received lists button, preview window and import");
+    }
     private void VerifyTabKeys()
     {
         var tabs=mainTabs!;var typed=course.Text;
@@ -1208,9 +1263,9 @@ public sealed class StudioWindow : Window
             UpdateLayout();return tabs.SelectedIndex;
         }
         tabs.SelectedIndex=0;UpdateLayout();course.Focus();
-        foreach(var (key,expected) in new[]{(Key.NumPad4,3),(Key.NumPad1,0),(Key.D2,1),(Key.D5,4),(Key.D1,0),(Key.NumPad9,4),(Key.Tab,0),(Key.D7,0),(Key.D0,0)})
+        foreach(var (key,expected) in new[]{(Key.NumPad4,3),(Key.NumPad1,0),(Key.D2,1),(Key.D5,1),(Key.D1,0),(Key.NumPad9,3),(Key.Tab,0),(Key.D7,0),(Key.D0,0)})
             if(Press(key)!=expected)throw new InvalidOperationException($"Tab shortcut regression: {key} -> {tabs.SelectedIndex}.");
-        if(Press(Key.Tab,KeyModifiers.Control|KeyModifiers.Shift)!=4)throw new InvalidOperationException("Previous tab shortcut regression.");
+        if(Press(Key.Tab,KeyModifiers.Control|KeyModifiers.Shift)!=3)throw new InvalidOperationException("Previous tab shortcut regression.");
         tabs.SelectedIndex=0;UpdateLayout();course.Focus();
         if(Press(Key.NumPad3,KeyModifiers.None)!=0||Press(Key.D3,KeyModifiers.Control|KeyModifiers.Alt)!=0||course.Text!=typed)throw new InvalidOperationException("Typing a number changed the tab.");
         // Sai do campo Curso pelo próprio atalho; as próximas verificações trocam de aba por código.
@@ -1227,7 +1282,7 @@ public sealed class StudioWindow : Window
             var second=OpenExtraWindow(this);second.Show();second.UpdateLayout();
             var third=second.Main.OpenExtraWindow(second);third.Show();
             if(second.windowNumber!=2||third.windowNumber!=3||third.primary!=this||extraWindows.Count!=2)throw new InvalidOperationException("Extra window numbering regression.");
-            if(second.root.Text!=folder||second.direct.IsChecked==true||second.rows.Count!=0||second.mainTabs!.ItemCount!=3||Title!=savedTitle)throw new InvalidOperationException("Extra window initial state regression.");
+            if(second.root.Text!=folder||second.direct.IsChecked==true||second.rows.Count!=0||second.mainTabs!.ItemCount!=2||Title!=savedTitle)throw new InvalidOperationException("Extra window initial state regression.");
             second.SetManifest(new CourseManifest("Curso B",null,[new Lesson(1,"Aula","https://example.com/z.mp4")]));
             if(rows.Count!=savedRows||third.rows.Count!=0)throw new InvalidOperationException("Extra windows share the lesson list.");
             var manifest=second.Snapshot();
@@ -1333,6 +1388,7 @@ public sealed class StudioWindow : Window
         selectedOnly.IsChecked=false;
         if(importBatchTitles?.Content as string!="Importar TXT"||distributeModules?.VerticalAlignment!=VerticalAlignment.Bottom)
             throw new InvalidOperationException("Batch action layout regression.");
+        VerifyReceivedLists();
         ShowInbox(new CourseManifest("Inbox fixture",null,[new Lesson(1,"Aula","https://example.com/a.mp4")]),null);
         if(inboxPending?.Aulas.Count!=1||inboxPreview.ItemsSource==null||inboxAccept?.IsEnabled!=true||inboxRemove?.IsEnabled!=false)throw new InvalidOperationException("Inbox preview regression.");
         ShowInbox(null,null);
@@ -1349,7 +1405,7 @@ public sealed class StudioWindow : Window
         if(totalProgress.Value!=50)throw new InvalidOperationException("Progresso geral incorreto.");
         if(Application.Current is { } app)app.RequestedThemeVariant=ThemeVariant.Light;
         var folder=Path.Combine(Path.GetTempPath(),"studio-native-"+Guid.NewGuid());
-        try{using var input=new MemoryStream();using var output=new MemoryStream();var bytes=JsonSerializer.SerializeToUtf8Bytes(new{type="import",manifest=Snapshot()});input.Write(BitConverter.GetBytes(bytes.Length));input.Write(bytes);input.Position=0;NativeInbox.Run(input,output,folder);if(NativeInbox.Read(folder).Count!=1)throw new InvalidOperationException("Native inbox failed.");}finally{if(Directory.Exists(folder))Directory.Delete(folder,true);}
+        try{using var input=new MemoryStream();using var output=new MemoryStream();var bytes=JsonSerializer.SerializeToUtf8Bytes(new{type="import",manifest=Snapshot()});input.Write(BitConverter.GetBytes(bytes.Length));input.Write(bytes);input.Position=0;NativeInbox.Run(input,output,folder);if(NativeInbox.Read(folder).Count!=1||NativeInbox.Count(folder)!=1)throw new InvalidOperationException("Native inbox failed.");}finally{if(Directory.Exists(folder))Directory.Delete(folder,true);}
         var histDir=Path.Combine(Path.GetTempPath(),"studio-history-"+Guid.NewGuid());
         try{Directory.CreateDirectory(histDir);var file=Path.Combine(histDir,"test.mp4");File.WriteAllText(file,"synthetic");var h=new DownloadHistory(histDir);if(!h.Save(file,"https://example.com/test.m3u8")||h.Read(file)!="https://example.com/test.m3u8")throw new InvalidOperationException("History failed.");File.AppendAllText(file,"changed");if(h.Read(file)!=null)throw new InvalidOperationException("Stale history.");}finally{if(Directory.Exists(histDir))Directory.Delete(histDir,true);}
         if(mainTabs!=null)
@@ -1361,14 +1417,14 @@ public sealed class StudioWindow : Window
                 var expected=variant==ThemeVariant.Light?Avalonia.Media.Color.Parse("#E9EDF2"):Avalonia.Media.Color.Parse("#111827");
                 if(Background is not Avalonia.Media.ISolidColorBrush background||background.Color!=expected)
                     throw new InvalidOperationException("Window palette regression.");
-                foreach(var index in new[]{0,1,2,3,4})
+                foreach(var index in new[]{0,1,2,3})
                 {
                     mainTabs.SelectedIndex=index;UpdateLayout();
                     var selected=(TabItem)mainTabs.SelectedItem!;
                     var pipe=selected.GetVisualDescendants().OfType<Border>().FirstOrDefault(x=>x.Name=="PART_SelectedPipe");
                     if(pipe==null||pipe.Opacity>0.01)throw new InvalidOperationException("Selected tab underline regression.");
                     if(selected.Background is not Avalonia.Media.ISolidColorBrush brush||brush.Color!=Avalonia.Media.Color.Parse("#1D4ED8"))throw new InvalidOperationException("Selected tab color regression.");
-                    if(index==4)youtubeImportPanel!.VerifyUi(UpdateLayout);
+                    if(index==3)youtubeImportPanel!.VerifyUi(UpdateLayout);
                     if(index==0)
                     {
                         var screenshotFolder=Environment.GetEnvironmentVariable("COURSE_STUDIO_TEST_SCREENSHOTS");
@@ -1386,7 +1442,7 @@ public sealed class StudioWindow : Window
             VerifyTabKeys();
             mainTabs.SelectedIndex=0;UpdateLayout();
             VerifyCompactLayout("Biblioteca",libraryGrid!,libraryTableArea!,libraryFooter!,ResizeLibrarySettings,MinimumTableHeight);
-            mainTabs.SelectedIndex=2;UpdateLayout();
+            mainTabs.SelectedIndex=1;UpdateLayout();
             youtube.VerifyCompactWindow();
             UpdateLayout();
         }

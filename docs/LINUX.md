@@ -73,7 +73,7 @@ Instale a extensão Chrome/Chromium/Edge a partir do repositório autorizado; co
 bash register-native-host-linux.sh chromium ID_DA_EXTENSAO "$(realpath ./CourseDownloaderStudio.Avalonia)"
 ```
 
-Troque chromium por chrome ou edge conforme o navegador. O script registra somente a origem informada, na configuração local do usuário. Não contorna políticas de navegador ou sandbox. Para DEB/Arch, o executável fica em /opt/course-downloader-studio/CourseDownloaderStudio.Avalonia e o script no mesmo diretório. Para AppImage, prefira a instalação portátil estável para Native Messaging; a montagem temporária do AppImage não é um caminho de host persistente. Teste a conexão na extensão, depois use Atualizar caixa de entrada e Importar mensagem selecionada. A exportação TXT/JSON manual permanece disponível. Consulte o [guia atualizado da extensão 0.3.0](BROWSER-EXTENSION.md) para instalação, cache, atualização e diagnóstico.
+Troque chromium por chrome ou edge conforme o navegador. O script registra somente a origem informada, na configuração local do usuário. Não contorna políticas de navegador ou sandbox. Para DEB/Arch, o executável fica em /opt/course-downloader-studio/CourseDownloaderStudio.Avalonia e o script no mesmo diretório. Para AppImage, prefira a instalação portátil estável para Native Messaging; a montagem temporária do AppImage não é um caminho de host persistente. Teste a conexão na extensão, envie a lista e clique em Ver lista recebida, botão que aparece em Biblioteca e Downloads quando ela chega. A exportação TXT/JSON manual permanece disponível. Consulte o [guia atualizado da extensão 0.3.0](BROWSER-EXTENSION.md) para instalação, cache, atualização e diagnóstico.
 
 ## Empacotamento
 
@@ -137,4 +137,4 @@ A biblioteca aceita URLs HTTP(S) de HLS (.m3u8), DASH (.mpd) e arquivos MP4, Web
 
 ### Paridade com Windows
 
-A caixa de entrada da extensão apresenta prévia, importação confirmada e remoção explícita de mensagens. Opções avançadas incluem limite HLS em Mbps e 0–3 tentativas. A concorrência personalizada aceita inteiros positivos. As interfaces mantêm seus controles nativos e armazenamento protegido específico do sistema.
+A janela de listas recebidas da extensão, aberta pelo botão Ver lista recebida, apresenta prévia, importação confirmada e remoção explícita de mensagens. Opções avançadas incluem limite HLS em Mbps e 0–3 tentativas. A concorrência personalizada aceita inteiros positivos. As interfaces mantêm seus controles nativos e armazenamento protegido específico do sistema.

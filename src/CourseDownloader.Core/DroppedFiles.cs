@@ -3,7 +3,7 @@ namespace CourseDownloader.Core;
 public enum DropKind { Rejected, List, Folder, Videos }
 
 /// <summary>Onde o arquivo foi solto: cada aba aceita o mesmo que os botões dela.</summary>
-public enum DropPlace { Library, Inbox, UploadQueue, TextEditor }
+public enum DropPlace { Library, UploadQueue, TextEditor }
 
 /// <summary>O que fazer com arquivos arrastados do gerenciador de arquivos; Message aparece enquanto a pessoa arrasta.</summary>
 public sealed record DroppedFiles(DropKind Kind, IReadOnlyList<string> Paths, string Message)
@@ -25,7 +25,6 @@ public sealed record DroppedFiles(DropKind Kind, IReadOnlyList<string> Paths, st
         string[] accepted = place switch
         {
             DropPlace.TextEditor => [".txt"],
-            DropPlace.Inbox => [".json", ".txt"],
             _ => [".txt", ".csv", ".json"]
         };
         if (accepted.Any(e => HasExtension(path, e)) && File.Exists(path))
