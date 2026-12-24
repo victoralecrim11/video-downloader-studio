@@ -20,7 +20,7 @@ Para publicação local, defina a variável de ambiente CourseStudioOAuthConfig 
 
 A versão instalada aparece no cabeçalho do Studio, em todas as abas, e em Configurações como **Versão instalada**, no Windows e no Linux.
 
-A consulta lê o arquivo `SHA256SUMS.txt` da última release estável pelo endereço público de download (`releases/latest/download/SHA256SUMS.txt`), que não usa a API REST do GitHub e, por isso, não consome a cota de 60 consultas por hora por IP. O redirecionamento informa a versão, o arquivo informa o SHA-256 de cada pacote e o tamanho vem do cabeçalho do próprio pacote. A API continua apenas como reserva, quando esse caminho não dá uma resposta definitiva (por exemplo, repositório renomeado). Todas as releases precisam continuar publicando `SHA256SUMS.txt`. Versões instaladas anteriores a essa mudança ainda consultam somente a API até serem atualizadas. A instalação de motores externos (FFmpeg e N_m3u8DL-RE) também continua usando a API.
+A consulta lê o arquivo `SHA256SUMS.txt` da última release estável pelo endereço público de download (`releases/latest/download/SHA256SUMS.txt`), que não usa a API REST do GitHub e, por isso, não consome a cota de 60 consultas por hora por IP. O redirecionamento informa a versão, o arquivo informa o SHA-256 de cada pacote e o tamanho vem do cabeçalho do próprio pacote. A API continua apenas como reserva, quando esse caminho não dá uma resposta definitiva (por exemplo, repositório renomeado). Todas as releases precisam continuar publicando `SHA256SUMS.txt`. Versões instaladas anteriores a essa mudança ainda consultam somente a API até serem atualizadas. A instalação de motores externos (FFmpeg, N_m3u8DL-RE e yt-dlp) também continua usando a API.
 
 Na reserva pela API, a consulta distingue ausência de release oficial (HTTP 404), ausência de atualização compatível, limite da API (HTTP 403 com cota esgotada ou 429), acesso recusado, indisponibilidade, falha de rede e resposta inválida. Quando a cota se esgota, exibe o horário de nova tentativa informado pelo GitHub e evita novas consultas até esse horário durante a execução do Studio. Não use tokens pessoais embutidos. A página de releases pode abrir normalmente mesmo quando a API está temporariamente limitada. Builds do Actions não são releases estáveis.
 
@@ -47,21 +47,43 @@ Para ZIP/TAR.GZ, a extração valida caminhos, recusa links e arquivos especiais
 
 ## Publicação oficial
 
-A nova distribuição Windows usa motores externos. Antes de migrar de uma build antiga com motores incorporados, instale FFmpeg e N_m3u8DL-RE de acordo com [PORTABLE.md](PORTABLE.md). A nova tag não deve conter os binários herdados. O workflow rejeita esses executáveis na árvore de fontes e nos assets de distribuição; não considere builds antigas candidatas à publicação.
+A distribuição Windows usa motores externos. Antes de migrar de uma build antiga com motores incorporados, instale FFmpeg e N_m3u8DL-RE de acordo com [PORTABLE.md](PORTABLE.md). A nova tag não deve conter os binários herdados. O workflow rejeita esses executáveis na árvore de fontes e nos assets de distribuição; não considere builds antigas candidatas à publicação.
 
 ### Publicação contínua
 
 O workflow **Prepare official release (automatic or manual)** é disparado após a conclusão dos pipelines Windows e Linux de pushes ou execuções manuais na main. Ele identifica dois runs aprovados do mesmo SHA, confere a versão, metadados e integridade dos pacotes e prepara os assets. Não utiliza builds de PRs, branches externas ou commits superados por uma main mais recente. Uma falha de CI impede a publicação; um segundo evento de conclusão não substitui uma release já publicada.
 
-A versão inicial da automação é 1.1.1 (primeiro commit da main após 3c8530a); os próximos commits incrementam o patch de forma determinística pelo histórico first-parent. O script `python scripts/ci-release-version.py --apply` aplica a versão aos dois projetos e ao Directory.Build.props no checkout de build, com histórico completo, sem criar commits automáticos. A versão gravada nos csproj do código-fonte é a base da série; para reproduzir um tag oficial, faça checkout com histórico completo e execute esse comando antes do build. Os pipelines verificam a versão real dos executáveis e os metadados dos pacotes.
+A versão inicial da automação é 1.1.1 (primeiro commit da main após 3c8530a); os próximos commits incrementam o patch de forma determinística pelo histórico first-parent. Commits que só registram o changelog (linha `Changelog-Release:` na mensagem) não contam. O script `python scripts/ci-release-version.py --apply` aplica a versão aos dois projetos e ao Directory.Build.props no checkout de build, com histórico completo; a versão não é gravada na main. A versão gravada nos csproj do código-fonte é a base da série; para reproduzir um tag oficial, faça checkout com histórico completo e execute esse comando antes do build. Os pipelines verificam a versão real dos executáveis e os metadados dos pacotes.
 
-A primeira execução automática gera **Studio-release-review**, incluindo `REVIEW-FINGERPRINT.txt`, enquanto a aprovação de redistribuição estiver ausente. Depois de revisar as dependências, avisos e fontes correspondentes dos formatos incluídos, o mantenedor configura em Settings > Secrets and variables > Actions > Variables a variável de repositório `STUDIO_RELEASE_APPROVED_FINGERPRINT` com o SHA-256 exato do inventário aprovado. Não é uma senha e não é uma aprovação automática. O fingerprint também abrange as políticas de empacotamento; alterações de dependências, runtime, avisos ou políticas bloqueiam novamente a publicação até revisão do novo inventário. A aprovação do OAuth foi confirmada pelo mantenedor em 11/12/2026; não implica aprovação de licenças de terceiros.
+Quando o inventário de licenças muda, a execução gera **Studio-release-review**, incluindo `REVIEW-FINGERPRINT.txt`, e não publica. Depois de revisar as dependências, avisos e fontes correspondentes dos formatos incluídos, o mantenedor configura em Settings > Secrets and variables > Actions > Variables a variável de repositório `STUDIO_RELEASE_APPROVED_FINGERPRINT` com o SHA-256 exato do inventário aprovado. Não é uma senha e não é uma aprovação automática. O fingerprint também abrange as políticas de empacotamento; alterações de dependências, runtime, avisos ou políticas bloqueiam novamente a publicação até revisão do novo inventário. Atualizações só do patch do runtime .NET não mudam o fingerprint. A aprovação do OAuth foi confirmada pelo mantenedor em 11/12/2026; não implica aprovação de licenças de terceiros.
 
-Com o fingerprint aprovado, a automação cria o rascunho, verifica os digests dos assets enviados ao GitHub e publica uma release estável. Para iniciar a primeira publicação após configurar a aprovação, execute novamente um dos dois CIs da main (o outro run aprovado do mesmo commit é reaproveitado) ou faça um novo push. Não reutilize um fingerprint sem revisar os componentes. Caso a publicação seja interrompida após criar um rascunho, revise o rascunho manualmente; não haverá sobrescrita automática. Commits rapidamente superados podem não receber release, para que o atualizador não retroceda.
+Com o fingerprint aprovado, a automação cria o rascunho, verifica os digests dos assets enviados ao GitHub e publica uma release estável. Para publicar uma versão que estava retida, depois de atualizar a variável, execute novamente um dos dois CIs da main (o outro run aprovado do mesmo commit é reaproveitado) ou faça um novo push. Não reutilize um fingerprint sem revisar os componentes. Caso a publicação seja interrompida após criar um rascunho, revise o rascunho manualmente; não haverá sobrescrita automática. Commits rapidamente superados podem não receber release, para que o atualizador não retroceda.
+
+### Changelog e README
+
+O [CHANGELOG.md](../CHANGELOG.md) guarda todas as versões publicadas. Depois de cada release, o workflow **Changelog e README** (`.github/workflows/changelog.yml`) executa `scripts/update-changelog.py`, que:
+
+1. acha as releases que ainda não estão no changelog e lista as PRs de cada uma pelo histórico da main;
+2. acrescenta a versão no topo, com a data e o link de cada PR;
+3. atualiza no README a versão atual, a versão da extensão e a seção **O que mudou**, com as cinco versões mais recentes;
+4. grava as duas mudanças num commit na main. Esse commit não gera release nem muda a numeração.
+
+Para escolher o texto, inclua na descrição da PR uma seção assim; sem ela, vale o título da PR:
+
+```markdown
+## Changelog
+
+- Adiciona ...
+- Corrige ...
+```
+
+Se outra PR entrar na main antes do registro, o workflow não grava nada e a release seguinte registra as duas versões. Para refazer, use **Run workflow** na aba Actions. Versões já registradas não são reescritas: corrija o texto direto no CHANGELOG.md. No README, não edite os trechos entre os comentários `inicio` e `fim`; para refazê-los na sua cópia, execute `python scripts/update-changelog.py`.
+
+### Modo manual e formatos
 
 O modo manual continua disponível: `prepare_only=true` gera apenas um artefato de revisão; `prepare_only=false` exige `licenses_reviewed=true` e cria somente um rascunho. AppImage fica fora por padrão, inclusive no modo automático, até a revisão separada do runtime. A distribuição inclui Windows EXE/ZIP, Linux single-file/TAR.GZ/Arch/DEB, extensão, avisos e SHA256SUMS.txt. Não existe token GitHub distribuído ao cliente.
 
-A primeira revisão com atualizador é 1.1.0; versões anteriores podem exigir a primeira instalação manual devido à mudança de nome do repositório. Os identificadores de dados e pacotes continuam iguais. As releases estáveis já estão disponíveis. A v1.1.3 foi publicada automaticamente após aprovação dos dois pipelines.
+A primeira revisão com atualizador é 1.1.0; versões anteriores podem exigir a primeira instalação manual devido à mudança de nome do repositório. Os identificadores de dados e pacotes continuam iguais.
 
 No Linux portátil, a distribuição single-file usa o asset `video-downloader-studio-linux-x64-single` (ELF x64). A instalação automática substitui o executável reconhecido após encerrar o Studio e mantém backup, sem sudo. Builds multifile antigas continuam consultando `video-downloader-studio-linux-x64.tar.gz`, que agora contém o executável único e documentação; Arch/DEB e AppImage mantêm seus próprios formatos.
 
@@ -71,7 +93,7 @@ Os canais Pacman, APT e DNF estão publicados desde a v1.1.25 e usam pacotes ass
 
 ## Tabela preservada entre versões
 
-A partir desta correção, a tabela da biblioteca (títulos, ordem, módulos, links, aulas ainda não baixadas e formato escolhido) é gravada após cada alteração e ao fechar, em `CourseDownloaderStudio/library-table.bin` no perfil do usuário (`avalonia-linux/library-table.bin` no Linux). O arquivo fica fora da pasta do programa, por isso sobrevive à troca de versão, e é protegido pela conta do Windows (DPAPI) ou pelo cofre Secret Service no Linux, porque os links podem conter credenciais temporárias.
+Desde a v1.1.52, a tabela da biblioteca (títulos, ordem, módulos, links, aulas ainda não baixadas e formato escolhido) é gravada após cada alteração e ao fechar, em `CourseDownloaderStudio/library-table.bin` no perfil do usuário (`avalonia-linux/library-table.bin` no Linux). O arquivo fica fora da pasta do programa, por isso sobrevive à troca de versão, e é protegido pela conta do Windows (DPAPI) ou pelo cofre Secret Service no Linux, porque os links podem conter credenciais temporárias.
 
 - Ao reabrir, o Studio confere os arquivos na pasta e recalcula a situação de cada aula; downloads interrompidos voltam para a fila.
 - **Limpar tabela** apaga também a cópia guardada. Na abertura seguinte, os MP4 da pasta voltam a ser procurados.

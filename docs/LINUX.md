@@ -1,31 +1,31 @@
 # Linux — edição Avalonia
 
-A migração mantém a aplicação WPF e seu pipeline Windows intactos. O novo projeto usa .NET 10 e Avalonia 11.3.12, reaproveitando CourseDownloader.Core sem copiar a lógica de downloads ou FFmpeg.
+A edição Linux usa .NET 10 e Avalonia 11.3.12 e compartilha o CourseDownloader.Core com a edição WPF do Windows: downloads, união e formatos seguem as mesmas regras.
 
-## Estado da migração
+## Recursos
 
-| Recurso | Prévia Linux |
+| Recurso | Situação no Linux |
 | --- | --- |
-| Importação TXT, CSV, JSON e texto | Implementado |
-| Seleção de pasta e edição de metadados por aula | Implementado |
-| Biblioteca MP4, downloads simultâneos, progresso e cancelamento | Implementado |
-| Compilação por módulo/curso e temas claro/escuro | Implementado |
-| Extensão | Cache local, exportação TXT/JSON e integração via Native Messaging |
-| Native Messaging e histórico protegido | Implementados; integração real no CachyOS a validar |
-| OAuth YouTube, contas, fila e playlists | Portados; autorização e publicação reais a validar |
-| Edição em lote e pausa individual | Implementadas |
-| Paridade completa WPF | Ainda em revisão |
-| DEB, Arch, AppImage | Scripts de empacotamento disponíveis; consulte o CI |
-| RPM e repositórios Pacman/APT/DNF | Publicados desde a v1.1.25; instalar e atualizar por pacman, apt ou dnf ([guia](LINUX-REPOSITORIES.md)) |
-| Flatpak | Não implementado |
+| Importação TXT, CSV, JSON e texto | Disponível; arrastar arquivos para a janela é só no Windows |
+| Capturar curso pelo navegador | Disponível; requer Node.js 20 ou mais novo ([guia](COURSE-STUDIO.md#capturar-curso-pelo-navegador)) |
+| Biblioteca, edição em lote, módulos e tabela preservada | Disponível |
+| Downloads simultâneos, pausa individual, progresso, velocidade e restante | Disponível |
+| Gravação ao vivo HLS, DASH e YouTube | Disponível ([guia](LIVE-RECORDING.md)) |
+| MP4 por módulo ou curso e temas claro/escuro | Disponível |
+| Extensão, Native Messaging e histórico protegido | Disponível |
+| YouTube Studio: contas, fila e playlists | Disponível |
+| Pacotes Arch, DEB e binário portátil | Publicados em cada release |
+| Repositórios Pacman, APT e DNF (RPM) | Publicados desde a v1.1.25 ([guia](LINUX-REPOSITORIES.md)) |
+| AppImage | Só pelo script de empacotamento; fora das releases |
+| Flatpak e Snap | Não implementados |
 
-A prévia salva URLs de downloads concluídos, sessão OAuth e filas somente em armazenamento protegido. O cofre Secret Service guarda a chave AES-256-GCM; os dados cifrados ficam em ~/.local/share/CourseDownloaderStudio/avalonia-linux (ou XDG_DATA_HOME). Não há fallback para texto puro. A opção de renomear/mover arquivos em lote deve ser marcada explicitamente. Avalonia 11 utiliza X11; no KDE Wayland, precisa de XWayland. Validação automatizada em hardware CachyOS realizada em 10/12/2026: pacote 1.1.0-1, KDE Wayland/XWayland a 1920 × 1080 e escala 100%; pacman -Qk encontrou 248 arquivos, nenhum ausente. O comando `course-downloader-studio --verify-ui` retornou 0, com importação, progresso, tema, detecção de motores, persistência cifrada e estados de upload sintéticos. A confirmação de integração Google/YouTube e paridade visual foi fornecida posteriormente pelo mantenedor.
+O Studio salva a tabela da biblioteca, as URLs de downloads concluídos, a sessão OAuth e as filas somente em armazenamento protegido. O cofre Secret Service guarda a chave AES-256-GCM; os dados cifrados ficam em ~/.local/share/CourseDownloaderStudio/avalonia-linux (ou XDG_DATA_HOME). Não há fallback para texto puro. A opção de renomear/mover arquivos em lote deve ser marcada explicitamente. Avalonia 11 utiliza X11; no KDE Wayland, precisa de XWayland. Validação automatizada em hardware CachyOS realizada em 10/12/2026: pacote 1.1.0-1, KDE Wayland/XWayland a 1920 × 1080 e escala 100%; pacman -Qk encontrou 248 arquivos, nenhum ausente. O comando `course-downloader-studio --verify-ui` retornou 0, com importação, progresso, tema, detecção de motores, persistência cifrada e estados de upload sintéticos. A confirmação de integração Google/YouTube e paridade visual foi fornecida posteriormente pelo mantenedor.
 
 ## CachyOS / Arch Linux x86_64
 
 1. Instale o FFmpeg pelos repositórios da distribuição: `sudo pacman -S --needed ffmpeg libsecret jq xorg-xwayland ttf-dejavu`. Se usa KDE Wayland, confirme que XWayland está disponível.
 2. Obtenha o motor N_m3u8DL-RE para Linux x64 na [página oficial de releases](https://github.com/nilaoda/N_m3u8DL-RE/releases), conferindo a procedência. Extraia o binário e permita a execução (`chmod +x N_m3u8DL-RE`). Em Configurações > Instalar dependências, o Studio pode instalar motores ausentes após confirmação. FFmpeg/FFprobe usam o gerenciador de pacotes e podem exigir autorização administrativa; N_m3u8DL-RE e yt-dlp são obtidos das releases upstream com SHA-256. Na aba Biblioteca e Downloads, expanda Configurações do curso e download > Motores e opções avançadas e clique em Verificar motores. Deixe os campos vazios para localizar automaticamente N_m3u8DL-RE, n-m3u8dl-re, n_m3u8dl-re ou N-m3u8DL-RE e ffmpeg no PATH. Se instalado via AUR, confira o nome com `pacman -Ql n-m3u8dl-re-bin | grep /usr/bin/`. Um caminho absoluto explícito tem prioridade e precisa apontar para um arquivo executável.
-3. Em uma execução bem-sucedida do [workflow Linux](https://github.com/victoralecrim11/video-downloader-studio/actions/workflows/course-studio-linux.yml), prefira o artefato **video-downloader-studio-single-file-linux-x64**. Extraia o ZIP do GitHub: haverá somente o binário Linux, sem DLLs ou bibliotecas ao lado. Para instalação estável, prefira [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases); o asset avulso chama-se video-downloader-studio-linux-x64-single e o pacote Arch termina em .pkg.tar.zst.
+3. Baixe de [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) o binário avulso `video-downloader-studio-linux-x64-single` ou o pacote Arch, que termina em `.pkg.tar.zst`. Para instalar e atualizar por comando, use os [repositórios Linux](LINUX-REPOSITORIES.md). Builds de teste ficam nos artefatos do [workflow Linux](https://github.com/victoralecrim11/video-downloader-studio/actions/workflows/course-studio-linux.yml) e expiram.
 
 ```bash
 chmod +x video-downloader-studio-linux-x64-single
@@ -34,10 +34,10 @@ chmod +x video-downloader-studio-linux-x64-single
 
 O binário é um ELF Linux x86_64, não um .exe de Windows e não um AppImage. O runtime .NET está incluído; bibliotecas nativas podem ser extraídas automaticamente em cache pelo runtime. FFmpeg, N_m3u8DL-RE e dependências gráficas do sistema continuam externos. Não é necessário instalar o SDK .NET. Use Configurações > Salvar avisos de licenças para exportar os avisos incorporados. O atualizador reconhece o binário single-file e preserva backup ao substituir o arquivo. Não renomeie o binário se pretende usar a instalação automática.
 
-Como alternativa, o artefato video-downloader-studio-linux-x64-preview contém o TAR.GZ com o mesmo executável único, documentação e script Native Messaging, sem DLLs externas:
+Como alternativa, o TAR.GZ da release traz o mesmo executável único, a documentação e o script Native Messaging, sem DLLs externas:
 
 ```bash
-tar -xzf video-downloader-studio-linux-x64-preview.tar.gz
+tar -xzf video-downloader-studio-linux-x64.tar.gz
 cd CourseDownloaderStudio-linux-x64-preview
 ./CourseDownloaderStudio.Avalonia
 ```
@@ -63,7 +63,7 @@ Em janelas baixas (1000×600 ou o mínimo de 760×560), a Biblioteca e o YouTube
 
 No KDE Plasma, habilite e desbloqueie o serviço de segredos (KWallet com suporte a org.freedesktop.secrets, ou um Secret Service compatível). O comando /usr/bin/secret-tool deve estar disponível na sessão gráfica. A aplicação não solicita senha do cofre diretamente. Sem o serviço, a persistência de URLs e credenciais fica indisponível; não apague o cofre para tentar reparar uma sessão. A edição WPF usa DPAPI; credenciais antigas do Windows não são transferidas ao Linux.
 
-Na aba YouTube Studio, clique em Conectar com Google. Na primeira conexão sem cliente incorporado ou salvo, use Configurar OAuth (.json) uma vez; pode reutilizar o mesmo JSON OAuth desktop do Windows (não transfira arquivos DPAPI). Desbloqueie o cofre Linux se solicitado, confirme a conta no navegador e revise os vídeos, direitos, público infantil e playlist antes de enviar. A sessão e fila ficam separadas por canal; os limites oficiais permanecem aplicáveis. Nenhum upload ocorre automaticamente na abertura. O comportamento segue o [guia YouTube](YOUTUBE-INTEGRATION.md), porém o novo painel ainda necessita testes reais de autenticação e publicação. Os tokens de teste continuam sujeitos às políticas do Google.
+Na aba YouTube Studio, clique em Conectar com Google. Na primeira conexão sem cliente incorporado ou salvo, use Configurar OAuth (.json) uma vez; pode reutilizar o mesmo JSON OAuth desktop do Windows (não transfira arquivos DPAPI). Desbloqueie o cofre Linux se solicitado, confirme a conta no navegador e revise os vídeos, direitos, público infantil e playlist antes de enviar. A sessão e fila ficam separadas por canal; os limites oficiais permanecem aplicáveis. Nenhum upload ocorre automaticamente na abertura. O comportamento segue o [guia YouTube](YOUTUBE-INTEGRATION.md). Os tokens de teste continuam sujeitos às políticas do Google.
 
 ## Extensão e Native Messaging
 
@@ -73,7 +73,7 @@ Instale a extensão Chrome/Chromium/Edge a partir do repositório autorizado; co
 bash register-native-host-linux.sh chromium ID_DA_EXTENSAO "$(realpath ./CourseDownloaderStudio.Avalonia)"
 ```
 
-Troque chromium por chrome ou edge conforme o navegador. O script registra somente a origem informada, na configuração local do usuário. Não contorna políticas de navegador ou sandbox. Para DEB/Arch, o executável fica em /opt/course-downloader-studio/CourseDownloaderStudio.Avalonia e o script no mesmo diretório. Para AppImage, prefira a instalação portátil estável para Native Messaging; a montagem temporária do AppImage não é um caminho de host persistente. Teste a conexão na extensão, envie a lista e clique em Ver lista recebida, botão que aparece em Biblioteca e Downloads quando ela chega. A exportação TXT/JSON manual permanece disponível. Consulte o [guia atualizado da extensão 0.3.0](BROWSER-EXTENSION.md) para instalação, cache, atualização e diagnóstico.
+Troque chromium por chrome ou edge conforme o navegador. O script registra somente a origem informada, na configuração local do usuário. Não contorna políticas de navegador ou sandbox. Para DEB/Arch, o executável fica em /opt/course-downloader-studio/CourseDownloaderStudio.Avalonia e o script no mesmo diretório. Para AppImage, prefira a instalação portátil estável para Native Messaging; a montagem temporária do AppImage não é um caminho de host persistente. Teste a conexão na extensão, envie a lista e clique em Ver lista recebida, botão que aparece em Biblioteca e Downloads quando ela chega. A exportação TXT/JSON manual permanece disponível. Consulte o [guia da extensão](BROWSER-EXTENSION.md) para instalação, cache, atualização e diagnóstico.
 
 ## Empacotamento
 
@@ -89,7 +89,7 @@ Arch requer base-devel/makepkg, dependências instaladas e usuário não root. D
 
 ## Pendências e limitações
 
-- Validar captura em plataformas externas autorizadas e atualização entre releases oficiais. Em CachyOS, os testes de mídia sintética, Chrome e host nativo passaram na versão 1.1.0; o mantenedor confirmou Google/YouTube e paridade visual.
+- A captura em plataformas externas depende de cada site e precisa ser conferida em conteúdo autorizado. Em CachyOS, os testes de mídia sintética, Chrome e host nativo passaram na versão 1.1.0; o mantenedor confirmou Google/YouTube e paridade visual.
 - Consolidar o código dos serviços YouTube atualmente portado para as duas interfaces, e revisar a redistribuição de dependências.
 - Flatpak e Snap não estão implementados. Em distribuições sem repositório próprio (openSUSE, RHEL/Alma/Rocky, Ubuntu 22.04), use o binário portátil, que se atualiza pelo botão Verificar atualizações.
 
@@ -97,13 +97,11 @@ Use apenas vídeos autorizados. A autorização para baixar não implica autoriz
 
 ## Interface da biblioteca
 
-A prévia 3 utiliza tabela de aulas com colunas de ordem, nome, módulo, URL opcional, situação, progresso, velocidade e restante. As opções avançadas e de edição ficam recolhidas por padrão; a área de configurações tem altura limitada e rolagem. Expandir tabela oculta essa área. A seleção múltipla por linhas permanece disponível. A tabela tem rolagem própria; Acompanhar aula ativa é opcional. Colar links e títulos oferece Importar TXT e Adicionar à biblioteca, com editor ampliado. Feche o Studio antes de atualizar e confirme que executou o binário da versão instalada.
+A tabela de aulas tem colunas de ordem, nome, módulo, URL opcional, situação, progresso, velocidade e restante. As opções avançadas e de edição ficam recolhidas por padrão; a área de configurações tem altura limitada e rolagem. Expandir tabela oculta essa área. A seleção múltipla por linhas permanece disponível. A tabela tem rolagem própria; Acompanhar aula ativa é opcional. Colar links e títulos oferece Importar TXT e Adicionar à biblioteca, com editor ampliado. Feche o Studio antes de atualizar e confirme que executou o binário da versão instalada.
 
-A versão 1.1.0 introduz a aba Configurações e o atualizador por releases, além de login Google com cliente salvo. Veja [Atualizações e OAuth](UPDATES.md). A revisão 1.1.1 prepara a instalação de atualizações e a nova identidade Video Downloader Studio; os nomes técnicos do pacote Arch/DEB e os diretórios existentes continuam iguais.
+A aba Configurações reúne o atualizador por releases e as dependências; veja [Atualizações e OAuth](UPDATES.md). O caminho `/opt/course-downloader-studio`, o comando antigo e os diretórios de dados continuam compatíveis.
 
-A release 1.1.3 foi publicada automaticamente em 11/12/2026 e o binário passou no --verify-package e --verify-ui em CachyOS. Desde então as releases saem a cada merge na main; a atual é a 1.1.25 (13/12/2026), com gravação ao vivo HLS/DASH/YouTube, páginas de outros sites via yt-dlp, playlists de até 5000 vídeos, Gerenciar playlists e Limpar tabela. Para instalar e atualizar por comando em Arch, Ubuntu/Kubuntu/Debian/Mint e Fedora, veja [Repositórios Linux](LINUX-REPOSITORIES.md).
-
-Registro histórico: a PR #3 foi integrada experimentalmente; os workflows Windows 48610219634 e Linux 48610219590 passaram no commit `146b603d28fca9cd7c062cc83741efe72da16c50`. Isso não constitui release oficial. A revisão posterior mantém a documentação atualizada sem reverter os avanços de 1.1.1.
+Cada merge na main gera uma release depois dos testes. O que mudou em cada versão está no [changelog](../CHANGELOG.md).
 
 A publicação local requer Python 3 para gerar THIRD-PARTY-NOTICES.zip com o inventário e os textos de licença da build. O ZIP acompanha o TAR.GZ e os pacotes derivados, ao lado de CourseDownloaderStudio.Avalonia. Em instalações Arch/DEB, consulte /opt/course-downloader-studio/THIRD-PARTY-NOTICES.zip. A inclusão do AppImage em releases oficiais continua opcional, pendente da revisão de seu runtime.
 
@@ -117,7 +115,7 @@ O último destino, modo direto e nome do curso ficam em `~/.local/share/CourseDo
 
 ### Downloads simultâneos
 
-O seletor oferece 1, 2, 3, 4, 6, 8, 16 e Ilimitado, com padrão 2. O modo Ilimitado não usa um semáforo de limite da fila, assim como no Windows. Acima de 8 ou em Ilimitado, confirme o aviso de concorrência alta. Pausa, retomada e cancelamento continuam funcionando; limites do servidor, da rede e da máquina permanecem válidos.
+O seletor oferece 1, 2, 3, 4, 6, 8, 16, Ilimitado e Personalizado (qualquer inteiro positivo), com padrão 2. O modo Ilimitado não usa um semáforo de limite da fila, assim como no Windows. Acima de 8 ou em Ilimitado, confirme o aviso de concorrência alta. Pausa, retomada e cancelamento continuam funcionando; limites do servidor, da rede e da máquina permanecem válidos.
 
 Cada aula HLS usa até 16 conexões ao mesmo tempo com 1 ou 2 downloads simultâneos, e menos conforme o número sobe (mínimo 4, cerca de 32 no total por janela). Se o servidor recusar tantas conexões no meio da aula, o Studio continua com 4 a partir do que já baixou.
 
@@ -129,11 +127,11 @@ A nova janela começa vazia. Se a janela de origem usa a própria pasta do curso
 
 ### Edição de títulos e tema claro
 
-Em Edição em lote, selecione as aulas desejadas, marque Aplicar apenas às aulas selecionadas (ou desmarque para todas), e use Importar TXT para aplicar um título por linha imediatamente. A quantidade deve corresponder exatamente às aulas; arquivos locais só são renomeados se a opção explícita estiver marcada. O editor e Aplicar títulos continuam disponíveis para colagem manual. Distribuir módulos está alinhado ao campo Aulas por módulo. A aba Downloads YouTube usa a paleta do Studio e uma tabela com seleção múltipla e rolagem vertical/horizontal. O tema claro usa cinza-azulado suave, texto escuro e bordas de maior contraste.
+Em Edição em lote, selecione as aulas desejadas, marque Aplicar apenas às aulas selecionadas (ou desmarque para todas), e use Importar TXT para aplicar um título por linha imediatamente. A quantidade deve corresponder exatamente às aulas; arquivos locais só são renomeados se a opção explícita estiver marcada. O editor e Aplicar títulos continuam disponíveis para colagem manual. Distribuir módulos está alinhado ao campo Aulas por módulo. A aba YouTube e sites usa a paleta do Studio e uma tabela com seleção múltipla e rolagem vertical/horizontal. O tema claro usa cinza-azulado suave, texto escuro e bordas de maior contraste.
 
-### Fontes de vídeo e Downloads YouTube
+### Fontes de vídeo e aba YouTube e sites
 
-A biblioteca aceita URLs HTTP(S) de HLS (.m3u8), DASH (.mpd) e arquivos MP4, WebM, MKV, MOV, AVI, M4V, TS, MPEG/MPG. Os arquivos são normalizados para MP4 para conservar a biblioteca e a compilação; vídeo H.264 e áudio AAC são copiados sem recodificar. Instale FFmpeg com encoder libx264. HLS mantém o motor N_m3u8DL-RE; para YouTube, instale yt-dlp separadamente pelo gerenciador da distribuição. A aba Downloads YouTube consulta metadados públicos de até 5000 vídeos por playlist (acima disso lista os primeiros 5000 e avisa), permite selecionar um ou vários e importar somente a seleção à biblioteca. Confira o destino e marque a autorização antes de baixar. Não usa cookies, credenciais, DRM ou acesso a vídeos privados. O limite de velocidade atual é exclusivo do HLS. A barra principal oferece os modos MP4 por aula, MP4 único por módulo ou MP4 único do curso, com qualidade de compilação 1080p/720p. Os MP4 individuais são preservados. Use Unir vídeos existentes para a seleção ou a lista completa. Remover selecionadas exclui somente linhas; Abrir pasta de destino abre o gerenciador de arquivos. Verificar existentes e Associar por ordem revisam correspondências sem renomear arquivos automaticamente.
+A biblioteca aceita URLs HTTP(S) de HLS (.m3u8), DASH (.mpd) e arquivos MP4, WebM, MKV, MOV, AVI, M4V, TS, MPEG/MPG. Também aceita arquivos de áudio, vídeos do YouTube e páginas de outros sites suportados pelo yt-dlp. O padrão é MP4, e o formato pode ser trocado em Arquivo de cada aula; vídeo H.264 e áudio AAC são copiados sem recodificar. Instale FFmpeg com encoder libx264. HLS mantém o motor N_m3u8DL-RE; para YouTube e outros sites, instale o yt-dlp pelo botão Instalar dependências ou pelo gerenciador da distribuição. A aba YouTube e sites consulta metadados públicos de até 5000 vídeos por playlist (acima disso lista os primeiros 5000 e avisa), permite selecionar um ou vários e importar somente a seleção à biblioteca. Confira o destino e marque a autorização antes de baixar. Com um canal conectado, também lista as playlists dele, inclusive particulares; a consulta não garante que vídeos particulares possam ser baixados. Não contorna DRM nem controles de acesso. O limite de velocidade atual é exclusivo do HLS. A barra principal oferece os modos MP4 por aula, MP4 único por módulo ou MP4 único do curso, com qualidade de compilação 1080p/720p. Os MP4 individuais são preservados. Use Unir vídeos existentes para a seleção ou a lista completa. Remover selecionadas exclui somente linhas; Abrir pasta de destino abre o gerenciador de arquivos. Verificar existentes e Associar por ordem revisam correspondências sem renomear arquivos automaticamente.
 
 ### Paridade com Windows
 

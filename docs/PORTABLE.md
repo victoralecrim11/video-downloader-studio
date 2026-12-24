@@ -1,16 +1,17 @@
 # Video Downloader Studio - Windows x64 portátil
 
 ## Versão em um único EXE (recomendada)
-1. Abra https://github.com/victoralecrim11/video-downloader-studio/actions/workflows/course-studio-ci.yml
-2. Selecione uma execução bem-sucedida da branch main.
-3. Em Artifacts, baixe video-downloader-studio-single-file-win-x64. O GitHub Actions entrega um ZIP contendo apenas video-downloader-studio-win-x64-single.exe (login pode ser necessário).
-4. Extraia o EXE e execute. Não há DLLs separadas do Studio para copiar. Os motores devem ser instalados separadamente.
+1. Abra a [release mais recente](https://github.com/victoralecrim11/video-downloader-studio/releases/latest).
+2. Em Assets, baixe `video-downloader-studio-win-x64-single.exe`. Para conferir o arquivo, compare o SHA-256 com `SHA256SUMS.txt`.
+3. Guarde o EXE numa pasta em que você possa gravar, para o atualizador conseguir substituí-lo, e execute. Não há DLLs separadas do Studio para copiar.
+4. Em Configurações, clique em **Instalar dependências** para obter os motores ausentes, ou instale-os separadamente.
 5. Use apenas em dispositivos autorizados e para conteúdos cujo download seja permitido.
 
-A publicação self-contained inclui o runtime .NET 10 para Windows x64, mas não incorpora FFmpeg ou N_m3u8DL-RE. Instale os dois motores pelas fontes oficiais:
+A publicação self-contained inclui o runtime .NET 10 para Windows x64, mas não incorpora os motores. Para instalar à mão, use as fontes oficiais:
 
 - [FFmpeg](https://ffmpeg.org/download.html) — obtenha o executável Windows pela página indicada pelo projeto.
 - [N_m3u8DL-RE](https://github.com/nilaoda/N_m3u8DL-RE/releases) — escolha a distribuição Windows x64.
+- [yt-dlp](https://github.com/yt-dlp/yt-dlp/releases) — `yt-dlp.exe`, para YouTube e outros sites.
 
 Extraia os executáveis em uma pasta de ferramentas de sua confiança. Adicione essa pasta ao PATH, coloque os executáveis ao lado do Studio, ou defina `COURSE_STUDIO_FFMPEG` e `COURSE_STUDIO_DOWNLOADER` com os caminhos absolutos de `ffmpeg.exe` e `N_m3u8DL-RE.exe`. Reinicie o Studio após alterar variáveis de ambiente. Os caminhos explícitos têm prioridade, seguidos da pasta do aplicativo e do PATH. O Studio não procura executáveis no diretório de trabalho nem baixa motores sem confirmação explícita.
 
@@ -21,8 +22,8 @@ Para uma instalação existente que usava motores embutidos, configure as ferram
 Em Configurações, clique em **Instalar dependências**. Após confirmação, o Studio consulta as releases upstream de N_m3u8DL-RE, FFmpeg (BtbN) e yt-dlp, valida o SHA-256 publicado pelo GitHub e instala os arquivos necessários no diretório de dados do usuário. Não é necessário reiniciar para localizar os motores gerenciados. O tooltip informa que direitos administrativos podem ser necessários.
 
 ## Atualizações e validação
-Cada push na main gera um novo artefato depois dos testes. A pipeline exige exatamente um arquivo de saída e executa o bundle em modo --verify-package, confirmando a ausência de motores incorporados e testando a resolução de caminhos externos com arquivos sintéticos, sem baixar vídeos. O SHA-256 do EXE fica no log da publicação. Os artefatos têm retenção de 30 dias.
-O atualizador interno consulta somente releases oficiais publicadas; veja [UPDATES.md](UPDATES.md). A publicação oficial continua condicionada à revisão das licenças e avisos dos componentes efetivamente distribuídos. Consulte THIRD-PARTY.md.
+Cada merge na main gera uma nova release depois dos testes; o [changelog](../CHANGELOG.md) mostra o que mudou. Builds de teste ficam nos artefatos do [workflow Windows](https://github.com/victoralecrim11/video-downloader-studio/actions/workflows/course-studio-ci.yml). A pipeline exige exatamente um arquivo de saída e executa o bundle em modo --verify-package, confirmando a ausência de motores incorporados e testando a resolução de caminhos externos com arquivos sintéticos, sem baixar vídeos. O SHA-256 do EXE fica no log da publicação. Os artefatos têm retenção de 30 dias.
+O atualizador interno consulta somente releases oficiais publicadas; veja [UPDATES.md](UPDATES.md). A publicação oficial continua condicionada à revisão das licenças e avisos dos componentes efetivamente distribuídos. Consulte [THIRD-PARTY.md](THIRD-PARTY.md).
 
 ## Compilar localmente (somente se autorizado e com SDK disponível)
 Na raiz:
@@ -33,7 +34,7 @@ A saída padrão é artifacts/CourseDownloaderStudio-single-file. Use um diretó
 A versão anterior em pasta continua disponível pelo script ./scripts/publish-portable.ps1. Mantenha seus arquivos auxiliares juntos. Não altere restrições de segurança do dispositivo para executar a aplicação.
 
 ## Formatos alternativos
-O workflow também disponibiliza video-downloader-studio-multi-file-win-x64 como alternativa ao EXE único, com o mesmo código e funcionalidades. Os dois scripts de publicação executam o teste de regressão de importação TXT e atualização da barra de progresso WPF antes de aprovar o pacote. O problema de fechamento durante a importação era uma associação TwoWay a uma propriedade somente leitura, não o empacotamento.
+A release também traz `video-downloader-studio-win-x64-multi.zip` como alternativa ao EXE único, com o mesmo código e funcionalidades. Os dois scripts de publicação executam o teste de regressão de importação TXT e atualização da barra de progresso WPF antes de aprovar o pacote. O problema de fechamento durante a importação era uma associação TwoWay a uma propriedade somente leitura, não o empacotamento.
 
 
 ## Publicação local e limpeza de versões antigas
@@ -47,6 +48,6 @@ A pasta de destino da biblioteca é persistida por usuário em library-destinati
 
 ### Interface Windows
 
-Os controles WPF do Studio usam templates próprios com paleta clara/escura, incluindo dropdowns editáveis, popups, checkboxes, abas e botões. As barras de ações quebram linha e as opções da fila possuem rolagem independente. O CI valida os templates renderizados em 1000×600 e 1280×800 DIP e publica capturas sintéticas das cinco abas no artefato studio-windows-ui-snapshots, sem dados pessoais. O frontend Avalonia Linux permanece independente, e alterações no projeto WPF também disparam sua pipeline de regressão.
+Os controles WPF do Studio usam templates próprios com paleta clara/escura, incluindo dropdowns editáveis, popups, checkboxes, abas e botões. As barras de ações quebram linha e as opções da fila possuem rolagem independente. O CI valida os templates renderizados em 1000×600 e 1280×800 DIP e publica capturas sintéticas das abas no artefato studio-windows-ui-snapshots, sem dados pessoais. O frontend Avalonia Linux é independente, e alterações no projeto WPF também disparam sua pipeline de regressão.
 
-Para consultar vídeos ou playlists públicas na aba Downloads YouTube, instale yt-dlp.exe separadamente pela fonte oficial, no PATH ou ao lado do Studio, ou configure COURSE_STUDIO_YTDLP com o caminho absoluto. A consulta não baixa mídia; a seleção vai para a biblioteca e exige autorização antes de baixar.
+Para consultar vídeos ou playlists públicas ou páginas de outros sites na aba **YouTube e sites**, use **Instalar dependências** ou coloque o yt-dlp.exe da fonte oficial no PATH ou ao lado do Studio, ou configure COURSE_STUDIO_YTDLP com o caminho absoluto. A consulta não baixa mídia; a seleção vai para a biblioteca e exige autorização antes de baixar.

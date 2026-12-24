@@ -9,7 +9,7 @@
 
 Anteriormente **Course Downloader Studio**. A identidade pública mudou, mas os nomes técnicos dos executáveis, pacotes, diretórios de dados e do host nativo foram preservados para compatibilidade.
 
-Aplicação desktop em **C# / .NET 10 / WPF (Windows) e Avalonia (Linux)** para baixar vídeos HLS autorizados, organizar bibliotecas de aulas, compilar vídeos por módulo ou curso e publicar mídias próprias ou licenciadas no YouTube. Inclui uma extensão para Chrome, Edge e Chromium, interface em português e temas claro e escuro.
+Aplicação desktop em **C# / .NET 10 / WPF (Windows) e Avalonia (Linux)** para baixar vídeos autorizados (HLS, DASH, arquivos diretos, YouTube e outros sites), organizar bibliotecas de aulas, compilar vídeos por módulo ou curso e publicar mídias próprias ou licenciadas no YouTube. Inclui uma extensão para Chrome, Edge e Chromium, interface em português e temas claro e escuro.
 
 ## Interface
 
@@ -21,26 +21,27 @@ Aplicação desktop em **C# / .NET 10 / WPF (Windows) e Avalonia (Linux)** para 
 
 ### Linux (Avalonia)
 
-Capturas reais da interface Windows (WPF) e Linux (Avalonia) são produzidas pelos testes de interface do CI com dados sintéticos. Consulte os artefatos [Windows](https://github.com/victoralecrim11/video-downloader-studio/actions/workflows/course-studio-ci.yml) e [Linux](https://github.com/victoralecrim11/video-downloader-studio/actions/workflows/course-studio-linux.yml).
+A edição Linux tem as mesmas abas. As capturas das duas interfaces são geradas pelos testes do CI com dados sintéticos; as mais recentes ficam nos artefatos [Windows](https://github.com/victoralecrim11/video-downloader-studio/actions/workflows/course-studio-ci.yml) e [Linux](https://github.com/victoralecrim11/video-downloader-studio/actions/workflows/course-studio-linux.yml).
 
 ## Funcionalidades
 
 | Área | Recursos |
 | --- | --- |
-| Biblioteca | Importação TXT, CSV e JSON; edição em lote de títulos e módulos; organização e renomeação de MP4 locais. |
-| Downloads | Fila simultânea configurável, progresso, velocidade, tempo restante, pausa, cancelamento e limpeza de temporários concluídos. |
+| Biblioteca | Importação TXT, CSV e JSON (no Windows, também arrastando o arquivo), com remoção de links repetidos; edição em lote de títulos e módulos; organização e renomeação de MP4 locais. A tabela é preservada ao fechar e atualizar o Studio. |
+| Captura de cursos | **Capturar curso pelo navegador** lê a lista de aulas e os módulos no Chrome ou Edge já aberto com o seu login (ou numa janela própria) e traz os links prontos para baixar. Requer Node.js 20 ou mais novo. |
+| Downloads | Fila simultânea configurável, progresso, velocidade, tempo restante, pausa, cancelamento e limpeza de temporários concluídos. HLS com até 16 conexões por aula. Subpastas por módulo são opcionais. |
 | Várias pastas ao mesmo tempo | O botão **Nova janela** abre outra janela com lista, pasta de destino e downloads próprios, enquanto as outras continuam baixando. Duas janelas não gravam na mesma pasta ao mesmo tempo. |
 | Ao vivo | Detecta playlists HLS ao vivo (sem `#EXT-X-ENDLIST`), manifestos DASH ao vivo (`.mpd` com `type="dynamic"`) e lives do YouTube em andamento; grava em tempo real com N_m3u8DL-RE ou yt-dlp e salva com **Parar e salvar** ou quando a live termina. Veja [docs/LIVE-RECORDING.md](docs/LIVE-RECORDING.md). |
 | Outros sites | Na aba **YouTube e sites**, cole a página de um vídeo ou playlist de outro site (Vimeo, Twitch, Dailymotion e os demais suportados pelo [yt-dlp](https://github.com/yt-dlp/yt-dlp)); o yt-dlp acha o vídeo e baixa direto, sem precisar capturar o `.m3u8` com a extensão. Links de página colados na biblioteca (TXT/CSV/JSON) também vão para o yt-dlp, inclusive lives (gravadas com **Parar e salvar**). Conteúdo com DRM continua fora de escopo. |
-| Compilação | MP4 por aula, um MP4 por módulo ou um MP4 do curso; junção de arquivos existentes com FFmpeg, preservando os originais. |
+| Compilação | MP4 por aula, um MP4 por módulo ou um MP4 do curso, preservando os originais. Aulas compatíveis são unidas sem recodificar; só as diferentes são convertidas, com o chip de vídeo Intel (Quick Sync) quando existe. |
 | Formatos | Arquivo por aula em MP4 (padrão), MKV, WebM ou só áudio em MP3, M4A e Opus, com a mesma regra no Windows e no Linux. |
-| Extensão | Video Downloader Capture 0.4.2 para Chrome/Edge; leitura da estrutura do curso (módulos, títulos e links das aulas, pelo JSON embutido na página ou pela lista de links) com captura guiada: cada playlist capturada entra na aula aberta, uma por aula, na ordem do curso, com botão para abrir a próxima aula pendente; identificação de playlists HLS/DASH e arquivos de vídeo e áudio autorizados (também por Content-Type, sem depender da extensão do link), repasse de Referer, Origin, User-Agent e Cookie ao Studio, escolha do formato do download (MP4, MKV, WebM, MP3, M4A, Opus), cadastro manual de origens permitidas nas configurações, diagnóstico de frames, cache local de 24h de inatividade, exportação TXT/JSON e envio ao Studio via Native Messaging. Não tem aba própria no Studio: quando uma lista chega, o botão **Ver lista recebida** aparece em **Biblioteca e Downloads**. |
-| YouTube | OAuth 2.0, upload em lote, progresso e estados de processamento, playlists (criar, ordenar, remover vídeos e excluir playlist), seleção de playlist com busca (digite parte do nome ou do ID), fila persistente com **Limpar tabela**, validação de duração e retomada manual após limites. |
-| Persistência | Sessão Google, histórico de URLs e fila de uploads protegidos por DPAPI no Windows ou Secret Service/AES-GCM no Linux; preferência de tema salva localmente. |
+| Extensão | Video Downloader Capture <!-- extensao:inicio -->0.4.2<!-- extensao:fim --> para Chrome/Edge; leitura da estrutura do curso (módulos, títulos e links das aulas, pelo JSON embutido na página ou pela lista de links) com captura guiada: cada playlist capturada entra na aula aberta, uma por aula, na ordem do curso, com botão para abrir a próxima aula pendente; identificação de playlists HLS/DASH e arquivos de vídeo e áudio autorizados (também por Content-Type, sem depender da extensão do link), repasse de Referer, Origin, User-Agent e Cookie ao Studio, escolha do formato do download (MP4, MKV, WebM, MP3, M4A, Opus), cadastro manual de origens permitidas nas configurações, diagnóstico de frames, cache local de 24h de inatividade, exportação TXT/JSON e envio ao Studio via Native Messaging. Não tem aba própria no Studio: quando uma lista chega, o botão **Ver lista recebida** aparece em **Biblioteca e Downloads**. |
+| YouTube | Consulta e download de vídeos e playlists, inclusive a lista de playlists do canal conectado. Para publicar: OAuth 2.0, upload em lote, progresso e estados de processamento, playlists (criar, ordenar, remover vídeos e excluir playlist), seleção de playlist com busca (digite parte do nome ou do ID), fila persistente com **Limpar tabela**, validação de duração e retomada manual após limites. |
+| Persistência | Sessão Google, tabela da biblioteca, histórico de URLs e fila de uploads protegidos por DPAPI no Windows ou Secret Service/AES-GCM no Linux; preferência de tema salva localmente. |
 
 ## Instalação rápida
 
-A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (v1.1.25 em 13/12/2026). Cada release traz:
+A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.62 em 24/12/2026<!-- versao:fim -->). Cada release traz:
 
 | Asset | Para quem |
 | --- | --- |
@@ -57,6 +58,36 @@ Não há asset RPM na release: no Fedora, instale pelo repositório DNF abaixo. 
 Na aba **Configurações**, clique em **Instalar dependências** para obter os motores ausentes após confirmação. A instalação pode exigir direitos administrativos; os motores baixados diretamente são verificados por SHA-256 e ficam na pasta de dados do usuário.
 
 Os motores externos FFmpeg e N_m3u8DL-RE (e o yt-dlp para YouTube e outros sites) não vêm no pacote: veja [PORTABLE.md](docs/PORTABLE.md) no Windows e [LINUX.md](docs/LINUX.md) no Linux. Builds de desenvolvimento ficam nos artefatos do [GitHub Actions](https://github.com/victoralecrim11/video-downloader-studio/actions/workflows/course-studio-ci.yml) e expiram; para uso normal, prefira as releases.
+
+## O que mudou
+
+As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGELOG.md).
+
+<!-- novidades:inicio -->
+### 1.1.62 - 24/12/2026
+
+- Traz o módulo de cada aula sempre na coluna **Módulo da aula** e no JSON do curso, quando a plataforma mostra a divisão. ([#81](https://github.com/victoralecrim11/video-downloader-studio/pull/81))
+- Move a escolha **Separar os downloads em subpastas por módulo** para a Biblioteca, na hora de baixar; o padrão é aulas soltas na pasta do curso. Listas importadas com módulo não criam mais subpastas sozinhas. ([#81](https://github.com/victoralecrim11/video-downloader-studio/pull/81))
+- Gera um MP4 por módulo, com o nome do módulo, e permite buscar no site os módulos de um curso já baixado, sem capturar links nem baixar de novo. ([#81](https://github.com/victoralecrim11/video-downloader-studio/pull/81))
+
+### 1.1.61 - 24/12/2026
+
+- Corrige **MP4 único por módulo**, que juntava tudo num arquivo só quando o curso não tinha subpastas. ([#80](https://github.com/victoralecrim11/video-downloader-studio/pull/80))
+- Pergunta quais aulas formam cada módulo quando nenhuma tem essa informação e mostra, antes de unir, quantos MP4 serão gerados. ([#80](https://github.com/victoralecrim11/video-downloader-studio/pull/80))
+
+### 1.1.60 - 24/12/2026
+
+- Remove a aba **Extensão** do Studio. As listas enviadas pela extensão abrem pelo botão **Ver lista recebida**, que aparece na Biblioteca quando chega uma. ([#79](https://github.com/victoralecrim11/video-downloader-studio/pull/79))
+- Alinha os botões de **Gerenciar playlists** no Windows. ([#79](https://github.com/victoralecrim11/video-downloader-studio/pull/79))
+
+### 1.1.59 - 24/12/2026
+
+- Converte aulas pelo chip de vídeo Intel (Quick Sync) ao unir, duas por vez, e volta para o processador se o chip não existir ou falhar. ([#78](https://github.com/victoralecrim11/video-downloader-studio/pull/78))
+
+### 1.1.58 - 23/12/2026
+
+- Junta as aulas copiando os dados direto, sem passar pelo FFmpeg quando o formato permite, o que acelera a união de cursos grandes. ([#77](https://github.com/victoralecrim11/video-downloader-studio/pull/77))
+<!-- novidades:fim -->
 
 ## Visualização das tabelas
 
@@ -100,7 +131,7 @@ O projeto Avalonia compartilha o núcleo .NET 10 com a edição WPF do Windows. 
 
 ## Desenvolvimento local
 
-Para WPF: Windows x64, Git, SDK .NET 10 e Node.js para os testes da extensão.
+Para WPF: Windows x64, Git, SDK .NET 10, Node.js para os testes da extensão e Python 3 para os testes de release.
 
 ```powershell
 git clone https://github.com/victoralecrim11/video-downloader-studio.git
@@ -114,7 +145,8 @@ dotnet run --project src/CourseDownloader.Desktop -c Release --no-build
 ```powershell
 $env:COURSE_STUDIO_TEST_FFMPEG = (Get-Command ffmpeg.exe -CommandType Application).Source
 dotnet run --project tests/CourseDownloader.SmokeTests -c Release --no-build
-node --test extensions/course-downloader-capture/worker.test.cjs extensions/course-downloader-capture/diagnostics.test.cjs extensions/course-downloader-capture/advanced-diagnostics.test.cjs extensions/course-downloader-capture/session-status.test.cjs
+node --test extensions/course-downloader-capture/worker.test.cjs extensions/course-downloader-capture/diagnostics.test.cjs extensions/course-downloader-capture/advanced-diagnostics.test.cjs extensions/course-downloader-capture/session-status.test.cjs extensions/course-downloader-capture/formats-origins.test.cjs
+python -m unittest discover -s tests/release -p "test_*.py"
 ```
 
 Com o Studio fechado, execute `./scripts/publish-current.ps1` para validar e substituir os dois pacotes em `artifacts/`.
@@ -128,9 +160,13 @@ video-downloader-studio/
 │   ├── CourseDownloader.Desktop/    # Interface WPF e integrações
 │   └── CourseDownloader.Avalonia/   # Interface Linux
 ├── extensions/course-downloader-capture/ # Extensão Chrome/Edge
-├── tests/CourseDownloader.SmokeTests/    # Testes automatizados
-├── scripts/                         # Publicação e registro do host
+├── tools/course-scraper/            # Captura de cursos pelo navegador (Node)
+├── N_m3u8DL_RE_GUI.Core/            # Leitor de listas em lote do projeto original
+├── tests/                           # Núcleo, extensão no navegador e release
+├── scripts/                         # Publicação, versão, changelog e registro do host
+├── packaging/linux/                 # Pacotes e repositórios Linux
 ├── docs/                            # Documentação detalhada
+├── CHANGELOG.md                     # Histórico de versões
 └── CourseDownloader.sln
 ```
 
@@ -138,15 +174,16 @@ video-downloader-studio/
 
 | Guia | Conteúdo |
 | --- | --- |
+| [Changelog](CHANGELOG.md) | O que mudou em cada versão. |
 | [Studio](docs/COURSE-STUDIO.md) | Importação, downloads, módulos, edição e compilação. |
 | [Extensão](docs/BROWSER-EXTENSION.md) | Instalação, permissões, Native Messaging e diagnóstico. |
-| [Course Scraper (Node)](tools/course-scraper/README.md) | Alternativa à extensão: Playwright lê a lista de aulas e captura a playlist de cada aula, gerando o JSON de importação. |
+| [Course Scraper (Node)](tools/course-scraper/README.md) | Usado pelo botão **Capturar curso pelo navegador** e também pelo terminal: Playwright lê a lista de aulas e captura a playlist de cada aula, gerando o JSON de importação. |
 | [YouTube Studio](docs/YOUTUBE-INTEGRATION.md) | OAuth, fila persistente, playlists, limites e recuperação. |
 | [Linux / CachyOS](docs/LINUX.md) | Edição Avalonia, dependências e limitações. |
 | [Repositórios Linux](docs/LINUX-REPOSITORIES.md) | Instalar e atualizar por pacman, apt ou dnf. |
 | [Gravação ao vivo](docs/LIVE-RECORDING.md) | Lives HLS, DASH e YouTube. |
 | [Pacotes portáteis](docs/PORTABLE.md) | Download, compilação e atualização dos executáveis. |
-| [Atualizações e OAuth](docs/UPDATES.md) | Atualizador interno, login Google reutilizável e releases. |
+| [Atualizações e OAuth](docs/UPDATES.md) | Atualizador interno, login Google reutilizável, releases e changelog. |
 | [Componentes de terceiros](docs/THIRD-PARTY.md) | Procedência, licenças e obrigações de redistribuição. |
 
 ## Origem e licença
@@ -159,4 +196,4 @@ O Video Downloader Studio possui uma solução própria, desenvolvida a partir d
 
 O login reutiliza a configuração OAuth protegida; o atualizador consulta as versões oficiais e baixa o pacote compatível após confirmação. Em instalações por pacote no Linux, o botão **Copiar comando de atualização** copia o comando do terminal (pacman, apt ou dnf). Consulte [Atualizações e OAuth](docs/UPDATES.md) para configuração inicial e publicação de releases.
 
-Para Linux portátil, prefira o artefato `video-downloader-studio-single-file-linux-x64` (um binário ELF x64). Consulte [LINUX.md](docs/LINUX.md) para permissões de execução, motores externos e integração do navegador.
+Para Linux portátil, prefira o asset `video-downloader-studio-linux-x64-single` da release (um binário ELF x64). Consulte [LINUX.md](docs/LINUX.md) para permissões de execução, motores externos e integração do navegador.
