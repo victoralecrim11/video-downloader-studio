@@ -53,10 +53,10 @@ internal static class CourseCaptureTests
               && LibraryColumns.Weights([new(1, "Uma aula", "u")]).Module < 2,
             "Library table gives the long module column room instead of leaving a gap after short titles");
         var args = CourseCapture.Arguments("s.js", new("https://x/aula/1 ", "firefox"), "out.json");
-        check(args.SequenceEqual(["s.js", "https://x/aula/1", "--login", "--eventos", "--parar-pela-entrada", "--saida", "out.json", "--navegador", "chrome", "--navegador-aberto", "--sem-modulos"]),
-            "Capture runs with login, events, the open browser first, Chrome and no module folders by default");
-        check(CourseCapture.Arguments("s.js", new("https://x", "msedge", Modules: true, UseOpenBrowser: false), "o").SequenceEqual(["s.js", "https://x", "--login", "--eventos", "--parar-pela-entrada", "--saida", "o", "--navegador", "msedge"]),
-            "Capture keeps modules and skips the open browser only when asked");
+        check(args.SequenceEqual(["s.js", "https://x/aula/1", "--login", "--eventos", "--parar-pela-entrada", "--saida", "out.json", "--navegador", "chrome", "--navegador-aberto"]),
+            "Capture runs with login, events, the open browser first, Chrome and always keeps the modules");
+        check(CourseCapture.Arguments("s.js", new("https://x", "msedge", UseOpenBrowser: false, ListOnly: true), "o").SequenceEqual(["s.js", "https://x", "--login", "--eventos", "--parar-pela-entrada", "--saida", "o", "--navegador", "msedge", "--somente-lista"]),
+            "Capture reads only the module list and skips the open browser only when asked");
         var open = CourseCapture.ParseEvent("::studio::{\"tipo\":\"navegador\",\"nome\":\"Microsoft Edge\",\"aberto\":true,\"motivo\":\"\"}");
         var own = CourseCapture.ParseEvent("::studio::{\"tipo\":\"navegador\",\"nome\":\"Google Chrome\",\"aberto\":false,\"motivo\":\"sem resposta\"}");
         var reused = CourseCapture.ParseEvent("::studio::{\"tipo\":\"navegador\",\"nome\":\"Google Chrome\",\"aberto\":true,\"abaExistente\":true,\"motivo\":\"\"}");
@@ -80,9 +80,10 @@ internal static class CourseCaptureTests
               CourseCapture.RawUrl("v1.1.40", "package.json") == "https://raw.githubusercontent.com/victoralecrim11/video-downloader-studio/v1.1.40/tools/course-scraper/package.json",
             "Scraper comes from this version's tag, then main");
         var result = new CaptureResult(new("IA para Produto", null, [new(1, "A", "https://x/a.m3u8")]), 7, 8, [3], null);
-        check(result.Summary == "7 de 8 aulas capturadas de IA para Produto. Sem link: 003.", "Capture summary lists lessons without link");
+        check(result.Summary == "7 de 8 aulas capturadas de IA para Produto. O site não mostrou divisão em módulos. Sem link: 003.", "Capture summary lists lessons without link");
 
         SavesCourseJson(check);
+        KeepsModulesApartFromFolders(check);
 
         // package-lock real do scraper: só registry.npmjs.org com SHA-512.
         var root = AppContext.BaseDirectory;
@@ -107,6 +108,48 @@ internal static class CourseCaptureTests
             catch (IOException) { check(!File.Exists(Path.Combine(temp, "fora.js")), "Tarball path traversal rejected"); }
         }
         finally { Directory.Delete(temp, true); }
+    }
+
+    /// <summary>O módulo vai sempre na lista; a subpasta é escolha da hora de baixar; e um curso já baixado recebe os módulos do site.</summary>
+    private static void KeepsModulesApartFromFolders(Action<bool, string> check)
+    {
+        var root = Directory.CreateTempSubdirectory("module-folders-").FullName;
+        try
+        {
+            var course = new CourseManifest("Curso", null, [new(1, "O que são?", "https://x/1.m3u8", Modulo: "01 - Base"), new(2, "Fim", "https://x/2.m3u8", Modulo: "02 - Fila"), new(3, "Fim", "https://x/3.m3u8", Modulo: "02 - Fila")]);
+            var loose = course with { SemSubpastas = true };
+            check(loose.Destination(root, course.Aulas[0], true).TrimEnd(Path.DirectorySeparatorChar) == root && course.Destination(root, course.Aulas[0], true) == Path.Combine(root, "01 - Base")
+                && (loose with { Modulo = "Padrão" }).Destination(root, null, true).TrimEnd(Path.DirectorySeparatorChar) == root, "Module becomes a subfolder only when chosen");
+            string Video(CourseManifest m, int i) { var folder = m.Destination(root, m.Aulas[i], true); Directory.CreateDirectory(folder); var path = Path.Combine(folder, CourseManifest.FileStem(m.Aulas[i]) + ".mp4"); File.WriteAllText(path, "x"); return path; }
+            var first = Video(loose, 0); var second = Video(course, 1);
+            check(new[] { course, loose }.All(m => ExistingVideos.Find(root, m, m.Aulas[0], true) is { Exact: true } a && a.Path == first && ExistingVideos.Find(root, m, m.Aulas[1], true) is { Exact: true } b && b.Path == second
+                && ExistingVideos.Find(root, m, m.Aulas[2], true) == null), "Lessons already downloaded are found whatever the folder option");
+            var jobs = VideoCompiler.Plan(loose, root, true, CompilationMode.PerModule, loose.Aulas.Select(a => new CompilationInput(a, first)).ToList());
+            check(jobs.Select(j => Path.GetRelativePath(root, j.Output)).SequenceEqual([Path.Combine(".compilados", "001 - Base.mp4"), Path.Combine(".compilados", "002 - Fila.mp4")]), "One loose MP4 per module inside .compilados, named after the module");
+            check(LessonFileRenamer.Organize(root, course, course.Aulas, new Dictionary<int, string>(), true, false) == 1 && File.Exists(Path.Combine(root, "01 - Base", "001 - O que são_.mp4")), "Loose videos move to the module folders on request");
+            Directory.Delete(root, true); Directory.CreateDirectory(root);
+
+            // Curso baixado antes, com JSON sem módulos: a lista lida do site preenche a tabela e o JSON.
+            var old = course with { Aulas = course.Aulas.Select(a => a with { Modulo = null }).ToList() };
+            CourseJson.Save(old, root, true);
+            foreach (var i in new[] { 0, 1, 2 }) Video(old, i);
+            var table = LocalLibrary.Read(root, true).Select(v => v.Lesson).ToList();
+            check(table.Count == 3 && table.All(a => a.Modulo == null), "Course downloaded without modules");
+            var site = course.Aulas.Select(a => a with { Url = "" }).ToList();
+            var (filled, matched) = CourseManifest.FillModules(table, site);
+            check(matched == 3 && filled.Select(a => a.Modulo).SequenceEqual(["01 - Base", "02 - Fila", "02 - Fila"]) && filled.Select(a => a.Titulo).SequenceEqual(table.Select(a => a.Titulo)), "Modules from the site fill the downloaded lessons");
+            check(CourseJson.UpdateModules("Curso", filled, root, true) is { } json && CourseManifest.Import(json).Aulas is [{ Modulo: "01 - Base", Url: "https://x/1.m3u8", Titulo: "O que são?" }, { Modulo: "02 - Fila" }, _], "Course JSON gets the modules and keeps the links");
+            check(LocalLibrary.Read(root, true).Select(v => v.Lesson.Modulo).SequenceEqual(["01 - Base", "02 - Fila", "02 - Fila"]), "Folder reloaded with the modules");
+            check(CourseManifest.FillModules([new(1, "Outro curso", "")], site).Matched == 0, "Another course fills nothing");
+            check(CourseManifest.FillModules([table[0], table[1] with { Titulo = "Editado" }, table[2]], site).Lessons[1].Modulo == "02 - Fila", "Edited title follows the order when the rest of the course matches");
+            check(CourseManifest.Validate(old with { Aulas = [old.Aulas[0] with { Nivel = "Base" }] }).Aulas[0] is { Modulo: "Base", Nivel: null }, "Lists from v1.1.61 keep their module");
+
+            var before = new SavedTable("Curso", null, null, null, [new(course.Aulas[0])]);
+            var saved = new LibraryDestination(root, true, null);
+            check(LibraryPreferences.UseModuleFolders(saved, before) && !LibraryPreferences.UseModuleFolders(saved with { ModuleFolders = false }, before) && !LibraryPreferences.UseModuleFolders(saved, null)
+                && !LibraryPreferences.UseModuleFolders(saved, before with { Rows = [new(old.Aulas[0] with { Nivel = "Base" })] }), "Folder option keeps what the previous version did");
+        }
+        finally { Directory.Delete(root, true); }
     }
 
     private static byte[] Tgz(params (string Name, string Content)[] files)

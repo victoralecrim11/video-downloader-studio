@@ -212,21 +212,21 @@ try {
     Check(VideoCompiler.Plan(manifest,compileRoot,true,CompilationMode.Separate,input).Count == 0, "Separate mode unchanged");
     var grouped = VideoCompiler.Plan(manifest,compileRoot,true,CompilationMode.PerModule,input);
     Check(grouped.Count == 2 && grouped[0].Inputs.Select(i=>i.Lesson.Ordem).SequenceEqual(new[]{1,2}) && grouped[1].Inputs[0].Lesson.Ordem == 3, "Module compilation order");
-    // Captura sem subpastas: o nível separa os MP4 e a pasta das aulas não muda.
-    var flat = new CourseManifest("Curso teste", null, [a with { Modulo = null, Nivel = "Fundamentos" }, b with { Modulo = "", Nivel = "Fundamentos " }, c with { Modulo = null, Nivel = "Comunicação" }]);
+    // Aulas soltas: o módulo separa os MP4 e a pasta das aulas não muda.
+    var flat = new CourseManifest("Curso teste", null, [a with { Modulo = "Fundamentos" }, b with { Modulo = "Fundamentos " }, c with { Modulo = "Comunicação" }]) { SemSubpastas = true };
     var flatInput = flat.Aulas.Select(l => new CompilationInput(l, Path.Combine(compileRoot, l.Ordem + ".mp4"))).ToList();
     var flatJobs = VideoCompiler.Plan(flat, compileRoot, true, CompilationMode.PerModule, flatInput);
     Check(flatJobs.Select(j => Path.GetFileName(j.Output)).SequenceEqual(["001 - Fundamentos.mp4", "002 - Comunicação.mp4"]) && flatJobs[0].Inputs.Count == 2
-        && flat.Aulas.All(l => flat.Destination(compileRoot, l, true).TrimEnd(Path.DirectorySeparatorChar) == compileRoot), "Captured levels split the MP4 per module without subfolders");
+        && flat.Aulas.All(l => flat.Destination(compileRoot, l, true).TrimEnd(Path.DirectorySeparatorChar) == compileRoot), "Modules split the MP4 per module without subfolders");
     Check(VideoCompiler.Describe(flat, CompilationMode.PerModule) == "2 MP4, um por módulo: Fundamentos (2 aulas), Comunicação (1 aula)", "Union confirmation lists each module");
-    var bare = flat with { Aulas = flat.Aulas.Select(l => l with { Nivel = null }).ToList() };
+    var bare = flat with { Aulas = flat.Aulas.Select(l => l with { Modulo = null }).ToList() };
     Check(VideoCompiler.NeedsModules(bare, CompilationMode.PerModule) && !VideoCompiler.NeedsModules(bare, CompilationMode.WholeCourse)
         && !VideoCompiler.NeedsModules(bare with { Modulo = "Único" }, CompilationMode.PerModule) && !VideoCompiler.NeedsModules(flat, CompilationMode.PerModule), "Per-module union asks for modules only when the list has none");
     try { VideoCompiler.Plan(bare, compileRoot, true, CompilationMode.PerModule, flatInput); Check(false, "No whole course under per-module"); } catch (FormatException) { Check(true, "No whole course under per-module"); }
     var levelsRoot = Path.Combine(compileRoot, "niveis");
     CourseJson.Save(flat with { Aulas = flat.Aulas.Select(l => l with { Url = $"https://x/{l.Ordem}.m3u8" }).ToList() }, levelsRoot, true);
     foreach (var l in flat.Aulas) File.WriteAllText(Path.Combine(levelsRoot, CourseManifest.FileStem(l) + ".mp4"), "x");
-    Check(LocalLibrary.Read(levelsRoot, true).Select(v => v.Lesson.Nivel?.Trim()).SequenceEqual(["Fundamentos", "Fundamentos", "Comunicação"]), "Videos loaded from the folder recover the captured levels from the course JSON");
+    Check(LocalLibrary.Read(levelsRoot, true).Select(v => v.Lesson.Modulo).SequenceEqual(["Fundamentos", "Fundamentos", "Comunicação"]), "Videos loaded from the folder recover the modules from the course JSON");
     Directory.Delete(levelsRoot, true);
     var all = VideoCompiler.Plan(manifest,compileRoot,true,CompilationMode.WholeCourse,input).Single();
     Check(all.Inputs.Select(i=>i.Lesson.Ordem).SequenceEqual(new[]{1,2,3}) && Path.GetDirectoryName(all.Output) == Path.Combine(compileRoot,".compilados"), "Course compilation order and isolated output");

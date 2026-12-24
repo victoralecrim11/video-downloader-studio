@@ -60,6 +60,8 @@ public sealed class StudioWindow : Window
     private readonly TextBox editTitle = new() { Watermark = "Novo título da aula selecionada" };
     private readonly TextBox editModule = new() { Watermark = "Módulo da aula selecionada" };
     private readonly CheckBox direct = new() { Content = "Pasta escolhida já é a pasta do curso" };
+    private readonly CheckBox moduleFolders = new() { Content = LibraryPreferences.ModuleFoldersLabel };
+    private LibraryDestination? savedDestination;
     private readonly CheckBox authorized = new() { Content = "Tenho autorização para baixar este conteúdo, sem contornar proteção." };
     private readonly ComboBox concurrency = new() { ItemsSource = new[] { "1", "2", "3", "4", "6", "8", "16", "Ilimitado", "Personalizado" }, SelectedIndex = 1 };
     private readonly NumericUpDown customConcurrency=new(){Minimum=1,Maximum=int.MaxValue,Value=2,IsVisible=false};
@@ -123,7 +125,8 @@ public sealed class StudioWindow : Window
         rows.Clear();
         course.Text=table.Curso;module.Text=table.Modulo;
         downloadFormat.SelectedIndex=Math.Max(0,Array.FindIndex(OutputFormats.All.ToArray(),f=>OutputFormats.Id(f)==table.Formato));
-        foreach(var row in table.Rows)rows.Add(new(row.Lesson,row.LocalPath));
+        foreach(var row in table.Rows)rows.Add(new(row.Lesson.WithModule(),row.LocalPath));
+        moduleFolders.IsChecked=LibraryPreferences.UseModuleFolders(savedDestination,table);
         localLibraryLoaded=table.LocalFolder!=null;lastLocalFolder=table.LocalFolder;suppressAutoDiscovery=false;
     }
     // O cofre pode pedir desbloqueio; a leitura fica fora da thread da interface para a janela abrir na hora.
@@ -344,12 +347,13 @@ public sealed class StudioWindow : Window
         var defaultVideos=Environment.GetFolderPath(Environment.SpecialFolder.MyVideos);
         root.Text=saved?.Path??(string.IsNullOrWhiteSpace(defaultVideos)?Path.Combine(home,"Videos"):defaultVideos);
         direct.IsChecked=saved?.Direct??false;
+        savedDestination=saved;moduleFolders.IsChecked=saved?.ModuleFolders??false;
         course.Text=saved?.Course??"";
         removeDuplicateUrls.IsChecked=saved?.RemoveDuplicateUrls??true;
         if(source!=null)
         {
             root.Text=ExtraWindows.InitialRoot(source.root.Text??"",source.direct.IsChecked==true);
-            removeDuplicateUrls.IsChecked=source.removeDuplicateUrls.IsChecked;
+            removeDuplicateUrls.IsChecked=source.removeDuplicateUrls.IsChecked;moduleFolders.IsChecked=source.moduleFolders.IsChecked;
             downloader.Text=source.downloader.Text;ffmpeg.Text=source.ffmpeg.Text;
             concurrency.SelectedIndex=source.concurrency.SelectedIndex;customConcurrency.Value=source.customConcurrency.Value;customConcurrency.IsVisible=source.customConcurrency.IsVisible;
             speedLimit.Text=source.speedLimit.Text;retries.SelectedIndex=source.retries.SelectedIndex;
@@ -421,7 +425,7 @@ public sealed class StudioWindow : Window
         }};
         var config = new StackPanel { Spacing = 10, Children = {
             Pair(Labeled("Nome do curso",course),Labeled("Módulo padrão (opcional)",module)),
-            folderRow,direct,
+            folderRow,direct,moduleFolders,
             Pair(Labeled("Downloads simultâneos",concurrency),customConcurrency),existingSummary,
             Section("Motores e opções avançadas",motorOptions,false)
         }};
@@ -485,6 +489,7 @@ public sealed class StudioWindow : Window
         ToolTip.SetTip(showUrl,"Mostra o endereço de origem de cada aula.");
         ToolTip.SetTip(showTelemetry,"Exibe velocidade e tempo restante estimado.");
         ToolTip.SetTip(direct,"Marque se a pasta de destino já corresponde ao curso; evita criar outra pasta com o nome do curso.");
+        ToolTip.SetTip(moduleFolders,LibraryPreferences.ModuleFoldersTip);
         ToolTip.SetTip(selectedOnly,"Restringe a edição em lote às aulas selecionadas.");
         ToolTip.SetTip(renameLocal,"Renomeia ou move também os MP4 existentes sem sobrescrever.");
         ToolTip.SetTip(authorized,"Confirme que você tem autorização antes de iniciar downloads.");
@@ -501,7 +506,7 @@ public sealed class StudioWindow : Window
             authorized,totalProgress,counters,status,
             new WrapPanel { Children = { ActionButton("Baixar / tentar novamente", StartDownloads), pause,resume,stopLive,cancel,ActionButton("Abrir pasta de destino",OpenDestination) } }
         }};
-        locked.AddRange([course,module,root,downloader,ffmpeg,direct,paste,editTitle,editModule,authorized,concurrency,customConcurrency,compilation,compilationQuality,downloadFormat,speedLimit,retries,batchTitles,groupPrefix,groupStart,groupSize,renameLocal,selectedOnly]);
+        locked.AddRange([course,module,root,downloader,ffmpeg,direct,moduleFolders,paste,editTitle,editModule,authorized,concurrency,customConcurrency,compilation,compilationQuality,downloadFormat,speedLimit,retries,batchTitles,groupPrefix,groupStart,groupSize,renameLocal,selectedOnly]);
         var library = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto,0"), Margin = new Thickness(14) };
         libraryGrid=library;libraryTools=tools;libraryFooter=bottom;
         // Settings and toolbar share one vertical scroll region: in short windows it scrolls instead of pushing the table to zero height
@@ -549,6 +554,7 @@ public sealed class StudioWindow : Window
         root.LostFocus+=(_,_)=>ScanDestination();
         root.KeyDown+=(_,e)=>{if(e.Key==Avalonia.Input.Key.Enter){ScanDestination();e.Handled=true;}};
         direct.IsCheckedChanged+=(_,_)=>ScanDestination(refreshLocal:true);
+        moduleFolders.IsCheckedChanged+=(_,_)=>ScanDestination();
         course.LostFocus+=(_,_)=>ScanDestination();
         module.LostFocus+=(_,_)=>ScanDestination();
         if(saved!=null&&!tableLoading)ScanDestination();
@@ -709,7 +715,7 @@ public sealed class StudioWindow : Window
     }
     private string Root() => ExistingVideos.NormalizeRoot(root.Text ?? "");
     private string CourseName() => string.IsNullOrWhiteSpace(course.Text) ? "Curso" : course.Text.Trim();
-    private CourseManifest Snapshot(bool organize = false) => CourseManifest.Validate(new(CourseName(),module.Text,rows.Select(r=>r.Lesson).ToList()){Formato=OutputFormats.Id(DownloadFormat)},organizeOnly:organize);
+    private CourseManifest Snapshot(bool organize = false) => CourseManifest.Validate(new(CourseName(),module.Text,rows.Select(r=>r.Lesson).ToList()){Formato=OutputFormats.Id(DownloadFormat),SemSubpastas=moduleFolders.IsChecked!=true},organizeOnly:organize);
     private void SetManifest(CourseManifest manifest)
     {
         localLibraryLoaded=false;lastLocalFolder=null;suppressAutoDiscovery=false;tableUnreadable=false;
@@ -736,11 +742,12 @@ public sealed class StudioWindow : Window
     }
     // Uma captura por vez no Studio inteiro; o resultado vai para a janela que a abriu.
     private static CaptureDialog? captureDialog;
-    private async Task CaptureCourse()
+    private Task CaptureCourse()=>CaptureCourse(false);
+    private async Task CaptureCourse(bool listOnly)
     {
         if(captureDialog!=null){WindowFocus.BringToFront(captureDialog);return;}
         // Janela não modal: o Studio continua livre (mover, redimensionar, olhar a tabela) enquanto o navegador captura.
-        var dialog=captureDialog=new CaptureDialog(InstalledVersion,RemoveDuplicates,root.Text??"",direct.IsChecked==true);
+        var dialog=captureDialog=new CaptureDialog(InstalledVersion,RemoveDuplicates,root.Text??"",direct.IsChecked==true,rows.Count>0,listOnly);
         var closed=new TaskCompletionSource();
         dialog.Closed+=(_,_)=>closed.TrySetResult();
         WindowFocus.Track(this);
@@ -749,6 +756,13 @@ public sealed class StudioWindow : Window
         WindowFocus.BringToFront(this); // com ou sem aulas capturadas: volta para o Studio, não para o navegador nem para a área de trabalho
         if(dialog.Result is not {} result)return;
         if(operation!=null){status.Text="Captura descartada: há uma operação em andamento. Capture de novo quando ela terminar.";return;}
+        if(result.ListOnly)
+        {
+            var (filled,matched)=CourseManifest.FillModules(rows.Select(r=>r.Lesson).ToList(),result.Manifest.Aulas);
+            if(matched>0){SetModules(filled);ScanDestination();}
+            status.Text=result.ModulesSummary(filled,matched)+(matched>0?CourseJson.UpdateAndDescribe(CourseName(),filled,Root,direct.IsChecked==true):"");
+            return;
+        }
         if(rows.Count>0&&!await ConfirmAction("Importar captura",$"Substituir a lista atual por {result.Manifest.Aulas.Count} aulas de {result.Manifest.Curso}? Nenhum vídeo será excluído.","Substituir"))
         {status.Text="Captura descartada; a lista atual foi mantida.";return;}
         if(dialog.NewDestination is {} destination)
@@ -783,7 +797,7 @@ public sealed class StudioWindow : Window
         if(Program.VerifyUi||primary!=null)return;
         try
         {
-            if(!LibraryPreferences.Save(new(Root(),direct.IsChecked==true,course.Text,RemoveDuplicates)))
+            if(!LibraryPreferences.Save(new(Root(),direct.IsChecked==true,course.Text,RemoveDuplicates,moduleFolders.IsChecked==true)))
                 status.Text="Não foi possível salvar a pasta de destino.";
         }
         catch(FormatException){}
@@ -1002,6 +1016,7 @@ public sealed class StudioWindow : Window
         var old=renameLocal.IsChecked;
         try{renameLocal.IsChecked=dialog.MoveFiles;ApplyBatch(manifest,dialog.Result,false);}
         finally{renameLocal.IsChecked=old;}
+        if(dialog.MoveFiles)moduleFolders.IsChecked=true;
     }
     private CourseManifest BatchSnapshot()
     {
@@ -1013,6 +1028,8 @@ public sealed class StudioWindow : Window
     }
     private void ApplyBatch(CourseManifest manifest,List<Lesson> edited,bool keepFolder)
     {
+        // Mover para os módulos cria as subpastas, mesmo que os downloads estejam configurados para ficar soltos.
+        if(!keepFolder)manifest=manifest with {SemSubpastas=false};
         var affected=rows.Where(r=>edited.Any(a=>a.Ordem==r.Lesson.Ordem)).ToList();
         var sources=affected.Where(r=>r.LocalPath!=null).ToDictionary(r=>r.Lesson.Ordem,r=>r.LocalPath!);
         if(renameLocal.IsChecked==true&&sources.Count>0)
@@ -1187,11 +1204,21 @@ public sealed class StudioWindow : Window
     {
         if(!VideoCompiler.NeedsModules(manifest,mode))return manifest;
         var dialog=new ModulesDialog(manifest.Aulas,"Módulo",1,1,false,forUnion:true);
-        if(!await dialog.ShowDialog<bool>(this)||dialog.Result==null){status.Text=VideoCompiler.ModulesMissing;return null;}
-        var levels=dialog.Result.ToDictionary(a=>a.Ordem,a=>a.Modulo);
-        foreach(var row in rows.Where(r=>levels.ContainsKey(r.Order)))row.Edit(row.Lesson with {Nivel=levels[row.Order]});
-        ScheduleTableSave();
-        return manifest with {Aulas=manifest.Aulas.Select(a=>a with {Nivel=levels[a.Ordem]}).ToList()};
+        if(!await dialog.ShowDialog<bool>(this)||dialog.Result==null)
+        {
+            status.Text=VideoCompiler.ModulesMissing;
+            if(dialog.FetchModules)await CaptureCourse(listOnly:true);
+            return null;
+        }
+        SetModules(dialog.Result);
+        return manifest with {Aulas=dialog.Result};
+    }
+    /// <summary>Preenche os módulos das aulas indicadas; nenhum arquivo muda de lugar.</summary>
+    private void SetModules(IEnumerable<Lesson> lessons)
+    {
+        var modules=lessons.ToDictionary(a=>a.Ordem,a=>a.Modulo);
+        foreach(var row in rows.Where(r=>modules.ContainsKey(r.Order)))row.Edit(row.Lesson with {Modulo=modules[row.Order]});
+        Refresh();ScheduleTableSave();
     }
     private List<CompilationInput> CompilationInputs(CourseManifest manifest,string destination)
     {
@@ -1348,7 +1375,7 @@ public sealed class StudioWindow : Window
             if(OutputMode!=CompilationMode.PerModule||CompilationHeight!=720||CompilationInputs(Snapshot(true),Root()).Count!=1)throw new InvalidOperationException("Compilation control regression.");
             var union=new ModulesDialog(Snapshot(true).Aulas,"Módulo",1,1,false,forUnion:true);
             union.Show(this);union.UpdateLayout();var blocked=!union.CanApply;union.UseAutomatic();
-            if(!blocked||!union.CanApply||union.Result is not [{Modulo:"Módulo 1"}])throw new InvalidOperationException("Union modules dialog failed.");
+            if(!blocked||!union.CanApply||!union.CanFetch||union.Result is not [{Modulo:"Módulo 1"}])throw new InvalidOperationException("Union modules dialog failed.");
             union.Close();
             compilation.SelectedIndex=2;compilationQuality.SelectedIndex=0;
             if(OutputMode!=CompilationMode.WholeCourse||CompilationHeight!=1080)throw new InvalidOperationException("Compilation quality regression.");

@@ -3,9 +3,15 @@ using System.Text.Json;
 namespace CourseDownloader.Core;
 
 /// <param name="RemoveDuplicateUrls">Ao importar listas, descarta links repetidos em vez de recusar o arquivo. Ausente = ligado.</param>
-public sealed record LibraryDestination(string Path,bool Direct,string? Course,bool RemoveDuplicateUrls=true);
+/// <param name="ModuleFolders">Baixar em subpastas por módulo. Ausente = versão antiga, em que ter módulo já significava ter subpasta.</param>
+public sealed record LibraryDestination(string Path,bool Direct,string? Course,bool RemoveDuplicateUrls=true,bool? ModuleFolders=null);
 public static class LibraryPreferences
 {
+    public const string ModuleFoldersLabel="Separar os downloads em subpastas por módulo";
+    public const string ModuleFoldersTip="Desmarcado (padrão): as aulas ficam soltas na pasta do curso. Marcado: uma subpasta por módulo. O módulo de cada aula continua na tabela, no JSON e no MP4 único por módulo. Mudar aqui não move nem baixa de novo o que já existe.";
+    /// <summary>A escolha guardada; na primeira abertura depois de atualizar, segue o que a tabela antiga fazia (módulo preenchido = subpasta).</summary>
+    public static bool UseModuleFolders(LibraryDestination? saved,SavedTable? table)=>saved?.ModuleFolders??
+        (table!=null&&(!string.IsNullOrWhiteSpace(table.Modulo)||table.Rows.Any(r=>!string.IsNullOrWhiteSpace(r.Lesson.Modulo))));
     public static string DefaultPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "CourseDownloaderStudio","library-destination.json");
     public static LibraryDestination? Load(string? file=null)

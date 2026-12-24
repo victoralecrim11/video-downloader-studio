@@ -3,10 +3,10 @@ namespace CourseDownloader.Core;
 public static class LessonFileRenamer
 {
     public static int Rename(string directory, IReadOnlyList<Lesson> original, IReadOnlyList<Lesson> renamed)
-        => RenameCore(original, renamed, _ => directory, _ => directory);
+        => RenameCore(original, renamed, a => Path.Combine(directory, CourseManifest.FileStem(a) + ".mp4"), _ => directory);
 
     public static int Rename(string root, CourseManifest manifest, IReadOnlyList<Lesson> renamed, bool direct = false)
-        => RenameCore(manifest.Aulas, renamed, a => manifest.Destination(root, a, direct), a => manifest.Destination(root, a, direct));
+        => RenameCore(manifest.Aulas, renamed, a => ExistingVideos.Locate(root, manifest, a, direct), a => manifest.Destination(root, a, direct));
 
     public static int Organize(string root, CourseManifest manifest, IReadOnlyList<Lesson> renamed,
         IReadOnlyDictionary<int, string> localSources, bool direct, bool keepLocalFolder)
@@ -15,11 +15,11 @@ public static class LessonFileRenamer
             if (!LocalLibrary.IsInside(root, path)) throw new IOException("Vídeo fora da pasta escolhida. Recarregue a pasta.");
         if (localSources.Values.Distinct(StringComparer.OrdinalIgnoreCase).Count() != localSources.Count)
             throw new IOException("Um arquivo foi associado a mais de uma aula.");
-        return RenameCore(manifest.Aulas, renamed, a => manifest.Destination(root, a, direct),
+        return RenameCore(manifest.Aulas, renamed, a => ExistingVideos.Locate(root, manifest, a, direct),
             a => manifest.Destination(root, a, direct), localSources, keepLocalFolder);
     }
 
-    private static int RenameCore(IReadOnlyList<Lesson> original, IReadOnlyList<Lesson> renamed, Func<Lesson, string> fromDirectory, Func<Lesson, string> toDirectory, IReadOnlyDictionary<int, string>? localSources = null, bool keepLocalFolder = false)
+    private static int RenameCore(IReadOnlyList<Lesson> original, IReadOnlyList<Lesson> renamed, Func<Lesson, string> fromPath, Func<Lesson, string> toDirectory, IReadOnlyDictionary<int, string>? localSources = null, bool keepFolder = false)
     {
         var targets = renamed.ToDictionary(a => a.Ordem);
         if (targets.Count != original.Count || original.Any(a => !targets.ContainsKey(a.Ordem)))
@@ -28,10 +28,10 @@ public static class LessonFileRenamer
         foreach (var lesson in original)
         {
             var isLocal = localSources != null && localSources.ContainsKey(lesson.Ordem);
-            var from = isLocal ? localSources![lesson.Ordem] : Path.Combine(fromDirectory(lesson), CourseManifest.FileStem(lesson) + ".mp4");
+            var from = isLocal ? localSources![lesson.Ordem] : fromPath(lesson);
             // Keep the file's own extension (MP4, MKV, MP3...); only the name and folder change.
             var extension = isLocal ? Path.GetExtension(from) : ".mp4";
-            var to = Path.Combine(isLocal && keepLocalFolder ? Path.GetDirectoryName(from)! : toDirectory(targets[lesson.Ordem]), CourseManifest.FileStem(targets[lesson.Ordem]) + extension);
+            var to = Path.Combine(keepFolder ? Path.GetDirectoryName(from)! : toDirectory(targets[lesson.Ordem]), CourseManifest.FileStem(targets[lesson.Ordem]) + extension);
             if (isLocal && !ExistingVideos.IsUsable(from)) throw new IOException("Um vídeo local não está mais disponível. Recarregue a pasta.");
             if (string.Equals(from, to, StringComparison.OrdinalIgnoreCase) || !File.Exists(from)) continue;
             if (File.Exists(to) || Directory.Exists(to))

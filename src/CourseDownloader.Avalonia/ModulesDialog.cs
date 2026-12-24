@@ -23,6 +23,10 @@ internal sealed class ModulesDialog : Window
     private readonly Button apply=Action("Aplicar módulos","green");
     private readonly WrapPanel manualActions=new();
     public List<Lesson>? Result {get;private set;}
+    /// <summary>O usuário preferiu ler os módulos do site do curso em vez de atribuir à mão.</summary>
+    public bool FetchModules{get;private set;}
+    private readonly Button fetch=Action(VideoCompiler.FetchModulesLabel,"blue");
+    internal bool CanFetch=>fetch.IsEffectivelyVisible;
     internal bool CanApply=>apply.IsEnabled;
     internal void UseAutomatic()=>automatic.IsChecked=true;
     public bool MoveFiles=>move.IsChecked==true;
@@ -51,7 +55,7 @@ internal sealed class ModulesDialog : Window
         Grid.SetColumn(b,1);Grid.SetColumn(c,2);fields.Children.Add(a);fields.Children.Add(b);fields.Children.Add(c);
         manualActions.Children.Add(select);manualActions.Children.Add(assign);manualActions.Children.Add(reset);
         var header=new StackPanel{Spacing=10,Children={new TextBlock{Text=forUnion?VideoCompiler.ModulesPrompt:"Selecione aulas com Ctrl/Shift e atribua um módulo por vez. Ou use a distribuição automática por quantidade fixa.",TextWrapping=TextWrapping.Wrap},new WrapPanel{Children={manual,automatic}},fields,manualActions}};
-        var footer=new StackPanel{Spacing=8,Children={message,move,new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right,Children={cancel,apply}}}};
+        var footer=new StackPanel{Spacing=8,Children={message,move,new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right,Children={fetch,cancel,apply}}}};
         var grid=new Grid{Margin=new Thickness(20),RowDefinitions=new RowDefinitions("Auto,*,Auto"),RowSpacing=10};
         Grid.SetRow(preview,1);Grid.SetRow(footer,2);grid.Children.Add(header);grid.Children.Add(preview);grid.Children.Add(footer);Content=grid;
         manual.IsCheckedChanged+=(_,_)=>Refresh();automatic.IsCheckedChanged+=(_,_)=>Refresh();
@@ -63,6 +67,7 @@ internal sealed class ModulesDialog : Window
             try{draft=CourseManifest.AssignModule(draft,preview.SelectedItems.OfType<Lesson>().Select(a=>a.Ordem),prefix.Text??"",decimal.ToInt32(number.Value??0));if(forUnion&&number.Value<number.Maximum)number.Value++;Refresh();}
             catch(FormatException ex){message.Text=ex.Message;}
         };
+        fetch.IsVisible=forUnion;ToolTip.SetTip(fetch,VideoCompiler.FetchModulesTip);fetch.Click+=(_,_)=>{FetchModules=true;Close(false);};
         cancel.Click+=(_,_)=>Close(false);apply.Click+=(_,_)=>{if(Result!=null)Close(true);};Refresh();
     }
     private void Refresh()

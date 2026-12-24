@@ -19,11 +19,13 @@ public partial class CaptureWindow : Window
     public (string Folder, bool Direct)? NewDestination => Chosen == initial ? null : Chosen;
     private (string Folder, bool Direct) Chosen => (Destination.Text.Trim(), DirectDestination.IsChecked == true);
 
-    public CaptureWindow(Version version, bool removeDuplicates, string destination, bool direct)
+    public CaptureWindow(Version version, bool removeDuplicates, string destination, bool direct, bool hasLessons = false, bool listOnly = false)
     {
         this.version = version; this.removeDuplicates = removeDuplicates;
         InitializeComponent();
         Destination.Text = destination; DirectDestination.IsChecked = direct; initial = Chosen;
+        this.hasLessons = hasLessons; ListOnly.IsEnabled = hasLessons; ListOnly.IsChecked = hasLessons && listOnly;
+        ListOnly.Checked += (_, _) => EnableDestination(); ListOnly.Unchecked += (_, _) => EnableDestination(); EnableDestination();
         Height = Math.Max(MinHeight, Math.Min(Height, SystemParameters.WorkArea.Height)); // telas baixas ou com escala alta
         void ShowSetup() => SetupUrl.Text = CourseCapture.OpenBrowserSetupUrl(SelectedBrowser);
         Browser.SelectionChanged += (_, _) => ShowSetup();
@@ -32,6 +34,10 @@ public partial class CaptureWindow : Window
         ShowSetup();
         Loaded += (_, _) => Url.Focus();
     }
+
+    private readonly bool hasLessons;
+    // Só buscar os módulos não usa a pasta: vale a da Biblioteca.
+    private void EnableDestination() => Destination.IsEnabled = BrowseDestination.IsEnabled = DirectDestination.IsEnabled = running == null && ListOnly.IsChecked != true;
 
     private string SelectedBrowser => CourseCapture.Browsers[Math.Max(0, Browser.SelectedIndex)];
 
@@ -57,7 +63,8 @@ public partial class CaptureWindow : Window
 
     private void SetRunning(bool value)
     {
-        StartButton.IsEnabled = Url.IsEnabled = Browser.IsEnabled = Modules.IsEnabled = OpenBrowser.IsEnabled = Destination.IsEnabled = BrowseDestination.IsEnabled = DirectDestination.IsEnabled = !value;
+        StartButton.IsEnabled = Url.IsEnabled = Browser.IsEnabled = NumberModules.IsEnabled = OpenBrowser.IsEnabled = !value;
+        ListOnly.IsEnabled = !value && hasLessons; EnableDestination();
         CloseButton.Content = value ? "Parar" : "Fechar";
         Progress.IsIndeterminate = value;
         if (!value) Progress.Value = 0;
@@ -71,7 +78,7 @@ public partial class CaptureWindow : Window
         catch (Exception ex) when (ex is FormatException or ArgumentException or IOException or NotSupportedException) { Message.Text = ex.Message; Destination.Focus(); return; }
         running = new CancellationTokenSource();
         Log.Clear(); Message.Text = "Preparando a captura..."; SetRunning(true);
-        var options = new CaptureOptions(Url.Text.Trim(), SelectedBrowser, Modules.IsChecked == true, NumberModules.IsChecked == true, OpenBrowser.IsChecked == true);
+        var options = new CaptureOptions(Url.Text.Trim(), SelectedBrowser, NumberModules.IsChecked == true, OpenBrowser.IsChecked == true, ListOnly.IsChecked == true);
         try
         {
             Result = await CourseCapture.RunAsync(options, version, removeDuplicates, new Progress<string>(Append), new Progress<CaptureEvent>(ev =>
