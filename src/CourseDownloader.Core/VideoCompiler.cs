@@ -20,11 +20,27 @@ public static class VideoCompiler
         var ordered = inputs.OrderBy(i => i.Lesson.Ordem).ToList();
         if (mode == CompilationMode.WholeCourse)
             return [new(Path.Combine(folder, CourseManifest.SafeName(manifest.Curso) + " - Curso completo.mp4"), ordered)];
-        var groups = ordered.GroupBy(i => string.IsNullOrWhiteSpace(i.Lesson.Modulo) ?
-            (string.IsNullOrWhiteSpace(manifest.Modulo) ? "Sem módulo" : manifest.Modulo) : i.Lesson.Modulo);
+        if (NeedsModules(manifest, mode)) throw new FormatException(ModulesMissing);
+        var groups = ordered.GroupBy(i => manifest.CompilationModule(i.Lesson) ?? "Sem módulo");
         var jobs = groups.Select((g, n) => new CompilationJob(Path.Combine(folder,
-            $"{n + 1:D3} - {CourseManifest.SafeName(g.Key!)}.mp4"), g.ToList())).ToList();
+            $"{n + 1:D3} - {CourseManifest.SafeName(g.Key)}.mp4"), g.ToList())).ToList();
         return jobs;
+    }
+
+    public const string ModulesPrompt = "A lista não diz a que módulo cada aula pertence. Selecione as aulas de um módulo (clique na primeira e Shift+clique na última), clique em Atribuir à seleção e repita para os outros. Serve só para gerar os MP4 por módulo: nenhum arquivo muda de pasta.";
+    public const string ModulesMissing = "Nenhuma aula da lista tem módulo. Informe os módulos para gerar um MP4 por módulo, ou escolha MP4 único do curso.";
+
+    /// <summary>Sem nenhum módulo na lista, "por módulo" juntaria o curso inteiro num MP4: é preciso perguntar antes.</summary>
+    public static bool NeedsModules(CourseManifest manifest, CompilationMode mode) =>
+        mode == CompilationMode.PerModule && manifest.Aulas.All(a => manifest.CompilationModule(a) == null);
+
+    /// <summary>O que a união vai gerar, para a confirmação: "1 MP4 do curso inteiro" ou "3 MP4, um por módulo: A (28 aulas), ...".</summary>
+    public static string Describe(CourseManifest manifest, CompilationMode mode)
+    {
+        if (mode != CompilationMode.PerModule) return "1 MP4 do curso inteiro";
+        var groups = manifest.Aulas.OrderBy(a => a.Ordem).GroupBy(a => manifest.CompilationModule(a) ?? "Sem módulo")
+            .Select(g => $"{g.Key} ({g.Count()} {(g.Count() == 1 ? "aula" : "aulas")})").ToList();
+        return $"{groups.Count} MP4, um por módulo: " + string.Join(", ", groups.Take(12)) + (groups.Count > 12 ? $" e mais {groups.Count - 12}" : "");
     }
 
     public static async Task CompileAsync(string ffmpeg, CompilationJob job, int height,

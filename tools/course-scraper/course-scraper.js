@@ -118,7 +118,7 @@ function buildManifest(course, lessons, format) {
   for (const lesson of lessons) {
     if (!lesson.url) continue;
     const item = { ordem: lesson.ordem, titulo: lesson.titulo, url: lesson.url };
-    for (const key of ["duracao", "modulo", "tipo"]) if (lesson[key]) item[key] = lesson[key];
+    for (const key of ["duracao", "modulo", "nivel", "tipo"]) if (lesson[key]) item[key] = lesson[key];
     if (lesson.cabecalhos && Object.keys(lesson.cabecalhos).length) item.cabecalhos = lesson.cabecalhos;
     aulas.push(item);
   }
@@ -129,10 +129,14 @@ function buildManifest(course, lessons, format) {
 
 const GENERIC_MODULE = /^(conte[uú]dos?( do curso)?|aulas?|lista de aulas|m[oó]dulos?|cronograma|curr[ií]culo|playlist|grade( do curso)?|course content|contents?|lessons?)$/i;
 
-/** Módulo vira subpasta no Studio: tira títulos genéricos da lista ("Conteúdo") e, se sobrar um módulo só, nenhum. */
+/**
+ * Módulo vira subpasta no Studio: tira títulos genéricos da lista ("Conteúdo") e, se sobrar um módulo só, nenhum.
+ * Sem subpastas (keep = false), o nome vai para "nivel": o Studio o usa só para gerar um MP4 por módulo.
+ */
 function cleanModules(lessons, keep = true) {
-  for (const l of lessons) if (!keep || GENERIC_MODULE.test(String(l.modulo || "").trim())) l.modulo = "";
+  for (const l of lessons) if (GENERIC_MODULE.test(String(l.modulo || "").trim())) l.modulo = "";
   if (new Set(lessons.map((l) => l.modulo).filter(Boolean)).size <= 1) for (const l of lessons) l.modulo = "";
+  if (!keep) for (const l of lessons) { l.nivel = l.modulo; l.modulo = ""; }
   return lessons;
 }
 
@@ -798,7 +802,7 @@ async function run(opts) {
     cleanModules(lessons, !opts.semModulos);
     const pad = (n) => String(n).padStart(3, "0");
     if (opts.somenteLista) {
-      for (const l of lessons) log(`${pad(l.ordem)}  ${(l.modulo || "-").slice(0, 30).padEnd(30)}  ${(l.duracao || "").padStart(8)}  ${l.titulo}`);
+      for (const l of lessons) log(`${pad(l.ordem)}  ${(l.modulo || l.nivel || "-").slice(0, 30).padEnd(30)}  ${(l.duracao || "").padStart(8)}  ${l.titulo}`);
       return 0;
     }
 
@@ -879,7 +883,7 @@ Captura a lista de aulas e os links HLS/DASH de um curso e gera o JSON do Video 
   --seletor-modulos CSS    Seletor CSS dos títulos de módulo
   --expandir-modulos       Abre módulos recolhidos antes de ler a lista
   --titulo-da-pagina       Usa o h1 da aula aberta como título, em vez do texto da lista
-  --sem-modulos            Não preenche módulo: todas as aulas ficam direto na pasta escolhida no Studio
+  --sem-modulos            Sem subpastas no Studio: o módulo vai em "nivel", usado só para unir um MP4 por módulo
   --so-esta-pagina         Não segue o link "Próximo conteúdo - módulo" (curso dividido em várias páginas)
   --formato F              Formato sugerido ao Studio: ${FORMATS.join(", ")}
   --somente-lista          Só mostra a lista de aulas detectada, sem capturar links

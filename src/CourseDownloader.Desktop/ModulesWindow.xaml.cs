@@ -10,11 +10,19 @@ public partial class ModulesWindow : Window
     private List<Lesson> draft;
     public List<Lesson>? Result { get; private set; }
     public bool MoveFiles => MoveExisting.IsChecked == true;
-    public ModulesWindow(List<Lesson> lessons)
+    // Módulos só para a união: todas as aulas precisam de um, e nenhum arquivo é movido.
+    private readonly bool forUnion;
+    public ModulesWindow(List<Lesson> lessons,bool forUnion=false)
     {
+        this.forUnion=forUnion;
         this.lessons=lessons.OrderBy(a=>a.Ordem).ToList();
         draft=this.lessons.ToList();
         InitializeComponent();
+        if(forUnion)
+        {
+            Title="Módulos para o MP4 único";Intro.Text=VideoCompiler.ModulesPrompt;ApplyButton.Content="Continuar";
+            MoveExisting.Visibility=Visibility.Collapsed;
+        }
         Refresh();
     }
     private void InputsChanged(object sender,TextChangedEventArgs e)=>Refresh();
@@ -31,7 +39,7 @@ public partial class ModulesWindow : Window
         {
             if(!int.TryParse(Start.Text,out var number))throw new FormatException("Informe um número inteiro positivo.");
             draft=CourseManifest.AssignModule(draft,Preview.SelectedItems.OfType<Lesson>().Select(a=>a.Ordem),Prefix.Text,number);
-            Preview.ItemsSource=null;Refresh();
+            Preview.ItemsSource=null;if(forUnion&&number<int.MaxValue)Start.Text=(number+1).ToString();Refresh();
         }
         catch(FormatException ex){Message.Text=ex.Message;}
     }
@@ -52,8 +60,8 @@ public partial class ModulesWindow : Window
             }
             if(!ReferenceEquals(Preview.ItemsSource,Result))Preview.ItemsSource=Result;
             var assigned=Result.Count(a=>!string.IsNullOrWhiteSpace(a.Modulo));
-            Message.Text=$"{assigned}/{Result.Count} aulas com módulo; {Result.Where(a=>!string.IsNullOrWhiteSpace(a.Modulo)).Select(a=>a.Modulo).Distinct().Count()} módulos. Arquivos não serão movidos automaticamente.";
-            ApplyButton.IsEnabled=true;
+            Message.Text=$"{assigned}/{Result.Count} aulas com módulo; {Result.Where(a=>!string.IsNullOrWhiteSpace(a.Modulo)).Select(a=>a.Modulo).Distinct().Count()} módulos."+(forUnion?"":" Arquivos não serão movidos automaticamente.");
+            ApplyButton.IsEnabled=!forUnion||assigned==Result.Count;
         }
         catch(Exception ex) when(ex is FormatException or OverflowException)
         {Result=null;Preview.ItemsSource=null;Message.Text=ex.Message;ApplyButton.IsEnabled=false;}

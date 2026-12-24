@@ -75,7 +75,7 @@ Opções úteis:
 | `--expandir-modulos` | Abre módulos recolhidos antes de ler a lista |
 | `--titulo-da-pagina` | Usa o h1 da aula aberta como título |
 | `--so-esta-pagina` | Não segue o link “Próximo conteúdo - módulo” (curso dividido em várias páginas) |
-| `--sem-modulos` | Não preenche módulo (sem subpastas no Studio). Mesmo sem ela, um título genérico como “Conteúdo” ou um módulo único não viram pasta |
+| `--sem-modulos` | Sem subpastas no Studio: o módulo vai no campo `nivel`, que o Studio usa só para gerar um MP4 por módulo. Mesmo sem ela, um título genérico como “Conteúdo” ou um módulo único não viram pasta |
 | `--seletor-aulas CSS` / `--seletor-modulos CSS` | Quando a lista não é detectada sozinha |
 | `--tempo 25` | Segundos de espera pela playlist de cada aula |
 | `--navegador-aberto` | Usa o Chrome ou o Edge já aberto e logado (veja abaixo) |
