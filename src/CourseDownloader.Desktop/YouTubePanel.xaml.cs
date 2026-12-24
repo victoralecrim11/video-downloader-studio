@@ -870,6 +870,33 @@ public partial class YouTubePanel : UserControl
         DetachRows(id,null,"Playlist excluída pelo Studio.");
         picker.ItemsSource=catalog;picker.SelectedItem=null;
     }
+    /// <summary>Linhas de botões de "Gerenciar playlists": todos com a altura do campo. Sem margem explícita, o estilo padrão do Button desalinha a fileira.</summary>
+    private static (DockPanel Top,WrapPanel Buttons) ManageRows(PlaylistSearchBox picker,Button refresh,params Button[] actions)
+    {
+        foreach(var button in actions.Prepend(refresh))
+        {
+            button.Height=button.MinHeight=PlaylistSearchBox.FieldHeight;button.VerticalAlignment=VerticalAlignment.Center;
+            button.Margin=new Thickness(0,0,button==refresh?0:8,0);
+        }
+        var top=new DockPanel{LastChildFill=true};DockPanel.SetDock(refresh,Dock.Right);top.Children.Add(refresh);top.Children.Add(picker);
+        var buttons=new WrapPanel{Margin=new Thickness(0,8,0,0)};
+        foreach(var button in actions)buttons.Children.Add(button);
+        return (top,buttons);
+    }
+    private static void VerifyManageRows(Window owner)
+    {
+        var picker=new PlaylistSearchBox{MinWidth=320,Margin=new Thickness(0,0,8,0)};var refresh=new Button{Content="Atualizar playlists"};
+        var actions=new[]{"Marcar todos","Remover da playlist","Excluir playlist","Fechar"}.Select(t=>new Button{Content=t}).ToArray();
+        var (top,buttons)=ManageRows(picker,refresh,actions);
+        var window=new Window{Width=580,Height=420,Owner=owner,ShowInTaskbar=false,Content=new StackPanel{Margin=new Thickness(18),Children={top,buttons}}};
+        try
+        {
+            window.Show();window.UpdateLayout();
+            bool Aligned(params FrameworkElement[] row)=>row.All(e=>Math.Abs(e.ActualHeight-row[0].ActualHeight)<=0.5&&Math.Abs(e.TranslatePoint(new Point(),window).Y-row[0].TranslatePoint(new Point(),window).Y)<=0.5);
+            if(!Aligned(picker,refresh)||!Aligned(actions))throw new InvalidOperationException("Playlist manager buttons are misaligned.");
+        }
+        finally{window.Close();}
+    }
     private async void ManagePlaylistsClick(object sender,RoutedEventArgs e)
     {
         if(IsBusy||service==null){Status.Text="Conecte a conta antes de gerenciar playlists.";return;}
@@ -878,21 +905,20 @@ public partial class YouTubePanel : UserControl
         var picker=new PlaylistSearchBox{MinWidth=320,Margin=new Thickness(0,0,8,0)};
         var info=new TextBlock{TextWrapping=TextWrapping.Wrap,Text="Escolha uma playlist do canal.",Margin=new Thickness(0,8,0,8)};
         var list=new StackPanel();
-        var refresh=new Button{Content="Atualizar playlists",Padding=new Thickness(10,6,10,6)};
-        var all=new Button{Content="Marcar todos",Padding=new Thickness(10,6,10,6),Margin=new Thickness(0,0,8,0)};
-        var remove=new Button{Content="Remover da playlist",Padding=new Thickness(10,6,10,6),Margin=new Thickness(0,0,8,0),ToolTip="Tira os vídeos marcados desta playlist. Os vídeos continuam no canal."};
-        var delete=new Button{Content="Excluir playlist",Padding=new Thickness(10,6,10,6),Margin=new Thickness(0,0,8,0),ToolTip="Apaga a playlist inteira no YouTube. Os vídeos continuam no canal."};
-        var close=new Button{Content="Fechar",Padding=new Thickness(10,6,10,6)};
+        var refresh=new Button{Content="Atualizar playlists"};
+        var all=new Button{Content="Marcar todos"};
+        var remove=new Button{Content="Remover da playlist",ToolTip="Tira os vídeos marcados desta playlist. Os vídeos continuam no canal."};
+        var delete=new Button{Content="Excluir playlist",ToolTip="Apaga a playlist inteira no YouTube. Os vídeos continuam no canal."};
+        var close=new Button{Content="Fechar"};
         foreach(var b in new[]{remove,delete}){b.SetResourceReference(BackgroundProperty,"StudioActionRed");b.Foreground=System.Windows.Media.Brushes.White;}
         foreach(var b in new[]{refresh,all}){b.SetResourceReference(BackgroundProperty,"StudioActionBlue");b.Foreground=System.Windows.Media.Brushes.White;}
-        var top=new DockPanel{LastChildFill=true};DockPanel.SetDock(refresh,Dock.Right);top.Children.Add(refresh);top.Children.Add(picker);
+        var (top,buttons)=ManageRows(picker,refresh,all,remove,delete,close);
         var root=new DockPanel{Margin=new Thickness(18)};
         var intro=new TextBlock{Text="Remova vídeos de uma playlist ou exclua a playlist. Nenhum vídeo é apagado do canal e nenhum MP4 local é alterado.",TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,0,0,10)};
-        var buttons=new WrapPanel{Margin=new Thickness(0,8,0,0),Children={all,remove,delete,close}};
         DockPanel.SetDock(intro,Dock.Top);DockPanel.SetDock(top,Dock.Top);DockPanel.SetDock(buttons,Dock.Bottom);DockPanel.SetDock(info,Dock.Bottom);
         root.Children.Add(intro);root.Children.Add(top);root.Children.Add(buttons);root.Children.Add(info);
         root.Children.Add(new ScrollViewer{Content=list,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Margin=new Thickness(0,10,0,0),MinHeight=220});
-        var dialog=new Window{Title="Gerenciar playlists do canal",Width=760,Height=560,Owner=owner,WindowStartupLocation=WindowStartupLocation.CenterOwner,Content=root};
+        var dialog=new Window{Title="Gerenciar playlists do canal",Width=760,Height=560,MinWidth=580,MinHeight=420,Owner=owner,WindowStartupLocation=WindowStartupLocation.CenterOwner,Content=root};
         dialog.SetResourceReference(BackgroundProperty,"StudioBackground");dialog.SetResourceReference(ForegroundProperty,"StudioText");
         bool working=false;
         PlaylistChoice? Current()=>picker.SelectedItem as PlaylistChoice;
@@ -1231,6 +1257,7 @@ public partial class YouTubePanel : UserControl
     }
     internal void VerifyPlaylistUi()
     {
+        VerifyManageRows(Window.GetWindow(this)!);
         try
         {
             catalog=[new("PL-test-one","Mesmo nome","private"),new("PL-test-two","Mesmo nome","private")];
