@@ -29,6 +29,16 @@ internal sealed record StreamInfo(string Video, string? Audio, bool Rotated)
     /// <summary>Tamanho, proporção do pixel e faixa de cores: o que precisa ser igual em todo o vídeo de um MP4.</summary>
     public string Frame => $"{Width}x{Height}|{(PixelAspect.Match(Video) is { Success: true } m ? m.Groups[1].Value : "1:1")}|{(Video.Contains(", yuvj", StringComparison.Ordinal) ? "full" : "tv")}";
 
+    /// <summary>Proporção da imagem exibida, já com o formato do pixel.</summary>
+    public double DisplayAspect
+    {
+        get
+        {
+            var pixel = PixelAspect.Match(Video) is { Success: true } m ? m.Groups[1].Value.Split(':').Select(v => double.Parse(v, CultureInfo.InvariantCulture)).ToArray() : [1, 1];
+            return (double)Width / Height * (pixel is [> 0, > 0] ? pixel[0] / pixel[1] : 1);
+        }
+    }
+
     private int Dimension(string name) => Dimensions.Match(Video) is { Success: true } m ? int.Parse(m.Groups[name].Value, CultureInfo.InvariantCulture) : 0;
 
     public static StreamInfo? Parse(string log)
