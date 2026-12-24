@@ -27,55 +27,75 @@ internal sealed class CompilationTracker(IProgress<CompilationProgress>? progres
     /// <summary>Refazer só o áudio custa uma fração pequena de converter o vídeo.</summary>
     internal const double AudioCost = 0.03;
 
+    private sealed class Step(string message, double duration, TimeSpan started)
+    {
+        public string Message => message;
+        public double Duration => duration;
+        public TimeSpan Started => started;
+        public double Fraction { get; set; }
+        public double? Rate { get; set; }
+    }
+
     private readonly double[] costs = [.. costs];
     private readonly Func<TimeSpan> now = clock ?? Elapsed();
-    private double done, seconds;
-    private int current;
-    private string message = "";
-    private TimeSpan started, reported;
+    // Etapas em curso: a placa de vídeo converte duas aulas de uma vez, e cada FFmpeg informa a sua em outra thread.
+    private readonly SortedDictionary<int, Step> active = [];
+    private readonly Lock gate = new();
+    private double done;
+    private TimeSpan reported;
 
     private static Func<TimeSpan> Elapsed() { var watch = Stopwatch.StartNew(); return () => watch.Elapsed; }
 
     public void Start(int index, string text, double duration)
     {
-        (current, message, seconds, started) = (index, text, duration, now());
-        Report(0, null, null);
+        lock (gate) { active[index] = new(text, duration, now()); Report(false); }
     }
 
-    public void Finish(int index) => done += costs[index];
+    public void Finish(int index)
+    {
+        lock (gate) { active.Remove(index); done += costs[index]; }
+    }
 
     /// <summary>Linha "chave=valor" de uma conversão.</summary>
-    public void Observe(string line)
+    public void Observe(int index, string line)
     {
-        if (Value(line, "out_time_us=") is not { } microseconds || seconds <= 0) return;
-        var position = microseconds / 1e6;
-        Report(Math.Min(1, position / seconds), Rate(position), null);
+        if (Value(line, "out_time_us=") is not { } microseconds) return;
+        lock (gate)
+        {
+            if (active.TryGetValue(index, out var step) && step.Duration > 0) Move(step, microseconds / 1e6, step.Duration, false);
+        }
     }
 
     /// <summary>Linha "chave=valor" da gravação final, cujo custo é o total de bytes.</summary>
-    public void ObserveBytes(string line)
+    public void ObserveBytes(int index, string line)
     {
-        if (Value(line, "total_size=") is { } bytes && costs[current] > 0) Report(Math.Min(1, bytes / costs[current]), null, Rate(bytes));
+        if (Value(line, "total_size=") is not { } bytes) return;
+        lock (gate) { if (active.TryGetValue(index, out var step) && costs[index] > 0) Move(step, bytes, costs[index], true); }
     }
 
     /// <summary>Bytes gravados pelo próprio Studio; no máximo quatro amostras por segundo.</summary>
     public void Bytes(long written, long total)
     {
         if (total <= 0 || written < total && now() - reported < TimeSpan.FromMilliseconds(250)) return;
-        reported = now();
-        Report((double)written / total, null, Rate(written));
+        lock (gate) { reported = now(); Move(active.Values.First(), written, total, true); }
     }
 
-    private double? Rate(double amount) => (now() - started).TotalSeconds is > 0 and var elapsed ? amount / elapsed : null;
+    private void Move(Step step, double amount, double total, bool bytes)
+    {
+        step.Fraction = Math.Min(1, amount / total);
+        step.Rate = (now() - step.Started).TotalSeconds is > 0 and var elapsed ? amount / elapsed : null;
+        Report(bytes);
+    }
 
     private static double? Value(string line, string key) => line.StartsWith(key, StringComparison.Ordinal)
         && long.TryParse(line.AsSpan(key.Length), CultureInfo.InvariantCulture, out var value) && value > 0 ? value : null;
 
-    private void Report(double fraction, double? pace, double? bytes)
+    private void Report(bool bytes)
     {
         var total = costs.Sum();
-        var share = total > 0 ? Math.Min(1, (done + costs[current] * fraction) / total) : 0;
+        var share = total > 0 ? Math.Min(1, (done + active.Sum(s => costs[s.Key] * s.Value.Fraction)) / total) : 0;
         TimeSpan? eta = share > 0 ? now() * ((1 - share) / share) : null;
-        progress?.Report(new(message, share * 100, pace, bytes, eta));
+        double? rate = active.Values.Any(s => s.Rate != null) ? active.Values.Sum(s => s.Rate ?? 0) : null;
+        progress?.Report(new(active.Values.Last().Message, share * 100, bytes ? null : rate, bytes ? rate : null, eta));
     }
 }
