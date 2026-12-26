@@ -2,6 +2,10 @@
 
 Versões publicadas do Video Downloader Studio, da mais nova para a mais antiga. Depois de cada release, o workflow **Changelog e README** acrescenta a versão aqui e atualiza o README. Números que faltam na sequência não tiveram release própria: as mudanças saíram na versão seguinte.
 
+## 1.1.68 - 26/12/2026
+
+- Corrige a instalação de atualizações no Linux quando o sistema usa o MATE Terminal ou outro terminal padrão, como em algumas instalações do Linux Mint ([#88](https://github.com/victoralecrim11/video-downloader-studio/pull/88))
+
 ## 1.1.67 - 26/12/2026
 
 - fix: detectar Node.js do NVM na captura aberta pelo menu ([#86](https://github.com/victoralecrim11/video-downloader-studio/pull/86))
