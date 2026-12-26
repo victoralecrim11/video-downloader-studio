@@ -41,7 +41,7 @@ A edição Linux tem as mesmas abas. As capturas das duas interfaces são gerada
 
 ## Instalação rápida
 
-A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.65 em 26/12/2026<!-- versao:fim -->). Cada release traz:
+A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.66 em 26/12/2026<!-- versao:fim -->). Cada release traz:
 
 | Asset | Para quem |
 | --- | --- |
@@ -65,6 +65,10 @@ Os motores externos FFmpeg e N_m3u8DL-RE (e o yt-dlp para YouTube e outros sites
 As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGELOG.md).
 
 <!-- novidades:inicio -->
+### 1.1.66 - 26/12/2026
+
+- fix: remover fluxo legado de extensão da captura de cursos ([#87](https://github.com/victoralecrim11/video-downloader-studio/pull/87))
+
 ### 1.1.65 - 26/12/2026
 
 - feat: captura com mais navegadores e integração Firefox ([#84](https://github.com/victoralecrim11/video-downloader-studio/pull/84))
@@ -85,11 +89,6 @@ As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGE
 
 - Corrige **MP4 único por módulo**, que juntava tudo num arquivo só quando o curso não tinha subpastas. ([#80](https://github.com/victoralecrim11/video-downloader-studio/pull/80))
 - Pergunta quais aulas formam cada módulo quando nenhuma tem essa informação e mostra, antes de unir, quantos MP4 serão gerados. ([#80](https://github.com/victoralecrim11/video-downloader-studio/pull/80))
-
-### 1.1.60 - 24/12/2026
-
-- Remove a aba **Extensão** do Studio. As listas enviadas pela extensão abrem pelo botão **Ver lista recebida**, que aparece na Biblioteca quando chega uma. ([#79](https://github.com/victoralecrim11/video-downloader-studio/pull/79))
-- Alinha os botões de **Gerenciar playlists** no Windows. ([#79](https://github.com/victoralecrim11/video-downloader-studio/pull/79))
 <!-- novidades:fim -->
 
 ## Visualização das tabelas
