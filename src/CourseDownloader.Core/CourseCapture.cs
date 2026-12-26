@@ -67,7 +67,7 @@ public sealed record CaptureResult(CourseManifest Manifest, int Captured, int To
 }
 
 /// <summary>
-/// "Capturar curso pelo navegador": roda o tools/course-scraper (Node + playwright-core, Chrome ou Edge instalado)
+/// "Capturar curso pelo navegador": roda o tools/course-scraper (Node + playwright-core, navegador selecionado)
 /// e devolve as aulas no formato do Studio. O Studio não embute o scraper nem o playwright-core: na primeira vez
 /// baixa os arquivos do scraper da tag desta versão no GitHub (ou da main, em builds de desenvolvimento) e o
 /// playwright-core do registro do npm, conferindo o SHA-512 do package-lock. Precisa do Node.js instalado.
@@ -86,7 +86,7 @@ public static class CourseCapture
     public static readonly string[] BrowserLabels = ["Google Chrome", "Microsoft Edge", "Mozilla Firefox", "Opera", "Brave", "Vivaldi", "Chromium"];
     public static bool SupportsOpenBrowser(string browser) => browser is "chrome" or "msedge";
     public static string BrowserHint(string browser) => browser == "firefox"
-        ? "Use Abrir no Firefox atual para manter seu login e capturar pela extensão. Capturar abre o Firefox do Playwright em perfil separado, com login lembrado nas próximas capturas."
+        ? "Capturar abre o Firefox do Playwright em um perfil próprio do Studio, separado do seu Firefox instalado. Na primeira captura, o navegador pode ser baixado e pedir login. O perfil fica salvo para as próximas capturas."
         : SupportsOpenBrowser(browser) ? "" : "Este navegador usa um perfil separado do Studio. Instale o navegador no sistema e faça login na primeira captura.";
     public const int MinimumNodeMajor = 20;
     public const string NumberModulesLabel = "Numerar os módulos (01 - , 02 - ...)";
@@ -99,25 +99,6 @@ public static class CourseCapture
     /// <summary>Página do navegador onde se ativa a depuração remota (ele não deixa outro programa abri-la).</summary>
     public static string OpenBrowserSetupUrl(string browser) => SupportsOpenBrowser(browser) ? (browser == "msedge" ? "edge" : "chrome") + "://inspect/#remote-debugging" : "";
     public static string RootPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CourseDownloaderStudio", "course-scraper");
-
-    /// <summary>Opens an authorized course in the normally running/native Firefox. No profile copying or remote debug.</summary>
-    public static void OpenFirefoxCurrentProfile(string url)
-    {
-        if (!IsValidUrl(url, out var parsed)) throw new FormatException("Cole um endereço HTTP(S) válido.");
-        var names = OperatingSystem.IsWindows() ? new[] { "firefox.exe" } : new[] { "firefox", "firefox-esr" };
-        var paths = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries).ToList();
-        if (OperatingSystem.IsWindows())
-        {
-            foreach (var root in new[] { Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
-                Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData) })
-                if (!string.IsNullOrEmpty(root)) paths.Add(Path.Combine(root, "Mozilla Firefox"));
-        }
-        var executable = paths.SelectMany(dir => names.Select(name => Path.Combine(dir, name))).FirstOrDefault(File.Exists)
-            ?? throw new IOException("Firefox nativo não encontrado. Instale-o ou abra o curso manualmente no seu Firefox e use a extensão.");
-        var info = new ProcessStartInfo(executable) { UseShellExecute = false };
-        info.ArgumentList.Add("-new-tab"); info.ArgumentList.Add(parsed!.AbsoluteUri);
-        Process.Start(info)?.Dispose();
-    }
 
     public static bool IsValidUrl(string? text, out Uri? uri)
     {

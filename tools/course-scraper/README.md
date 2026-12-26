@@ -1,6 +1,6 @@
 # Course Scraper (Node + Playwright)
 
-Alternativa à extensão **Video Downloader Capture**. Abre o curso num navegador controlado pelo Playwright,
+Capturador integrado ao Video Downloader Studio, independente de extensões de navegador. Abre o curso num navegador controlado pelo Playwright,
 lê a lista de aulas da tela, abre aula por aula e registra pela rede, inclusive dentro do iframe do player
 (por exemplo Bunny: `iframe.mediadelivery.net` e `*.b-cdn.net`), a playlist HLS/DASH de cada aula com
 `Referer`, `Origin`, `User-Agent` e `Cookie`. O resultado é o JSON que o Studio importa (**Importar TXT / CSV / JSON**).
@@ -9,7 +9,7 @@ Use somente em cursos que você tem direito de acessar. Conteúdo com DRM não �
 
 ## Dentro do Studio
 
-O Studio usa este scraper no botão **Capturar curso pelo navegador**: roda `node course-scraper.js <url> --login --eventos --parar-pela-entrada --saida <temporário> --navegador chrome|msedge|firefox|opera|brave|vivaldi|chromium --navegador-aberto` (sem o último se você desmarcar **Usar o Chrome ou o Edge já aberto, com o meu login**; com `--somente-lista` quando é só para preencher os módulos de um curso que já está na tabela), mostra o progresso, importa as aulas na tabela e apaga o JSON. Com `--eventos`, além do texto normal, cada etapa sai numa linha `::studio::{json}`:
+O Studio usa este scraper no botão **Capturar curso pelo navegador**: roda `node course-scraper.js <url> --login --eventos --parar-pela-entrada --saida <temporário> --navegador chrome|msedge|firefox|opera|brave|vivaldi|chromium --navegador-aberto` (o último só é enviado para Chrome/Edge quando **Usar o Chrome ou o Edge já aberto, com o meu login** está marcado; com `--somente-lista` quando é só para preencher os módulos de um curso que já está na tabela), mostra o progresso, importa as aulas na tabela e apaga o JSON. Com `--eventos`, além do texto normal, cada etapa sai numa linha `::studio::{json}`:
 
 | `tipo` | Campos |
 | --- | --- |
@@ -46,7 +46,7 @@ cd tools/course-scraper
 npm install
 ```
 
-A dependência é `playwright-core`. Chrome (padrão) e Edge podem usar a sessão já aberta. Opera, Brave, Vivaldi e Chromium usam executáveis nativos detectados ou `--executavel <caminho>`. O Firefox usa a versão própria do Playwright, baixada na primeira captura se necessário; não controla o Firefox instalado. Cada navegador usa seu próprio perfil. Faça login uma vez dentro da janela do Studio. Para capturar no Firefox do dia a dia use a extensão Firefox.
+A dependência é `playwright-core`. Chrome (padrão) e Edge podem usar a sessão já aberta. Opera, Brave, Vivaldi e Chromium usam executáveis nativos detectados ou `--executavel <caminho>`. O Firefox usa a versão própria do Playwright, baixada na primeira captura se necessário; não controla o Firefox instalado. Cada navegador usa seu próprio perfil. Faça login uma vez na janela de navegador aberta pelo Studio: o perfil é preservado entre capturas, sem acessar o perfil do Firefox instalado.
 (Começou em Python; foi portado para Node porque redes corporativas costumam bloquear o PyPI e liberar o npm.)
 
 ## Uso

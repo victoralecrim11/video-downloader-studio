@@ -7,7 +7,7 @@ using Microsoft.Win32;
 
 namespace CourseDownloader.Desktop;
 
-/// <summary>"Capturar curso pelo navegador": cola a URL de uma aula, o Studio usa o Chrome (ou Edge) e captura o curso.</summary>
+/// <summary>"Capturar curso pelo navegador": cola a URL de uma aula, o Studio usa o navegador selecionado e captura o curso.</summary>
 public partial class CaptureWindow : Window
 {
     private readonly Version version;
@@ -36,7 +36,6 @@ public partial class CaptureWindow : Window
             OpenBrowserSetup.Visibility = supported && OpenBrowser.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
             SetupUrl.Text = CourseCapture.OpenBrowserSetupUrl(SelectedBrowser);
             BrowserHint.Text = CourseCapture.BrowserHint(SelectedBrowser); BrowserHint.Visibility = supported ? Visibility.Collapsed : Visibility.Visible;
-            CurrentFirefox.Visibility = SelectedBrowser == "firefox" ? Visibility.Visible : Visibility.Collapsed;
         }
         Browser.SelectionChanged += (_, _) => ShowSetup();
         OpenBrowser.Checked += (_, _) => ShowSetup();
@@ -50,12 +49,6 @@ public partial class CaptureWindow : Window
     private void EnableDestination() => Destination.IsEnabled = BrowseDestination.IsEnabled = DirectDestination.IsEnabled = running == null && ListOnly.IsChecked != true;
 
     private string SelectedBrowser => CourseCapture.Browsers[Math.Max(0, Browser.SelectedIndex)];
-
-    private void CurrentFirefoxClick(object sender, RoutedEventArgs e)
-    {
-        try { CourseCapture.OpenFirefoxCurrentProfile(Url.Text); Close(); }
-        catch (Exception ex) when (ex is FormatException or IOException or Win32Exception) { Message.Text = ex.Message; }
-    }
 
     private void CopySetupClick(object sender, RoutedEventArgs e)
     {
@@ -80,7 +73,6 @@ public partial class CaptureWindow : Window
     private void SetRunning(bool value)
     {
         StartButton.IsEnabled = Url.IsEnabled = Browser.IsEnabled = NumberModules.IsEnabled = !value;
-        CurrentFirefox.IsEnabled = !value;
         OpenBrowser.IsEnabled = !value && CourseCapture.SupportsOpenBrowser(SelectedBrowser);
         ListOnly.IsEnabled = !value && hasLessons; EnableDestination();
         CloseButton.Content = value ? "Parar" : "Fechar";
