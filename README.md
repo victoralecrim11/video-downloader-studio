@@ -41,7 +41,7 @@ A edição Linux tem as mesmas abas. As capturas das duas interfaces são gerada
 
 ## Instalação rápida
 
-A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.66 em 26/12/2026<!-- versao:fim -->). Cada release traz:
+A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.67 em 26/12/2026<!-- versao:fim -->). Cada release traz:
 
 | Asset | Para quem |
 | --- | --- |
@@ -65,6 +65,10 @@ Os motores externos FFmpeg e N_m3u8DL-RE (e o yt-dlp para YouTube e outros sites
 As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGELOG.md).
 
 <!-- novidades:inicio -->
+### 1.1.67 - 26/12/2026
+
+- fix: detectar Node.js do NVM na captura aberta pelo menu ([#86](https://github.com/victoralecrim11/video-downloader-studio/pull/86))
+
 ### 1.1.66 - 26/12/2026
 
 - fix: remover fluxo legado de extensão da captura de cursos ([#87](https://github.com/victoralecrim11/video-downloader-studio/pull/87))
@@ -84,11 +88,6 @@ As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGE
 - Traz o módulo de cada aula sempre na coluna **Módulo da aula** e no JSON do curso, quando a plataforma mostra a divisão. ([#81](https://github.com/victoralecrim11/video-downloader-studio/pull/81))
 - Move a escolha **Separar os downloads em subpastas por módulo** para a Biblioteca, na hora de baixar; o padrão é aulas soltas na pasta do curso. Listas importadas com módulo não criam mais subpastas sozinhas. ([#81](https://github.com/victoralecrim11/video-downloader-studio/pull/81))
 - Gera um MP4 por módulo, com o nome do módulo, e permite buscar no site os módulos de um curso já baixado, sem capturar links nem baixar de novo. ([#81](https://github.com/victoralecrim11/video-downloader-studio/pull/81))
-
-### 1.1.61 - 24/12/2026
-
-- Corrige **MP4 único por módulo**, que juntava tudo num arquivo só quando o curso não tinha subpastas. ([#80](https://github.com/victoralecrim11/video-downloader-studio/pull/80))
-- Pergunta quais aulas formam cada módulo quando nenhuma tem essa informação e mostra, antes de unir, quantos MP4 serão gerados. ([#80](https://github.com/victoralecrim11/video-downloader-studio/pull/80))
 <!-- novidades:fim -->
 
 ## Visualização das tabelas

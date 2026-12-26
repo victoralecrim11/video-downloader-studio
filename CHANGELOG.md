@@ -2,6 +2,10 @@
 
 Versões publicadas do Video Downloader Studio, da mais nova para a mais antiga. Depois de cada release, o workflow **Changelog e README** acrescenta a versão aqui e atualiza o README. Números que faltam na sequência não tiveram release própria: as mudanças saíram na versão seguinte.
 
+## 1.1.67 - 26/12/2026
+
+- fix: detectar Node.js do NVM na captura aberta pelo menu ([#86](https://github.com/victoralecrim11/video-downloader-studio/pull/86))
+
 ## 1.1.66 - 26/12/2026
 
 - fix: remover fluxo legado de extensão da captura de cursos ([#87](https://github.com/victoralecrim11/video-downloader-studio/pull/87))
