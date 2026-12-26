@@ -7,7 +7,7 @@ using CourseDownloader.Core;
 
 namespace CourseDownloader.AvaloniaDesktop;
 
-/// <summary>"Capturar curso pelo navegador": cola a URL de uma aula, o Studio usa o Chrome (ou Edge) e captura o curso.</summary>
+/// <summary>"Capturar curso pelo navegador": cola a URL de uma aula, o Studio usa o navegador selecionado e captura o curso.</summary>
 internal sealed class CaptureDialog : Window
 {
     private readonly TextBox url=new(){Watermark="https://... (página do curso ou de uma aula)"};
@@ -19,7 +19,6 @@ internal sealed class CaptureDialog : Window
     private readonly CheckBox listOnly=new(){Content=CourseCapture.ListOnlyLabel};
     private readonly bool hasLessons;
     private readonly CheckBox openBrowser=new(){Content=CourseCapture.OpenBrowserLabel,IsChecked=true};
-    private readonly Button currentFirefox=new(){Content="Abrir no Firefox atual (extensão)",HorizontalAlignment=HorizontalAlignment.Left};
     private readonly TextBox setupUrl=new(){IsReadOnly=true};
     private readonly ProgressBar progress=new(){Minimum=0,Maximum=1,Height=8};
     private readonly TextBlock message=new(){TextWrapping=TextWrapping.Wrap};
@@ -68,13 +67,12 @@ internal sealed class CaptureDialog : Window
             new TextBlock{Text=CourseCapture.OpenBrowserSetup,TextWrapping=TextWrapping.Wrap,FontSize=12},
             new DockPanel{Children={copy,setupUrl}}}};
         var browserHint=new TextBlock{TextWrapping=TextWrapping.Wrap,FontSize=12};
-        currentFirefox.Click+=(_,_)=>{try{CourseCapture.OpenFirefoxCurrentProfile(url.Text??"");Close(false);}catch(Exception ex) when(ex is FormatException or IOException or System.ComponentModel.Win32Exception){message.Text=ex.Message;}};
         void ShowSetup(){
             bool supported=CourseCapture.SupportsOpenBrowser(SelectedBrowser);
             openBrowser.IsVisible=supported;openBrowser.IsEnabled=supported&&running==null;
             setup.IsVisible=supported&&openBrowser.IsChecked==true;
             setupUrl.Text=CourseCapture.OpenBrowserSetupUrl(SelectedBrowser);
-            browserHint.Text=CourseCapture.BrowserHint(SelectedBrowser);browserHint.IsVisible=!supported;currentFirefox.IsVisible=SelectedBrowser=="firefox";
+            browserHint.Text=CourseCapture.BrowserHint(SelectedBrowser);browserHint.IsVisible=!supported;
         }
         openBrowser.IsCheckedChanged+=(_,_)=>ShowSetup();
         browser.SelectionChanged+=(_,_)=>ShowSetup();ShowSetup();
@@ -83,7 +81,7 @@ internal sealed class CaptureDialog : Window
             new TextBlock{Text="Se o navegador pedir login, entre: a captura volta para o curso e começa sozinha. Use só em cursos que você tem direito de acessar.",TextWrapping=TextWrapping.Wrap,FontSize=12},
             new TextBlock{Text="Endereço do curso ou da aula",FontWeight=FontWeight.SemiBold},url,
             new DockPanel{Children={folderLabel,browse,destination}},direct,
-            new WrapPanel{Children={new TextBlock{Text="Navegador",VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,8,0)},browser,new Border{Width=20},number}},listOnly,browserHint,currentFirefox,openBrowser,setup,
+            new WrapPanel{Children={new TextBlock{Text="Navegador",VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,8,0)},browser,new Border{Width=20},number}},listOnly,browserHint,openBrowser,setup,
             progress,message}};
         var footer=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Children={close,start}};
         var grid=new Grid{Margin=new Thickness(20),RowDefinitions=new RowDefinitions("Auto,*,Auto"),RowSpacing=10};
@@ -122,7 +120,7 @@ internal sealed class CaptureDialog : Window
         catch(Exception ex) when(ex is FormatException or ArgumentException or IOException){message.Text=ex.Message;destination.Focus();return;}
         running=new CancellationTokenSource();
         EnableDestination();
-        currentFirefox.IsEnabled=false;start.IsEnabled=false;url.IsEnabled=browser.IsEnabled=listOnly.IsEnabled=number.IsEnabled=openBrowser.IsEnabled=false;close.Content="Parar";
+        start.IsEnabled=false;url.IsEnabled=browser.IsEnabled=listOnly.IsEnabled=number.IsEnabled=openBrowser.IsEnabled=false;close.Content="Parar";
         log.Text="";progress.IsIndeterminate=true;message.Text="Preparando a captura...";
         var options=new CaptureOptions(url.Text!.Trim(),SelectedBrowser,number.IsChecked==true,openBrowser.IsChecked==true,listOnly.IsChecked==true);
         try
@@ -139,7 +137,7 @@ internal sealed class CaptureDialog : Window
         {message.Text=ex.Message;}
         running=null;progress.IsIndeterminate=false;progress.Value=0;
         EnableDestination();listOnly.IsEnabled=hasLessons;
-        currentFirefox.IsEnabled=true;start.IsEnabled=url.IsEnabled=browser.IsEnabled=number.IsEnabled=true;openBrowser.IsEnabled=CourseCapture.SupportsOpenBrowser(SelectedBrowser);start.Content="Tentar de novo";close.Content="Fechar";
+        start.IsEnabled=url.IsEnabled=browser.IsEnabled=number.IsEnabled=true;openBrowser.IsEnabled=CourseCapture.SupportsOpenBrowser(SelectedBrowser);start.Content="Tentar de novo";close.Content="Fechar";
         WindowFocus.BringToFront(this); // o navegador estava na frente: mostra o motivo
     }
 }

@@ -9,7 +9,7 @@
 
 Anteriormente **Course Downloader Studio**. A identidade pública mudou, mas os nomes técnicos dos executáveis, pacotes, diretórios de dados e do host nativo foram preservados para compatibilidade.
 
-Aplicação desktop em **C# / .NET 10 / WPF (Windows) e Avalonia (Linux)** para baixar vídeos autorizados (HLS, DASH, arquivos diretos, YouTube e outros sites), organizar bibliotecas de aulas, compilar vídeos por módulo ou curso e publicar mídias próprias ou licenciadas no YouTube. Inclui uma extensão para Chrome, Edge, Chromium e uma variante Firefox sem assinatura, interface em português e temas claro e escuro.
+Aplicação desktop em **C# / .NET 10 / WPF (Windows) e Avalonia (Linux)** para baixar vídeos autorizados (HLS, DASH, arquivos diretos, YouTube e outros sites), organizar bibliotecas de aulas, compilar vídeos por módulo ou curso e publicar mídias próprias ou licenciadas no YouTube. Tem interface em português, temas claro e escuro e captura de cursos independente de extensões. A extensão externa continua disponível opcionalmente para Chrome, Edge, Chromium e Firefox (variante sem assinatura).
 
 ## Interface
 
@@ -28,20 +28,20 @@ A edição Linux tem as mesmas abas. As capturas das duas interfaces são gerada
 | Área | Recursos |
 | --- | --- |
 | Biblioteca | Importação TXT, CSV e JSON (no Windows, também arrastando o arquivo), com remoção de links repetidos; edição em lote de títulos e módulos; organização e renomeação de MP4 locais. A tabela é preservada ao fechar e atualizar o Studio. |
-| Captura de cursos | **Capturar curso pelo navegador** lê a lista de aulas e os módulos no Chrome ou Edge já aberto com o seu login (ou numa janela própria em Chrome, Edge, Firefox do Playwright, Opera, Brave, Vivaldi e Chromium) e traz os links prontos para baixar. Requer Node.js 20 ou mais novo. |
+| Captura de cursos | **Capturar curso pelo navegador** lê a lista de aulas e os módulos no Chrome ou Edge já aberto com o seu login (ou numa janela própria em Chrome, Edge, Firefox do Playwright, Opera, Brave, Vivaldi e Chromium) e traz os links prontos para baixar. Requer Node.js 20 ou mais novo, sem instalação de extensão. No Firefox, o perfil persistente do Playwright é separado do Firefox instalado. |
 | Downloads | Fila simultânea configurável, progresso, velocidade, tempo restante, pausa, cancelamento e limpeza de temporários concluídos. HLS com até 16 conexões por aula. Subpastas por módulo são opcionais. |
 | Várias pastas ao mesmo tempo | O botão **Nova janela** abre outra janela com lista, pasta de destino e downloads próprios, enquanto as outras continuam baixando. Duas janelas não gravam na mesma pasta ao mesmo tempo. |
 | Ao vivo | Detecta playlists HLS ao vivo (sem `#EXT-X-ENDLIST`), manifestos DASH ao vivo (`.mpd` com `type="dynamic"`) e lives do YouTube em andamento; grava em tempo real com N_m3u8DL-RE ou yt-dlp e salva com **Parar e salvar** ou quando a live termina. Veja [docs/LIVE-RECORDING.md](docs/LIVE-RECORDING.md). |
 | Outros sites | Na aba **YouTube e sites**, cole a página de um vídeo ou playlist de outro site (Vimeo, Twitch, Dailymotion e os demais suportados pelo [yt-dlp](https://github.com/yt-dlp/yt-dlp)); o yt-dlp acha o vídeo e baixa direto, sem precisar capturar o `.m3u8` com a extensão. Links de página colados na biblioteca (TXT/CSV/JSON) também vão para o yt-dlp, inclusive lives (gravadas com **Parar e salvar**). Conteúdo com DRM continua fora de escopo. |
 | Compilação | MP4 por aula, um MP4 por módulo ou um MP4 do curso, preservando os originais. Aulas compatíveis são unidas sem recodificar; só as diferentes são convertidas, com o chip de vídeo Intel (Quick Sync) quando existe. |
 | Formatos | Arquivo por aula em MP4 (padrão), MKV, WebM ou só áudio em MP3, M4A e Opus, com a mesma regra no Windows e no Linux. |
-| Extensão | Video Downloader Capture <!-- extensao:inicio -->0.4.3<!-- extensao:fim --> para Chrome/Edge e Firefox (variante de teste sem assinatura); leitura da estrutura do curso (módulos, títulos e links das aulas, pelo JSON embutido na página ou pela lista de links) com captura guiada: cada playlist capturada entra na aula aberta, uma por aula, na ordem do curso, com botão para abrir a próxima aula pendente; identificação de playlists HLS/DASH e arquivos de vídeo e áudio autorizados (também por Content-Type, sem depender da extensão do link), repasse de Referer, Origin, User-Agent e Cookie ao Studio, escolha do formato do download (MP4, MKV, WebM, MP3, M4A, Opus), cadastro manual de origens permitidas nas configurações, diagnóstico de frames, cache local de 24h de inatividade, exportação TXT/JSON e envio ao Studio via Native Messaging. Não tem aba própria no Studio: quando uma lista chega, o botão **Ver lista recebida** aparece em **Biblioteca e Downloads**. |
+| Extensão externa (opcional) | Video Downloader Capture <!-- extensao:inicio -->0.4.3<!-- extensao:fim --> para Chrome/Edge e Firefox (variante de teste sem assinatura); leitura da estrutura do curso (módulos, títulos e links das aulas, pelo JSON embutido na página ou pela lista de links) com captura guiada: cada playlist capturada entra na aula aberta, uma por aula, na ordem do curso, com botão para abrir a próxima aula pendente; identificação de playlists HLS/DASH e arquivos de vídeo e áudio autorizados (também por Content-Type, sem depender da extensão do link), repasse de Referer, Origin, User-Agent e Cookie ao Studio, escolha do formato do download (MP4, MKV, WebM, MP3, M4A, Opus), cadastro manual de origens permitidas nas configurações, diagnóstico de frames, cache local de 24h de inatividade, exportação TXT/JSON e envio ao Studio via Native Messaging. Não tem aba própria no Studio: quando uma lista chega, o botão **Ver lista recebida** aparece em **Biblioteca e Downloads**. |
 | YouTube | Consulta e download de vídeos e playlists, inclusive a lista de playlists do canal conectado. Para publicar: OAuth 2.0, upload em lote, progresso e estados de processamento, playlists (criar, ordenar, remover vídeos e excluir playlist), seleção de playlist com busca (digite parte do nome ou do ID), fila persistente com **Limpar tabela**, validação de duração e retomada manual após limites. |
 | Persistência | Sessão Google, tabela da biblioteca, histórico de URLs e fila de uploads protegidos por DPAPI no Windows ou Secret Service/AES-GCM no Linux; preferência de tema salva localmente. |
 
 ## Instalação rápida
 
-A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.65 em 26/12/2026<!-- versao:fim -->). Cada release traz:
+A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.66 em 26/12/2026<!-- versao:fim -->). Cada release traz:
 
 | Asset | Para quem |
 | --- | --- |
@@ -65,6 +65,10 @@ Os motores externos FFmpeg e N_m3u8DL-RE (e o yt-dlp para YouTube e outros sites
 As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGELOG.md).
 
 <!-- novidades:inicio -->
+### 1.1.66 - 26/12/2026
+
+- fix: remover fluxo legado de extensão da captura de cursos ([#87](https://github.com/victoralecrim11/video-downloader-studio/pull/87))
+
 ### 1.1.65 - 26/12/2026
 
 - feat: captura com mais navegadores e integração Firefox ([#84](https://github.com/victoralecrim11/video-downloader-studio/pull/84))
@@ -85,11 +89,6 @@ As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGE
 
 - Corrige **MP4 único por módulo**, que juntava tudo num arquivo só quando o curso não tinha subpastas. ([#80](https://github.com/victoralecrim11/video-downloader-studio/pull/80))
 - Pergunta quais aulas formam cada módulo quando nenhuma tem essa informação e mostra, antes de unir, quantos MP4 serão gerados. ([#80](https://github.com/victoralecrim11/video-downloader-studio/pull/80))
-
-### 1.1.60 - 24/12/2026
-
-- Remove a aba **Extensão** do Studio. As listas enviadas pela extensão abrem pelo botão **Ver lista recebida**, que aparece na Biblioteca quando chega uma. ([#79](https://github.com/victoralecrim11/video-downloader-studio/pull/79))
-- Alinha os botões de **Gerenciar playlists** no Windows. ([#79](https://github.com/victoralecrim11/video-downloader-studio/pull/79))
 <!-- novidades:fim -->
 
 ## Visualização das tabelas

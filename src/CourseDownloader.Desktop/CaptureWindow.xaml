@@ -19,7 +19,6 @@
       </WrapPanel>
       <CheckBox x:Name="ListOnly" Foreground="{DynamicResource StudioText}" Content="{x:Static core:CourseCapture.ListOnlyLabel}" Margin="0,8,0,0" ToolTip="{x:Static core:CourseCapture.ListOnlyTip}" ToolTipService.ShowOnDisabled="True"/>
       <TextBlock x:Name="BrowserHint" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource StudioText}" Margin="0,4,0,0"/>
-      <Button x:Name="CurrentFirefox" Content="Abrir no Firefox atual (extensão)" Click="CurrentFirefoxClick" HorizontalAlignment="Left" Margin="0,4,0,0"/>
       <CheckBox x:Name="OpenBrowser" Foreground="{DynamicResource StudioText}" Content="{x:Static core:CourseCapture.OpenBrowserLabel}" IsChecked="True" Margin="0,8,0,0" ToolTip="{x:Static core:CourseCapture.OpenBrowserTip}"/>
       <StackPanel x:Name="OpenBrowserSetup" Margin="20,4,0,0">
         <TextBlock Foreground="{DynamicResource StudioText}" TextWrapping="Wrap" FontSize="12" Text="{x:Static core:CourseCapture.OpenBrowserSetup}"/>
