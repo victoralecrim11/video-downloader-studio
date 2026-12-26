@@ -50,6 +50,14 @@ jobs:
           python3 -m unittest discover -s tests/release -p 'test_*.py'
           bash scripts/release-version.sh
           bash tests/release/package-version-test.sh
+      - name: Validate capture in Playwright Firefox against loopback fixtures
+        working-directory: tools/course-scraper
+        env:
+          COURSE_SCRAPER_FIREFOX: "1"
+        run: |
+          npm ci
+          npx playwright-core install --with-deps firefox
+          node --test course-scraper.test.js
       - name: Build Avalonia
         run: dotnet build src/CourseDownloader.Avalonia/CourseDownloader.Avalonia.csproj -c Release --nologo
       - name: Shared core tests on Linux

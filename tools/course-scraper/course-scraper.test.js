@@ -94,7 +94,25 @@ test("parseCli", () => {
   assert.equal(o.navegador, "msedge");
   assert.ok(o.login);
   assert.throws(() => cs.parseCli([]));
-  assert.throws(() => cs.parseCli(["u", "--navegador", "firefox"]));
+  assert.throws(() => cs.parseCli(["u", "--navegador", "unknown"]));
+  for (const browser of ["chrome","msedge","firefox","opera","brave","vivaldi","chromium"]) {
+    const opt = cs.parseCli(["https://x", "--navegador", browser, "--navegador-aberto"]);
+    assert.equal(opt.navegador, browser);
+    assert.equal(opt.navegadorAberto, ["chrome","msedge"].includes(browser));
+    assert.equal(opt.perfil, cs.defaultProfile(browser));
+  }
+  assert.throws(() => cs.parseCli(["https://x", "--navegador", "firefox", "--cdp", "http://localhost:9222"]));
+  assert.notEqual(cs.defaultProfile("chrome"), cs.defaultProfile("firefox"));
+});
+
+test("browserExecutable locates native browser paths and isolates profiles", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "studio-native-browser-"));
+  try {
+    const exe = path.join(root, "opera"); fs.writeFileSync(exe, ""); fs.chmodSync(exe, 0o755);
+    assert.equal(cs.browserExecutable("opera", "linux", { PATH: root }), exe);
+    assert.equal(cs.browserExecutable("firefox", "linux", { PATH: root }), undefined);
+    assert.notEqual(cs.defaultProfile("msedge"), cs.defaultProfile("opera"));
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
 // ---------------------------------------------------------------- ponta a ponta com servidores locais
@@ -211,7 +229,8 @@ test("ponta a ponta: lista de botões, player em outra origem que exige o Refere
 
   const courseUrl = `http://127.0.0.1:${course.address().port}/curso/aula/1`;
   const base = [courseUrl, "--headless", "--perfil", path.join(tmp, "perfil"), "--tempo", "8", "--pausa", "0.2"];
-  if (process.env.COURSE_SCRAPER_CHROMIUM) base.push("--navegador", "chromium", "--executavel", process.env.COURSE_SCRAPER_CHROMIUM);
+  if (process.env.COURSE_SCRAPER_FIREFOX) base.push("--navegador", "firefox");
+  else if (process.env.COURSE_SCRAPER_CHROMIUM) base.push("--navegador", "chromium", "--executavel", process.env.COURSE_SCRAPER_CHROMIUM);
 
   const out = path.join(tmp, "curso.json");
   assert.equal(await cs.main([...base, "--saida", out]), 0);
@@ -314,7 +333,8 @@ test("ponta a ponta: curso em níveis com seções em sanfona e próximo módulo
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "scraper-niveis-"));
   t.after(() => { player.close(); site.close(); fs.rmSync(tmp, { recursive: true, force: true }); });
   const base = [`http://127.0.0.1:${site.address().port}/jornada/curso/sala/nivel-1`, "--headless", "--perfil", path.join(tmp, "perfil"), "--tempo", "8", "--pausa", "0.1"];
-  if (process.env.COURSE_SCRAPER_CHROMIUM) base.push("--navegador", "chromium", "--executavel", process.env.COURSE_SCRAPER_CHROMIUM);
+  if (process.env.COURSE_SCRAPER_FIREFOX) base.push("--navegador", "firefox");
+  else if (process.env.COURSE_SCRAPER_CHROMIUM) base.push("--navegador", "chromium", "--executavel", process.env.COURSE_SCRAPER_CHROMIUM);
 
   const out = path.join(tmp, "niveis.json");
   assert.equal(await cs.main([...base, "--saida", out]), 0);

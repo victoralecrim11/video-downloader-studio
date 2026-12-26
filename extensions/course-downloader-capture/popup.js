@@ -1,3 +1,4 @@
+const webext = globalThis.browser ?? globalThis.chrome;
 const $=id=>document.getElementById(id);
 let items=[],session=null,settings={},structure=null,statusRevision=0,lastActiveHere=false,registered=[];
 function message(t){$("status").textContent=t;}
@@ -7,7 +8,7 @@ async function refresh(){
 }
 async function saveSettings(){settings={course:$("course").value.trim(),module:$("module").value.trim(),auto:$("auto").checked,moduleSelector:$("moduleSelector").value.trim(),lessonSelector:$("lessonSelector").value.trim(),origin:$("origin").value.trim(),formato:normalizeDownloadFormat($("formato").value)};await request("settings",{value:settings});}
 async function refreshRegistered(){
- registered=await loadOrigins(chrome.storage.local);
+ registered=await loadOrigins(webext.storage.local);
  $("registered").textContent="Origens cadastradas nas configurações: "+(registered.length?registered.join(", "):"nenhuma")+". Elas entram no escopo quando você inicia nesta aba.";
 }
 // Wildcard CDN entries (https://*.b-cdn.net) stay as typed: the URL parser would turn "*" into "%2A".
@@ -35,7 +36,7 @@ function render(){
 }
 async function updatePermissionStatus(restoreAuthorization=false){
  const revision=++statusRevision;
- const [tab]=await chrome.tabs.query({active:true,currentWindow:true});
+ const [tab]=await webext.tabs.query({active:true,currentWindow:true});
  const origin=httpOrigin(tab?.url);
  if(!origin){
   if(revision!==statusRevision)return;
@@ -45,8 +46,8 @@ async function updatePermissionStatus(restoreAuthorization=false){
  }
  const additional=[...new Set([...registered,...$("origin").value.split(/[;,\s]+/).filter(Boolean).map(originEntry).filter(Boolean)])];
  const requested=[...new Set([origin,...additional])];
- const checks=await Promise.all(requested.map(async o=>({origin:o,granted:await chrome.permissions.contains({origins:[o+"/*"]})})));
- const {session:current,networkRows=[],skippedOrigins={}}=await chrome.storage.session.get(["session","networkRows","skippedOrigins"]);
+ const checks=await Promise.all(requested.map(async o=>({origin:o,granted:await webext.permissions.contains({origins:[o+"/*"]})})));
+ const {session:current,networkRows=[],skippedOrigins={}}=await webext.storage.session.get(["session","networkRows","skippedOrigins"]);
  if(revision!==statusRevision)return;
  const state=sessionStatus(current,tab,origin,checks,networkRows);
  if(restoreAuthorization||(!state.activeHere&&lastActiveHere))$("authorized").checked=state.activeHere;
@@ -64,23 +65,23 @@ function skippedNote(skippedOrigins){
  const list=Object.entries(skippedOrigins).map(([o,n])=>o+" ("+n+")").join(", ");
  return "Playlists vistas fora das origens autorizadas: "+list+". Adicione essas origens no campo de origens e clique Iniciar nesta aba de novo.";
 }
-async function request(action,fields={}){const result=await chrome.runtime.sendMessage({action,...fields});if(!result?.ok)throw Error(result?.error||"Não foi possível alterar a lista.");return result;}
+async function request(action,fields={}){const result=await webext.runtime.sendMessage({action,...fields});if(!result?.ok)throw Error(result?.error||"Não foi possível alterar a lista.");return result;}
 async function mutate(action,fields={}){await request(action,fields);await refresh();}
 async function edit(url,key,value){try{await mutate("edit",{url,key,value});}catch(e){message(e.message);}}
 async function move(url,delta){try{await mutate("move",{url,delta});render();}catch(e){message(e.message);}}
 async function remove(url){try{await mutate("remove",{url});render();}catch(e){message(e.message);}}
 async function start(){
  if(!$("authorized").checked)throw Error("Confirme a autorização.");
- const [tab]=await chrome.tabs.query({active:true,currentWindow:true});if(!tab?.url)throw Error("Abra uma página HTTP(S).");const page=new URL(tab.url);
+ const [tab]=await webext.tabs.query({active:true,currentWindow:true});if(!tab?.url)throw Error("Abra uma página HTTP(S).");const page=new URL(tab.url);
  if(!/^https?:$/.test(page.protocol))throw Error("Abra uma página HTTP(S).");
  const origins=sessionOrigins(page.origin);
- const granted=await chrome.permissions.request({origins:origins.map(o=>o+"/*")});if(!granted)throw Error("Permissão não concedida.");
+ const granted=await webext.permissions.request({origins:origins.map(o=>o+"/*")});if(!granted)throw Error("Permissão não concedida.");
  await saveSettings();await mutate("session",{value:{active:true,tabId:tab.id,pageOrigin:page.origin,origins,module:settings.module,auto:settings.auto,moduleSelector:settings.moduleSelector}});render();message("Monitoramento iniciado nesta aba para as origens confirmadas.");
 }
 async function stop(){await refresh();if(session)await mutate("session",{value:{...session,active:false}});$("authorized").checked=false;await refresh();render();}
 async function manifest(){await saveSettings();return (await request("manifest")).manifest;}
 function bind(id,fn){$(id).onclick=()=>{try{Promise.resolve(fn()).catch(e=>message(e.message));}catch(e){message(e.message);}};}
-$("authorized").addEventListener("change",async()=>{if($("authorized").checked)return;try{const [tab]=await chrome.tabs.query({active:true,currentWindow:true});const {session:current}=await chrome.storage.session.get("session");if(current?.active&&current.tabId===tab?.id&&current.pageOrigin===httpOrigin(tab.url))await stop();}catch(e){message(e.message);}});
+$("authorized").addEventListener("change",async()=>{if($("authorized").checked)return;try{const [tab]=await webext.tabs.query({active:true,currentWindow:true});const {session:current}=await webext.storage.session.get("session");if(current?.active&&current.tabId===tab?.id&&current.pageOrigin===httpOrigin(tab.url))await stop();}catch(e){message(e.message);}});
 bind("start",start);bind("stop",stop);bind("clear",async()=>{if(confirm("Limpar os registros salvos?")){await mutate("clear");render();}});
 async function exportList(format){
  await saveSettings();await refresh();
@@ -89,21 +90,21 @@ async function exportList(format){
  message(format.toUpperCase()+" encaminhado aos downloads do navegador. Confira a conclusão no histórico de downloads.");
 }
 bind("txt",()=>exportList("txt"));bind("json",()=>exportList("json"));
-bind("send",async()=>{const result=await chrome.runtime.sendNativeMessage("com.coursestudio.capture",{type:"import",manifest:await manifest()});if(!result?.ok)throw Error(result?.error||"Host não aceitou a lista. Exporte JSON.");message("Lista enviada. Abra a aba Extensão do Studio e atualize a caixa de entrada.");});
+bind("send",async()=>{const result=await webext.runtime.sendNativeMessage("com.coursestudio.capture",{type:"import",manifest:await manifest()});if(!result?.ok)throw Error(result?.error||"Host não aceitou a lista. Exporte JSON.");message("Lista enviada. Abra a aba Extensão do Studio e atualize a caixa de entrada.");});
 for(const f of DOWNLOAD_FORMATS){const o=document.createElement("option");o.value=f.id;o.textContent=f.label;$("formato").append(o);}
 (async()=>{await refresh();await refreshRegistered();for(const k of ["course","module","origin","moduleSelector","lessonSelector"])$(k).value=settings[k]||"";$("formato").value=normalizeDownloadFormat(settings.formato);$("auto").checked=settings.auto!==false;render();await updatePermissionStatus(true);})().catch(e=>message(e.message));
 for(const k of ["course","module","origin","moduleSelector","lessonSelector","auto","formato"])$(k).addEventListener("change",()=>saveSettings().then(updatePermissionStatus).catch(e=>message(e.message)));
-bind("options",()=>chrome.runtime.openOptionsPage());
+bind("options",()=>webext.runtime.openOptionsPage());
 
 $("ping").onclick=async()=>{
  const status=$("connection");
  status.textContent="Testando host...";
  try{
-  const r=await chrome.runtime.sendNativeMessage("com.coursestudio.capture",{type:"ping"});
+  const r=await webext.runtime.sendNativeMessage("com.coursestudio.capture",{type:"ping"});
   status.textContent=r?.ok&&r.protocol===1?"Studio conectado (protocolo 1).":"Host sem suporte a teste de conexão. Atualize o Studio.";
  }catch(e){status.textContent="Falha de conexão: "+e.message;}
 };
-chrome.storage.onChanged.addListener((changes,area)=>{
+webext.storage.onChanged.addListener((changes,area)=>{
  if(area==="local"&&changes[ORIGINS_KEY])refreshRegistered().then(updatePermissionStatus).catch(e=>message(e.message));
  if(area==="session"&&(changes.networkRows||changes.skippedOrigins))updatePermissionStatus().catch(e=>message(e.message));
  if(!((area==="local"&&changes.captureCacheV2)||(area==="session"&&changes.session)))return;
@@ -112,10 +113,10 @@ chrome.storage.onChanged.addListener((changes,area)=>{
 });
 bind("inspect",async()=>{
  if(!$("authorized").checked)throw Error("Confirme a autorização antes de inspecionar.");
- const [tab]=await chrome.tabs.query({active:true,currentWindow:true});
+ const [tab]=await webext.tabs.query({active:true,currentWindow:true});
  if(!tab?.url||!/^https?:/.test(tab.url))throw Error("Abra uma página HTTP(S).");
  const page=new URL(tab.url);
- const results=await chrome.scripting.executeScript({target:{tabId:tab.id,frameIds:[0]},func:inspectMediaOrigins});
+ const results=await webext.scripting.executeScript({target:{tabId:tab.id,frameIds:[0]},func:inspectMediaOrigins});
  const limited=true;
  const found=new Map();
  let playlists=0,dash=0,blobs=0,frames=0;
@@ -148,8 +149,8 @@ function diagnosticLine(root, text) {
  const line=document.createElement("p");line.className="diagnostic-line";line.textContent=text;root.append(line);
 }
 async function renderNetwork(){
- const {session:activeSession,networkRows=[],skippedOrigins={}}=await chrome.storage.session.get(["session","networkRows","skippedOrigins"]);
- const [tab]=await chrome.tabs.query({active:true,currentWindow:true});
+ const {session:activeSession,networkRows=[],skippedOrigins={}}=await webext.storage.session.get(["session","networkRows","skippedOrigins"]);
+ const [tab]=await webext.tabs.query({active:true,currentWindow:true});
  const root=$("networkRows");root.replaceChildren();
  diagnosticLine(root,"Rede observável — apenas origens e contagens");
  if(!activeSession?.active||activeSession.tabId!==tab?.id||httpOrigin(tab.url)!==activeSession.pageOrigin){
@@ -171,10 +172,10 @@ $("frameInventory").onclick=async()=>{
  try{
   if(!$("authorized").checked)throw Error("Confirme a autorização antes de inspecionar.");
   // Request in the user gesture; navigation access is optional and does not grant host access.
-  const granted=await chrome.permissions.request({permissions:["webNavigation"]});
-  const [tab]=await chrome.tabs.query({active:true,currentWindow:true});
+  const granted=await webext.permissions.request({permissions:["webNavigation"]});
+  const [tab]=await webext.tabs.query({active:true,currentWindow:true});
   const approved=[...registered,...$("origin").value.split(/[;,\s]+/).filter(Boolean)];
-  const report=await inspectFrameInventory(chrome,tab,approved,inspectMediaOrigins);
+  const report=await inspectFrameInventory(webext,tab,approved,inspectMediaOrigins);
   const root=$("frameRows");root.replaceChildren();
   diagnosticLine(root,"Inventário da aba: "+report.frames.length+" frame(s)"+(report.limited||!granted?" — inventário limitado":"")+(report.truncated?" — limitado a 60":""));
   for(const frame of report.frames){
@@ -196,10 +197,10 @@ function renderStructure(){
 }
 bind("readStructure",async()=>{
  if(!$("authorized").checked)throw Error("Confirme a autorização antes de ler a estrutura.");
- const [tab]=await chrome.tabs.query({active:true,currentWindow:true});
+ const [tab]=await webext.tabs.query({active:true,currentWindow:true});
  if(!tab?.url||!/^https?:/.test(tab.url))throw Error("Abra a página do curso (HTTP/HTTPS).");
  await saveSettings();
- const [result]=await chrome.scripting.executeScript({target:{tabId:tab.id,frameIds:[0]},args:[{lessonSelector:settings.lessonSelector||"",moduleSelector:settings.moduleSelector||""}],func:readCoursePage});
+ const [result]=await webext.scripting.executeScript({target:{tabId:tab.id,frameIds:[0]},args:[{lessonSelector:settings.lessonSelector||"",moduleSelector:settings.moduleSelector||""}],func:readCoursePage});
  if(!result?.result)throw Error("Não foi possível ler a página. Recarregue a aba e tente de novo.");
  const built=buildCourseStructure(result.result);
  // The video usually comes from a player iframe and its CDN; add them to this tab's origins so
@@ -214,7 +215,7 @@ bind("readStructure",async()=>{
  render();
  const p=structureProgress(structure,items);
  const first=structure.aulas[0],last=structure.aulas[structure.aulas.length-1];
- const {session:running}=await chrome.storage.session.get("session");
+ const {session:running}=await webext.storage.session.get("session");
  const runningHere=running?.active&&running.tabId===tab.id;
  const playerNote=added.length?" Origens do player adicionadas: "+added.join(", ")+"."+(runningHere?" O monitoramento já estava ativo sem elas: clique Iniciar nesta aba de novo para incluí-las e depois dê play na aula.":" Clique Iniciar nesta aba para autorizá-las e depois dê play na aula."):"";
  message("Estrutura lida: "+p.total+" aula(s)"+(p.modules?" em "+p.modules+" módulo(s)":"")+", de \""+first.titulo+"\" até \""+last.titulo+"\". Se não for a lista de aulas do curso, abra uma aula com a lista lateral aberta ou informe o seletor CSS dos links e leia de novo."+playerNote);
@@ -223,13 +224,13 @@ bind("nextLesson",async()=>{
  if(!structure)throw Error("Leia a estrutura do curso primeiro.");
  const next=structureProgress(structure,items).pending[0];
  if(!next)throw Error("Todas as aulas já foram capturadas.");
- const [tab]=await chrome.tabs.query({active:true,currentWindow:true});
+ const [tab]=await webext.tabs.query({active:true,currentWindow:true});
  if(!tab?.url||(structure.pagina&&httpOrigin(tab.url)!==httpOrigin(structure.pagina)))throw Error("Abra esta extensão na aba do curso.");
  // The next playlist seen in this tab belongs to this lesson when the page itself does not say which one is open.
  await request("expect",{value:next.ordem});
- if(next.link&&httpOrigin(next.link)===httpOrigin(tab.url))await chrome.tabs.update(tab.id,{url:next.link});
+ if(next.link&&httpOrigin(next.link)===httpOrigin(tab.url))await webext.tabs.update(tab.id,{url:next.link});
  else{
-  const [clicked]=await chrome.scripting.executeScript({target:{tabId:tab.id,frameIds:[0]},args:[next.titulo],func:clickLessonRow});
+  const [clicked]=await webext.scripting.executeScript({target:{tabId:tab.id,frameIds:[0]},args:[next.titulo],func:clickLessonRow});
   if(!clicked?.result)throw Error("Não achei \""+next.titulo+"\" na lista da página. Clique nela manualmente; o próximo vídeo capturado vai para essa aula.");
  }
  message("Abrindo "+String(next.ordem).padStart(3,"0")+" "+next.titulo+". Reproduza o vídeo para capturar.");

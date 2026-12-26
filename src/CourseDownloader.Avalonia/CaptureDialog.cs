@@ -14,11 +14,12 @@ internal sealed class CaptureDialog : Window
     private readonly TextBox destination=new();
     private readonly Button browse=new(){Content="Procurar...",Margin=new Thickness(8,0,0,0)};
     private readonly CheckBox direct=new(){Content="Pasta escolhida já é a pasta do curso"};
-    private readonly ComboBox browser=new(){ItemsSource=new[]{"Google Chrome","Microsoft Edge"},SelectedIndex=0,MinWidth=180};
+    private readonly ComboBox browser=new(){ItemsSource=CourseCapture.BrowserLabels,SelectedIndex=0,MinWidth=180};
     private readonly CheckBox number=new(){Content=CourseCapture.NumberModulesLabel,IsChecked=true};
     private readonly CheckBox listOnly=new(){Content=CourseCapture.ListOnlyLabel};
     private readonly bool hasLessons;
     private readonly CheckBox openBrowser=new(){Content=CourseCapture.OpenBrowserLabel,IsChecked=true};
+    private readonly Button currentFirefox=new(){Content="Abrir no Firefox atual (extensão)",HorizontalAlignment=HorizontalAlignment.Left};
     private readonly TextBox setupUrl=new(){IsReadOnly=true};
     private readonly ProgressBar progress=new(){Minimum=0,Maximum=1,Height=8};
     private readonly TextBlock message=new(){TextWrapping=TextWrapping.Wrap};
@@ -66,15 +67,23 @@ internal sealed class CaptureDialog : Window
         var setup=new StackPanel{Spacing=4,Margin=new Thickness(28,0,0,0),Children={
             new TextBlock{Text=CourseCapture.OpenBrowserSetup,TextWrapping=TextWrapping.Wrap,FontSize=12},
             new DockPanel{Children={copy,setupUrl}}}};
-        openBrowser.IsCheckedChanged+=(_,_)=>setup.IsVisible=openBrowser.IsChecked==true;
-        void ShowSetup()=>setupUrl.Text=CourseCapture.OpenBrowserSetupUrl(SelectedBrowser);
+        var browserHint=new TextBlock{TextWrapping=TextWrapping.Wrap,FontSize=12};
+        currentFirefox.Click+=(_,_)=>{try{CourseCapture.OpenFirefoxCurrentProfile(url.Text??"");Close(false);}catch(Exception ex) when(ex is FormatException or IOException or System.ComponentModel.Win32Exception){message.Text=ex.Message;}};
+        void ShowSetup(){
+            bool supported=CourseCapture.SupportsOpenBrowser(SelectedBrowser);
+            openBrowser.IsVisible=supported;openBrowser.IsEnabled=supported&&running==null;
+            setup.IsVisible=supported&&openBrowser.IsChecked==true;
+            setupUrl.Text=CourseCapture.OpenBrowserSetupUrl(SelectedBrowser);
+            browserHint.Text=CourseCapture.BrowserHint(SelectedBrowser);browserHint.IsVisible=!supported;currentFirefox.IsVisible=SelectedBrowser=="firefox";
+        }
+        openBrowser.IsCheckedChanged+=(_,_)=>ShowSetup();
         browser.SelectionChanged+=(_,_)=>ShowSetup();ShowSetup();
         var header=new StackPanel{Spacing=8,Children={
             new TextBlock{Text="Cole o endereço da página do curso ou de uma aula. O Studio captura o link de vídeo e o módulo de cada aula e coloca todas na tabela, prontas para baixar. O JSON do curso fica salvo na pasta de destino.",TextWrapping=TextWrapping.Wrap},
             new TextBlock{Text="Se o navegador pedir login, entre: a captura volta para o curso e começa sozinha. Use só em cursos que você tem direito de acessar.",TextWrapping=TextWrapping.Wrap,FontSize=12},
             new TextBlock{Text="Endereço do curso ou da aula",FontWeight=FontWeight.SemiBold},url,
             new DockPanel{Children={folderLabel,browse,destination}},direct,
-            new WrapPanel{Children={new TextBlock{Text="Navegador",VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,8,0)},browser,new Border{Width=20},number}},listOnly,openBrowser,setup,
+            new WrapPanel{Children={new TextBlock{Text="Navegador",VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,8,0)},browser,new Border{Width=20},number}},listOnly,browserHint,currentFirefox,openBrowser,setup,
             progress,message}};
         var footer=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Children={close,start}};
         var grid=new Grid{Margin=new Thickness(20),RowDefinitions=new RowDefinitions("Auto,*,Auto"),RowSpacing=10};
@@ -113,7 +122,7 @@ internal sealed class CaptureDialog : Window
         catch(Exception ex) when(ex is FormatException or ArgumentException or IOException){message.Text=ex.Message;destination.Focus();return;}
         running=new CancellationTokenSource();
         EnableDestination();
-        start.IsEnabled=false;url.IsEnabled=browser.IsEnabled=listOnly.IsEnabled=number.IsEnabled=openBrowser.IsEnabled=false;close.Content="Parar";
+        currentFirefox.IsEnabled=false;start.IsEnabled=false;url.IsEnabled=browser.IsEnabled=listOnly.IsEnabled=number.IsEnabled=openBrowser.IsEnabled=false;close.Content="Parar";
         log.Text="";progress.IsIndeterminate=true;message.Text="Preparando a captura...";
         var options=new CaptureOptions(url.Text!.Trim(),SelectedBrowser,number.IsChecked==true,openBrowser.IsChecked==true,listOnly.IsChecked==true);
         try
@@ -130,7 +139,7 @@ internal sealed class CaptureDialog : Window
         {message.Text=ex.Message;}
         running=null;progress.IsIndeterminate=false;progress.Value=0;
         EnableDestination();listOnly.IsEnabled=hasLessons;
-        start.IsEnabled=url.IsEnabled=browser.IsEnabled=number.IsEnabled=openBrowser.IsEnabled=true;start.Content="Tentar de novo";close.Content="Fechar";
+        currentFirefox.IsEnabled=true;start.IsEnabled=url.IsEnabled=browser.IsEnabled=number.IsEnabled=true;openBrowser.IsEnabled=CourseCapture.SupportsOpenBrowser(SelectedBrowser);start.Content="Tentar de novo";close.Content="Fechar";
         WindowFocus.BringToFront(this); // o navegador estava na frente: mostra o motivo
     }
 }

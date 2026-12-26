@@ -5,17 +5,28 @@ const fs=require("node:fs");
 const path=require("node:path");
 const KEY="captureCacheV2";
 const sessionValue={active:true,tabId:17,pageOrigin:"https://example.test",origins:["https://example.test","https://media.example.test"],auto:true,module:"Default",moduleSelector:"[data-module-title]"};
-function fixture(local={},session={session:structuredClone(sessionValue),items:[]}){
+function fixture(local={},session={session:structuredClone(sessionValue),items:[]},firefox=false){
  const downloads=[];
  function area(state){return {get:async keys=>Object.fromEntries((Array.isArray(keys)?keys:[keys]).filter(k=>k in state).map(k=>[k,structuredClone(state[k])])),set:async data=>Object.assign(state,structuredClone(data)),remove:async keys=>{for(const k of Array.isArray(keys)?keys:[keys])delete state[k];}};}
  let listener,receive,removed,sendListener;
  const chrome={webRequest:{onCompleted:{addListener:f=>listener=f},onSendHeaders:{addListener:f=>sendListener=f},onErrorOccurred:{addListener(){}}},tabs:{get:async()=>({url:"https://example.test/lesson",title:"Aula teste"}),onRemoved:{addListener:f=>removed=f}},runtime:{id:"test",onMessage:{addListener:f=>receive=f}},storage:{local:area(local),session:area(session)},downloads:{download:async options=>{downloads.push(options);return downloads.length;}},scripting:{executeScript:async()=>[{result:{title:"Introdução à aula",module:"Módulo teste",duration:60}}]}};
- const ctx=vm.createContext({chrome,URL,console,TextEncoder,btoa,importScripts:(...files)=>{for(const f of files)vm.runInContext(fs.readFileSync(path.join(__dirname,f),"utf8"),ctx);}});
+ const ctx=vm.createContext({chrome,URL,console,TextEncoder,btoa,...(firefox?{browser:chrome}:{importScripts:(...files)=>{for(const f of files)vm.runInContext(fs.readFileSync(path.join(__dirname,f),"utf8"),ctx);}})});
+ if(firefox)for(const f of ["network-diagnostics.js","media-types.js","course-structure.js"])vm.runInContext(fs.readFileSync(path.join(__dirname,f),"utf8"),ctx);
  vm.runInContext(fs.readFileSync(path.join(__dirname,"worker.js"),"utf8"),ctx);
  return {local,session,downloads,chrome,async emit(url,tabId=17,statusCode=200,initiator="https://example.test",extra={}){listener({url,tabId,statusCode,initiator,...extra});await vm.runInContext("chain",ctx);},sendHeaders(details){sendListener(details);},async send(action,fields={}){return new Promise(resolve=>receive({action,...fields},{id:"test"},resolve));},async closeTab(){removed(17);await vm.runInContext("chain",ctx);}};
 }
 const first="https://media.example.test/playlist.m3u8";
 const second="https://example.test/other.m3u8";
+test("Firefox background page respects initiator origin and tab scope",async()=>{
+ const f=fixture({}, {session:structuredClone(sessionValue)},true);
+ await f.emit(first,17,200,null,{originUrl:"https://example.test/lesson",documentUrl:"https://example.test/lesson"});
+ await f.emit(second,18,200,null,{originUrl:"https://example.test/lesson"});
+ await f.emit(second,-1,200,null,{originUrl:"https://example.test/lesson"});
+ await f.emit(second,17,200,null,{originUrl:"https://unapproved.example.test/lesson"});
+ assert.equal(f.local[KEY].items.length,1);
+ assert.equal(f.session.networkRows[0].outcome,"Iniciador fora do escopo");
+ assert.equal((await f.send("manifest")).manifest.aulas[0].url,first);
+});
 test("captures authorized playlists only in the selected tab and preserves metadata",async()=>{
  const f=fixture();
  await f.emit(first);await f.emit(second);await f.emit(first);

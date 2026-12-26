@@ -52,7 +52,7 @@ POLICY = (
     "scripts/release-license-fingerprint.py", ".github/workflows/prepare-release.yml",
     "scripts/collect-license-evidence.py", "scripts/publish-linux.sh",
     "scripts/publish-single-file.ps1", "scripts/publish-portable.ps1",
-    "scripts/package-linux.sh", "scripts/package-fedora.sh", "scripts/build-linux-repositories.sh", "scripts/fetch-stable-linux-assets.sh", "packaging/linux",
+    "scripts/package-linux.sh", "scripts/package-fedora.sh", "scripts/package-firefox-extension.py", "scripts/build-linux-repositories.sh", "scripts/fetch-stable-linux-assets.sh", "packaging/linux",
     ".github/workflows/course-studio-ci.yml",
     ".github/workflows/course-studio-linux.yml",
     "src/CourseDownloader.Desktop/CourseDownloader.Desktop.csproj",

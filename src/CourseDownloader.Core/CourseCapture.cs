@@ -82,7 +82,12 @@ public static class CourseCapture
     public const string RefOverride = "COURSE_STUDIO_SCRAPER_REF";
     public const string NodeDownloadUrl = "https://nodejs.org/pt/download";
     public static readonly string[] Files = ["course-scraper.js", "lesson_list.js", "package.json", "package-lock.json"];
-    public static readonly string[] Browsers = ["chrome", "msedge"];
+    public static readonly string[] Browsers = ["chrome", "msedge", "firefox", "opera", "brave", "vivaldi", "chromium"];
+    public static readonly string[] BrowserLabels = ["Google Chrome", "Microsoft Edge", "Mozilla Firefox", "Opera", "Brave", "Vivaldi", "Chromium"];
+    public static bool SupportsOpenBrowser(string browser) => browser is "chrome" or "msedge";
+    public static string BrowserHint(string browser) => browser == "firefox"
+        ? "Use Abrir no Firefox atual para manter seu login e capturar pela extensão. Capturar abre o Firefox do Playwright em perfil separado, com login lembrado nas próximas capturas."
+        : SupportsOpenBrowser(browser) ? "" : "Este navegador usa um perfil separado do Studio. Instale o navegador no sistema e faça login na primeira captura.";
     public const int MinimumNodeMajor = 20;
     public const string NumberModulesLabel = "Numerar os módulos (01 - , 02 - ...)";
     public const string NumberModulesTip = "Ex.: \"01 - Fundamentos de Microsserviços\", \"02 - Comunicação entre microsserviços\". Assim os módulos ficam na ordem do curso, na tabela e nas pastas. Para baixar em subpastas, marque a opção na Biblioteca.";
@@ -92,8 +97,27 @@ public static class CourseCapture
     public const string OpenBrowserTip = "O Studio procura um Chrome ou Edge aberto com a depuração remota ativada e captura na aba do curso que já estiver aberta (sem nenhuma, abre uma nova), sem novo login. O navegador pede sua permissão a cada captura. Se não encontrar, abre a janela própria do Studio.";
     public const string OpenBrowserSetup = "Ative uma vez: cole este endereço na barra do navegador e marque \"Allow remote debugging for this browser instance\". Permita só capturas que você iniciou.";
     /// <summary>Página do navegador onde se ativa a depuração remota (ele não deixa outro programa abri-la).</summary>
-    public static string OpenBrowserSetupUrl(string browser) => (browser == "msedge" ? "edge" : "chrome") + "://inspect/#remote-debugging";
+    public static string OpenBrowserSetupUrl(string browser) => SupportsOpenBrowser(browser) ? (browser == "msedge" ? "edge" : "chrome") + "://inspect/#remote-debugging" : "";
     public static string RootPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CourseDownloaderStudio", "course-scraper");
+
+    /// <summary>Opens an authorized course in the normally running/native Firefox. No profile copying or remote debug.</summary>
+    public static void OpenFirefoxCurrentProfile(string url)
+    {
+        if (!IsValidUrl(url, out var parsed)) throw new FormatException("Cole um endereço HTTP(S) válido.");
+        var names = OperatingSystem.IsWindows() ? new[] { "firefox.exe" } : new[] { "firefox", "firefox-esr" };
+        var paths = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries).ToList();
+        if (OperatingSystem.IsWindows())
+        {
+            foreach (var root in new[] { Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+                Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData) })
+                if (!string.IsNullOrEmpty(root)) paths.Add(Path.Combine(root, "Mozilla Firefox"));
+        }
+        var executable = paths.SelectMany(dir => names.Select(name => Path.Combine(dir, name))).FirstOrDefault(File.Exists)
+            ?? throw new IOException("Firefox nativo não encontrado. Instale-o ou abra o curso manualmente no seu Firefox e use a extensão.");
+        var info = new ProcessStartInfo(executable) { UseShellExecute = false };
+        info.ArgumentList.Add("-new-tab"); info.ArgumentList.Add(parsed!.AbsoluteUri);
+        Process.Start(info)?.Dispose();
+    }
 
     public static bool IsValidUrl(string? text, out Uri? uri)
     {
@@ -107,9 +131,9 @@ public static class CourseCapture
     /// <summary>Argumentos do scraper: sempre com janela e --login (espera o login se a sessão não estiver aberta).</summary>
     public static List<string> Arguments(string script, CaptureOptions options, string output)
     {
-        var args = new List<string> { script, options.Url.Trim(), "--login", "--eventos", "--parar-pela-entrada", "--saida", output,
-            "--navegador", Browsers.Contains(options.Browser) ? options.Browser : "chrome" };
-        if (options.UseOpenBrowser) args.Add("--navegador-aberto");
+        var browser = Browsers.Contains(options.Browser) ? options.Browser : "chrome";
+        var args = new List<string> { script, options.Url.Trim(), "--login", "--eventos", "--parar-pela-entrada", "--saida", output, "--navegador", browser };
+        if (options.UseOpenBrowser && SupportsOpenBrowser(browser)) args.Add("--navegador-aberto");
         if (options.ListOnly) args.Add("--somente-lista");
         return args;
     }
