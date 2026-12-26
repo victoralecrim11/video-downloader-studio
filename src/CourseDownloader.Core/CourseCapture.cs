@@ -153,20 +153,64 @@ public static class CourseCapture
 
     // ------------------------------------------------------------------ Node.js
 
-    public static string? FindNode()
+    public static string? FindNode() => NodeCandidates().FirstOrDefault();
+
+    private static IEnumerable<string> NodeCandidates()
     {
         var name = OperatingSystem.IsWindows() ? "node.exe" : "node";
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var path = Environment.GetEnvironmentVariable("PATH") ?? "";
-        foreach (var dir in path.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+        var paths = new List<string>();
+        foreach (var directory in path.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
         {
-            try { var candidate = Path.Combine(dir.Trim('"'), name); if (File.Exists(candidate)) return candidate; }
-            catch (ArgumentException) { }
+            var dir = directory.Trim('"');
+            if (Path.IsPathFullyQualified(dir)) paths.Add(Path.Combine(dir, name));
         }
-        var known = OperatingSystem.IsWindows()
-            ? new[] { Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData) + "\\Programs" }
-                .Select(p => Path.Combine(p, "nodejs", name))
-            : new[] { "/usr/bin/node", "/usr/local/bin/node", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "bin", "node") };
-        return known.FirstOrDefault(File.Exists);
+        if (OperatingSystem.IsWindows())
+        {
+            foreach (var root in new[] { Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs") })
+                if (Path.IsPathFullyQualified(root)) paths.Add(Path.Combine(root, "nodejs", name));
+        }
+        else
+        {
+            paths.AddRange(NvmNodeCandidates(home, Environment.GetEnvironmentVariable("NVM_BIN"),
+                Environment.GetEnvironmentVariable("NVM_DIR"), Environment.GetEnvironmentVariable("XDG_CONFIG_HOME")));
+            paths.Add("/usr/bin/node");
+            paths.Add("/usr/local/bin/node");
+            if (Path.IsPathFullyQualified(home)) paths.Add(Path.Combine(home, ".local", "bin", name));
+        }
+        return paths.Where(File.Exists).Distinct(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+    }
+
+    // Desktop launchers on Linux/macOS usually do not source .bashrc or nvm.sh.
+    // Reuse the active NVM binary when present, otherwise discover installed versions
+    // numerically (v26 before v9), without running shell init or installing anything.
+    internal static IEnumerable<string> NvmNodeCandidates(string home, string? nvmBin, string? nvmDir, string? xdgConfig)
+    {
+        if (!string.IsNullOrWhiteSpace(nvmBin) && Path.IsPathFullyQualified(nvmBin))
+            yield return Path.Combine(nvmBin, "node");
+
+        var roots = new List<string>();
+        if (!string.IsNullOrWhiteSpace(nvmDir) && Path.IsPathFullyQualified(nvmDir)) roots.Add(nvmDir);
+        if (!string.IsNullOrWhiteSpace(xdgConfig) && Path.IsPathFullyQualified(xdgConfig)) roots.Add(Path.Combine(xdgConfig, "nvm"));
+        if (Path.IsPathFullyQualified(home))
+        {
+            roots.Add(Path.Combine(home, ".nvm"));
+            roots.Add(Path.Combine(home, ".config", "nvm"));
+        }
+        foreach (var root in roots.Distinct(StringComparer.Ordinal))
+        {
+            string[] directories;
+            try { directories = Directory.GetDirectories(Path.Combine(root, "versions", "node")); }
+            catch (IOException) { continue; }
+            catch (UnauthorizedAccessException) { continue; }
+            foreach (var item in directories
+                .Select(dir => (Dir: dir, Name: Path.GetFileName(dir)))
+                .Where(item => item.Name.StartsWith('v') && Version.TryParse(item.Name[1..], out _))
+                .OrderByDescending(item => Version.Parse(item.Name[1..])))
+                yield return Path.Combine(item.Dir, "bin", "node");
+        }
     }
 
     public static Version? ParseNodeVersion(string? text)
@@ -181,9 +225,29 @@ public static class CourseCapture
     {
         var info = new ProcessStartInfo(node, "--version") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true };
         using var process = Process.Start(info) ?? throw new IOException("Node.js não iniciou.");
-        var output = await process.StandardOutput.ReadToEndAsync(token);
+        var output = process.StandardOutput.ReadToEndAsync(token);
+        var error = process.StandardError.ReadToEndAsync(token);
+        await Task.WhenAll(output, error);
         await process.WaitForExitAsync(token);
-        return ParseNodeVersion(output);
+        return process.ExitCode == 0 ? ParseNodeVersion(await output) : null;
+    }
+
+    internal static async Task<string> FindSupportedNodeAsync(IEnumerable<string> candidates, CancellationToken token)
+    {
+        Version? newest = null;
+        foreach (var candidate in candidates)
+        {
+            token.ThrowIfCancellationRequested();
+            Version? version;
+            try { version = await NodeVersionAsync(candidate, token); }
+            catch (System.ComponentModel.Win32Exception) { continue; }
+            catch (IOException) { continue; }
+            catch (UnauthorizedAccessException) { continue; }
+            if (version == null) continue;
+            if (version.Major >= MinimumNodeMajor) return candidate;
+            if (newest == null || version > newest) newest = version;
+        }
+        throw new NodeMissingException(newest);
     }
 
     // ------------------------------------------------------------------ preparo do scraper
@@ -316,9 +380,7 @@ public static class CourseCapture
         IProgress<string> log, IProgress<CaptureEvent> events, CancellationToken token)
     {
         if (!IsValidUrl(options.Url, out _)) throw new FormatException("Cole o endereço (https://...) do curso ou de uma aula.");
-        var node = FindNode() ?? throw new NodeMissingException();
-        var nodeVersion = await NodeVersionAsync(node, token);
-        if (nodeVersion == null || nodeVersion.Major < MinimumNodeMajor) throw new NodeMissingException(nodeVersion);
+        var node = await FindSupportedNodeAsync(NodeCandidates(), token);
         var folder = await PrepareAsync(appVersion, log, token);
         var captures = Path.Combine(RootPath, "capturas");
         Directory.CreateDirectory(captures);
@@ -393,7 +455,7 @@ public static class CourseCapture
 }
 
 public sealed class NodeMissingException(Version? found = null) : Exception(found == null
-    ? $"O Node.js não foi encontrado. Instale o Node.js {CourseCapture.MinimumNodeMajor} ou mais novo (LTS) em {CourseCapture.NodeDownloadUrl} e tente de novo."
+    ? $"Não foi encontrado um Node.js utilizável. Instale o Node.js {CourseCapture.MinimumNodeMajor} ou mais novo (LTS) em {CourseCapture.NodeDownloadUrl} ou configure o NVM e tente de novo."
     : $"O Node.js {found} é antigo. Instale o Node.js {CourseCapture.MinimumNodeMajor} ou mais novo (LTS) em {CourseCapture.NodeDownloadUrl}.")
 {
     public Version? Found { get; } = found;

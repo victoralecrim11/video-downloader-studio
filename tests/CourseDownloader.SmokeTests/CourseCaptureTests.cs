@@ -36,6 +36,46 @@ internal static class CourseCaptureTests
         finally { Directory.Delete(root, true); }
     }
 
+    // Reproduces a desktop PATH without NVM and multiple installed versions.
+    private static void FindsNodeOutsideDesktopPath(Action<bool, string> check)
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var root = Directory.CreateTempSubdirectory("node-discovery-").FullName;
+        try
+        {
+            var home = Path.Combine(root, "home");
+            var nvm = Path.Combine(home, ".nvm");
+            var custom = Path.Combine(root, "custom nvm");
+            var xdg = Path.Combine(root, "xdg");
+            string Node(string directory, string version, string output, int status = 0)
+            {
+                var file = Path.Combine(directory, "versions", "node", version, "bin", "node");
+                Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+                File.WriteAllText(file, "#!/bin/sh\nprintf '%s\\n' '" + output + "'\nexit " + status + "\n");
+                File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                return file;
+            }
+            var old = Node(nvm, "v9.0.0", "v9.0.0");
+            var broken = Node(nvm, "v30.0.0", "v30.0.0", 1);
+            var current = Node(nvm, "v26.15.1", "v26.15.1");
+            var other = Node(custom, "v22.1.0", "v22.1.0");
+            var xdgNode = Node(Path.Combine(xdg, "nvm"), "v24.2.0", "v24.2.0");
+            var found = CourseCapture.NvmNodeCandidates(home, null, null, null).ToArray();
+            check(found.SequenceEqual([broken, current, old]), "Desktop finds default NVM tree in numeric version order without shell initialization");
+            check(CourseCapture.NvmNodeCandidates(home, Path.GetDirectoryName(other), custom, xdg).First() == other &&
+                CourseCapture.NvmNodeCandidates(home, null, custom, xdg).Contains(xdgNode), "Desktop honors NVM_BIN, custom NVM_DIR and XDG_CONFIG_HOME");
+            check(CourseCapture.FindSupportedNodeAsync([old, broken, current], CancellationToken.None).GetAwaiter().GetResult() == current,
+                "An outdated PATH Node or failed binary does not hide a usable NVM Node");
+            try
+            {
+                CourseCapture.FindSupportedNodeAsync([old], CancellationToken.None).GetAwaiter().GetResult();
+                check(false, "Old Node alone is rejected");
+            }
+            catch (NodeMissingException) { check(true, "Old Node alone is rejected"); }
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
     public static void Run(Action<bool, string> check)
     {
         check(CourseCapture.IsValidUrl("https://app.rocketseat.com.br/curso/aula/x", out _) && !CourseCapture.IsValidUrl("file:///etc/passwd", out _) &&
@@ -95,6 +135,7 @@ internal static class CourseCaptureTests
         var result = new CaptureResult(new("IA para Produto", null, [new(1, "A", "https://x/a.m3u8")]), 7, 8, [3], null);
         check(result.Summary == "7 de 8 aulas capturadas de IA para Produto. O site não mostrou divisão em módulos. Sem link: 003.", "Capture summary lists lessons without link");
 
+        FindsNodeOutsideDesktopPath(check);
         SavesCourseJson(check);
         KeepsModulesApartFromFolders(check);
 
