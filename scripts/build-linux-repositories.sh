@@ -54,7 +54,7 @@ if [[ "${STUDIO_REPO_VALIDATION_ONLY:-0}" == 1 ]]; then
 else
     install -m644 "$assets/video-downloader-studio-linux-amd64.deb" "$deb"
 fi
-dpkg-deb -f "$deb" Depends | grep -F 'libicu76 | libicu74 | libicu72' >/dev/null
+dpkg-deb -f "$deb" Depends | grep -F 'libicu78 | libicu76 | libicu74 | libicu72' >/dev/null
 [[ "$(dpkg-deb -f "$deb" Package)" == video-downloader-studio && "$(dpkg-deb -f "$deb" Version)" == "$version-1" && "$(dpkg-deb -f "$deb" Architecture)" == amd64 ]]
 # An APT transitional package allows existing installations to upgrade without losing data.
 transition=$(mktemp -d)

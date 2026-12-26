@@ -121,10 +121,10 @@ bash configure-linux-repository.sh A082E68B63055EDF5AAA062957FFA837E15AB2FA
 | Distribuição | Instalar | Atualizar depois |
 | --- | --- | --- |
 | Arch, CachyOS, Manjaro | `sudo pacman -Syu video-downloader-studio` | `sudo pacman -Syu` |
-| Ubuntu 24.04+, Kubuntu, Debian 13, Linux Mint 22 | `sudo apt update && sudo apt install video-downloader-studio` | `sudo apt update && sudo apt full-upgrade` |
+| Ubuntu 24.04+, Kubuntu, Debian 13, Linux Mint 22/27 | `sudo apt update && sudo apt install video-downloader-studio` | `sudo apt update && sudo apt full-upgrade` |
 | Fedora 44 | `sudo dnf install video-downloader-studio` | `sudo dnf upgrade --refresh video-downloader-studio` |
 
-Feche o Studio antes de atualizar pelo terminal. O CI instala o pacote pelos repositórios em contêineres Arch, Debian 13, Ubuntu 24.04 e Fedora 44 a cada publicação. Detalhes, versões suportadas e remoção em [Repositórios Linux](docs/LINUX-REPOSITORIES.md).
+Feche o Studio antes de atualizar pelo terminal. O CI instala o pacote pelos repositórios em contêineres Arch, Debian 13, Ubuntu 24.04, Ubuntu 26.04 e Fedora 44 a cada publicação. Detalhes, versões suportadas e remoção em [Repositórios Linux](docs/LINUX-REPOSITORIES.md).
 
 ## Linux (Avalonia)
 

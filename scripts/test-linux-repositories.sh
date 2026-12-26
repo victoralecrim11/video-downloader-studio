@@ -24,8 +24,8 @@ docker run --pull=never --rm -v "$site:/repo:ro" -e VERSION="$version" archlinux
   test "$(course-downloader-studio --version)" = "$VERSION"
   video-downloader-studio --verify-package
 '
-for image in debian:13 ubuntu:24.04; do
-  docker run --pull=never --rm -v "$site:/repo:ro" -e VERSION="$version" -e DEBIAN_FRONTEND=noninteractive "$image" bash -euc '
+for image in debian:13 ubuntu:24.04 ubuntu:26.04; do
+  docker run --pull=never --rm -v "$site:/repo:ro" -e VERSION="$version" -e TEST_IMAGE="$image" -e DEBIAN_FRONTEND=noninteractive "$image" bash -euc '
     install -m644 /repo/studio.gpg /usr/share/keyrings/studio.gpg
     printf "deb [arch=amd64 signed-by=/usr/share/keyrings/studio.gpg] file:/repo/apt ./\n" > /etc/apt/sources.list.d/studio.list
     apt-get update
@@ -40,6 +40,10 @@ for image in debian:13 ubuntu:24.04; do
     test "$(video-downloader-studio --version)" = "$VERSION"
     test "$(course-downloader-studio --version)" = "$VERSION"
     video-downloader-studio --verify-package
+    for command in ffmpeg ffprobe secret-tool; do command -v "$command"; done
+    if [[ "$TEST_IMAGE" == ubuntu:26.04 ]]; then
+      test "$(dpkg-query -W -f "\${db:Status-Status}" libicu78)" = installed
+    fi
   '
 done
 docker run --pull=never --rm -v "$site:/repo:ro" -e VERSION="$version" fedora:44 bash -euc '
@@ -58,4 +62,4 @@ CONF
   test "$(course-downloader-studio --version)" = "$VERSION"
   video-downloader-studio --verify-package
 '
-echo "PASS: signed repository installation on Arch, Debian 13, Ubuntu 24.04 and Fedora 44"
+echo "PASS: signed repository installation on Arch, Debian 13, Ubuntu 24.04, Ubuntu 26.04 and Fedora 44"
