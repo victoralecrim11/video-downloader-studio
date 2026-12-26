@@ -41,7 +41,7 @@ A edição Linux tem as mesmas abas. As capturas das duas interfaces são gerada
 
 ## Instalação rápida
 
-A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.63 em 24/12/2026<!-- versao:fim -->). Cada release traz:
+A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.65 em 26/12/2026<!-- versao:fim -->). Cada release traz:
 
 | Asset | Para quem |
 | --- | --- |
@@ -65,6 +65,11 @@ Os motores externos FFmpeg e N_m3u8DL-RE (e o yt-dlp para YouTube e outros sites
 As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGELOG.md).
 
 <!-- novidades:inicio -->
+### 1.1.65 - 26/12/2026
+
+- feat: captura com mais navegadores e integração Firefox ([#84](https://github.com/victoralecrim11/video-downloader-studio/pull/84))
+- fix(linux): support ICU 78 on Mint 27 and Ubuntu 26.04 ([#83](https://github.com/victoralecrim11/video-downloader-studio/pull/83))
+
 ### 1.1.63 - 24/12/2026
 
 - Cria o changelog com todas as versões publicadas e passa a registrar cada nova versão nele e no README automaticamente. ([#82](https://github.com/victoralecrim11/video-downloader-studio/pull/82))
@@ -85,10 +90,6 @@ As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGE
 
 - Remove a aba **Extensão** do Studio. As listas enviadas pela extensão abrem pelo botão **Ver lista recebida**, que aparece na Biblioteca quando chega uma. ([#79](https://github.com/victoralecrim11/video-downloader-studio/pull/79))
 - Alinha os botões de **Gerenciar playlists** no Windows. ([#79](https://github.com/victoralecrim11/video-downloader-studio/pull/79))
-
-### 1.1.59 - 24/12/2026
-
-- Converte aulas pelo chip de vídeo Intel (Quick Sync) ao unir, duas por vez, e volta para o processador se o chip não existir ou falhar. ([#78](https://github.com/victoralecrim11/video-downloader-studio/pull/78))
 <!-- novidades:fim -->
 
 ## Visualização das tabelas

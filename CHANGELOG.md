@@ -2,6 +2,11 @@
 
 Versões publicadas do Video Downloader Studio, da mais nova para a mais antiga. Depois de cada release, o workflow **Changelog e README** acrescenta a versão aqui e atualiza o README. Números que faltam na sequência não tiveram release própria: as mudanças saíram na versão seguinte.
 
+## 1.1.65 - 26/12/2026
+
+- feat: captura com mais navegadores e integração Firefox ([#84](https://github.com/victoralecrim11/video-downloader-studio/pull/84))
+- fix(linux): support ICU 78 on Mint 27 and Ubuntu 26.04 ([#83](https://github.com/victoralecrim11/video-downloader-studio/pull/83))
+
 ## 1.1.63 - 24/12/2026
 
 - Cria o changelog com todas as versões publicadas e passa a registrar cada nova versão nele e no README automaticamente. ([#82](https://github.com/victoralecrim11/video-downloader-studio/pull/82))
