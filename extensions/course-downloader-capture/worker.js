@@ -1,38 +1,40 @@
-importScripts("network-diagnostics.js","media-types.js","course-structure.js");
+const webext = globalThis.browser ?? globalThis.chrome;
+const isFirefox = typeof importScripts !== "function" && !!globalThis.browser;
+if(typeof importScripts==="function") importScripts("network-diagnostics.js","media-types.js","course-structure.js");
 const CACHE_KEY="captureCacheV2", MAX_AGE=24*60*60*1000, HEADERS_KEY="capturedHeaders";
 // Referer/Origin/User-Agent/Cookie of each captured item live only in session storage (memory, cleared
 // when the browser closes). They go to the Studio through native messaging and never into exported files.
-async function loadHeaders(){return (await chrome.storage.session.get(HEADERS_KEY))[HEADERS_KEY]||{};}
-async function saveHeaders(map){await chrome.storage.session.set({[HEADERS_KEY]:map});}
+async function loadHeaders(){return (await webext.storage.session.get(HEADERS_KEY))[HEADERS_KEY]||{};}
+async function saveHeaders(map){await webext.storage.session.set({[HEADERS_KEY]:map});}
 async function pruneHeaders(items){
  const map=await loadHeaders();const keep=new Set(items.map(x=>x.url));
  const next=Object.fromEntries(Object.entries(map).filter(([url])=>keep.has(url)));
  if(Object.keys(next).length!==Object.keys(map).length)await saveHeaders(next);
 }
 async function loadCache(){
- const data=await chrome.storage.local.get(CACHE_KEY);
+ const data=await webext.storage.local.get(CACHE_KEY);
  if(data[CACHE_KEY]){
   const c=data[CACHE_KEY];
   if(Date.now()-c.updatedAt>=MAX_AGE){
    await saveCache({items:[],settings:c.settings||{},structure:null});
    await saveHeaders({});
    // Do not silently restart a previously authorized capture after expiry.
-   const {session}=await chrome.storage.session.get("session");
-   if(session?.active)await chrome.storage.session.set({session:{...session,active:false}});
+   const {session}=await webext.storage.session.get("session");
+   if(session?.active)await webext.storage.session.set({session:{...session,active:false}});
    return {items:[],settings:c.settings||{},structure:null};
   }
   return {items:c.items||[],settings:c.settings||{},structure:c.structure||null};
  }
  // Migrate the old browser-session list if it still exists.
- const {items=[],settings={}}=await chrome.storage.session.get(["items","settings"]);
+ const {items=[],settings={}}=await webext.storage.session.get(["items","settings"]);
  if(items.length||Object.keys(settings).length){
   await saveCache({items,settings});
-  await chrome.storage.session.remove(["items","settings"]);
+  await webext.storage.session.remove(["items","settings"]);
  }
  return {items,settings,structure:null};
 }
 async function saveCache(cache){
- await chrome.storage.local.set({[CACHE_KEY]:{items:cache.items,settings:cache.settings,structure:cache.structure||null,updatedAt:Date.now()}});
+ await webext.storage.local.set({[CACHE_KEY]:{items:cache.items,settings:cache.settings,structure:cache.structure||null,updatedAt:Date.now()}});
 }
 function makeManifest(cache,headers=null){
  const selected=cache.items.filter(x=>x.selected!==false);
@@ -53,7 +55,7 @@ async function downloadManifest(cache,format){
  let binary="";
  for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
  const name="aulas."+(json?"json":"txt");
- const id=await chrome.downloads.download({url:"data:"+(json?"application/json":"text/plain")+";charset=utf-8;base64,"+btoa(binary),filename:name,saveAs:true,conflictAction:"uniquify"});
+ const id=await webext.downloads.download({url:"data:"+(json?"application/json":"text/plain")+";charset=utf-8;base64,"+btoa(binary),filename:name,saveAs:true,conflictAction:"uniquify"});
  if(!Number.isInteger(id))throw Error("O navegador não confirmou o início da exportação.");
  return {downloadId:id};
 }
@@ -61,7 +63,16 @@ async function downloadManifest(cache,format){
 let chain = Promise.resolve();
 // Request headers seen just before each request; matched to the response by requestId, then dropped.
 const sentHeaders = new Map();
+function normalizeRequest(details){
+  if(details.initiator || !isFirefox) return details;
+  // Firefox supplies originUrl/documentUrl instead of Chromium's initiator.
+  const raw=details.originUrl || details.documentUrl;
+  if(!raw) return details;
+  try { const u=new URL(raw); return {...details,initiator:u.origin}; } catch { return {...details,initiator:"null"}; }
+}
 function rememberHeaders(details){
+  details=normalizeRequest(details);
+  if(isFirefox && details.tabId<0)return;
   if (details.tabId < 0 && !details.initiator) return;
   const picked = pickForwardedHeaders(details.requestHeaders);
   if (!picked) return;
@@ -69,16 +80,18 @@ function rememberHeaders(details){
   if (sentHeaders.size > 300) sentHeaders.delete(sentHeaders.keys().next().value);
 }
 // Chrome only exposes Cookie/Referer with "extraHeaders"; browsers without it still get Referer/User-Agent.
-try { chrome.webRequest.onSendHeaders?.addListener(rememberHeaders,{urls:["https://*/*","http://*/*"]},["requestHeaders","extraHeaders"]); }
-catch { chrome.webRequest.onSendHeaders?.addListener(rememberHeaders,{urls:["https://*/*","http://*/*"]},["requestHeaders"]); }
-chrome.webRequest.onErrorOccurred?.addListener(details=>sentHeaders.delete(details.requestId),{urls:["https://*/*","http://*/*"]});
-chrome.webRequest.onCompleted.addListener(details => {
+try { webext.webRequest.onSendHeaders?.addListener(rememberHeaders,{urls:["https://*/*","http://*/*"]},["requestHeaders","extraHeaders"]); }
+catch { webext.webRequest.onSendHeaders?.addListener(rememberHeaders,{urls:["https://*/*","http://*/*"]},["requestHeaders"]); }
+webext.webRequest.onErrorOccurred?.addListener(details=>sentHeaders.delete(details.requestId),{urls:["https://*/*","http://*/*"]});
+webext.webRequest.onCompleted.addListener(details => {
+  details=normalizeRequest(details);
+  if(isFirefox && details.tabId<0)return;
   const sent = sentHeaders.get(details.requestId); sentHeaders.delete(details.requestId);
   const tipo = classifyMedia(details.url, details.type, headerFromResponse(details.responseHeaders, "content-type"));
   if (!tipo) return;
   const url = new URL(details.url);
   chain = chain.catch(()=>{}).then(async () => {
-    const {session,networkRows=[]} = await chrome.storage.session.get(["session","networkRows"]);
+    const {session,networkRows=[]} = await webext.storage.session.get(["session","networkRows"]);
     if (!session?.active) return;
     // Some players fetch from a service worker, which has no tab. Such a request counts for the
     // monitored tab only when both the player that asked for it and the media origin were authorized.
@@ -89,31 +102,31 @@ chrome.webRequest.onCompleted.addListener(details => {
     if (session.tabId !== details.tabId) return;
     if (!originAllowed(session.origins, url.origin)) {
       // Only the media origin is kept, so the popup can suggest it; the URL itself is not stored.
-      const {skippedOrigins={}} = await chrome.storage.session.get("skippedOrigins");
+      const {skippedOrigins={}} = await webext.storage.session.get("skippedOrigins");
       const next = {...skippedOrigins, [url.origin]: (skippedOrigins[url.origin]||0) + 1};
-      if (Object.keys(next).length <= 20) await chrome.storage.session.set({skippedOrigins: next});
+      if (Object.keys(next).length <= 20) await webext.storage.session.set({skippedOrigins: next});
       return;
     }
 
 
-    const tab = await chrome.tabs.get(details.tabId).catch(()=>null);
+    const tab = await webext.tabs.get(details.tabId).catch(()=>null);
     if (!tab?.url || new URL(tab.url).origin !== session.pageOrigin) return;
     if (details.initiator && !originAllowed(session.origins, details.initiator)) {
-      await chrome.storage.session.set({networkRows:summarizeObservedRequest(networkRows,{...details,initiator:null},session,url.origin,"Iniciador fora do escopo")});
+      await webext.storage.session.set({networkRows:summarizeObservedRequest(networkRows,{...details,initiator:null},session,url.origin,"Iniciador fora do escopo")});
       return;
     }
     const cache=await loadCache();const {items}=cache;
-    const current=await chrome.storage.session.get("session");
+    const current=await webext.storage.session.get("session");
     if(!current.session?.active)return;
     const limit = cache.structure ? Math.max(500, cache.structure.aulas.length) : 500;
     const okStatus = Number.isInteger(details.statusCode) && ((details.statusCode >= 200 && details.statusCode < 300) || details.statusCode === 304);
     const outcome = !okStatus ? "Resposta HTTP não elegível" :
       items.some(x => x.url === details.url) ? "Duplicada" : items.length >= limit ? "Limite atingido" : "Observada";
-    async function record(result){await chrome.storage.session.set({networkRows:summarizeObservedRequest(networkRows,details,session,url.origin,result)});}
+    async function record(result){await webext.storage.session.set({networkRows:summarizeObservedRequest(networkRows,details,session,url.origin,result)});}
     if (outcome !== "Observada"){await record(outcome);return;}
     let meta = {};
     try {
-      const result = await chrome.scripting.executeScript({target:{tabId:details.tabId},args:[session.moduleSelector||"[data-module-title]"],func: (selector) => ({
+      const result = await webext.scripting.executeScript({target:{tabId:details.tabId},args:[session.moduleSelector||"[data-module-title]"],func: (selector) => ({
         title: document.querySelector("h1")?.textContent?.trim() || document.title,
         module: document.querySelector(selector)?.textContent?.trim() || "",
         duration: document.querySelector("video")?.duration
@@ -123,7 +136,7 @@ chrome.webRequest.onCompleted.addListener(details => {
     // Preserve top-level lesson metadata and use the authorized player frame for duration.
     if (Number.isInteger(details.frameId) && details.frameId > 0 && details.initiator && originAllowed(session.origins, details.initiator)) {
       try {
-        const result=await chrome.scripting.executeScript({target:{tabId:details.tabId,frameIds:[details.frameId]},args:[session.origins],func:(origins)=>origins.some(o=>o===location.origin||(o.includes("://*.")&&location.origin.endsWith(o.split("://*")[1])&&location.protocol===o.split("//")[0]))?document.querySelector("video,audio")?.duration:null});
+        const result=await webext.scripting.executeScript({target:{tabId:details.tabId,frameIds:[details.frameId]},args:[session.origins],func:(origins)=>origins.some(o=>o===location.origin||(o.includes("://*.")&&location.origin.endsWith(o.split("://*")[1])&&location.protocol===o.split("//")[0]))?document.querySelector("video,audio")?.duration:null});
         const frameDuration=result[0]?.result;
         if(Number.isFinite(frameDuration)&&frameDuration>0)meta.duration=frameDuration;
       } catch {}
@@ -134,11 +147,11 @@ chrome.webRequest.onCompleted.addListener(details => {
     let lessonIndex = cache.structure ? matchLesson(cache.structure, tab.url, meta.title || tab.title) : -1;
     if (cache.structure && lessonIndex < 0) {
       // Lesson opened with "Abrir próxima aula pendente" on a list without links: trust it for 15 minutes.
-      const {expect} = await chrome.storage.session.get("expect");
+      const {expect} = await webext.storage.session.get("expect");
       // It is tied to the page where its first playlist showed up, so a lesson opened by hand later is not mixed in.
       if (expect && Date.now() - expect.at < 15*60*1000 && (!expect.url || expect.url === tab.url)) {
         lessonIndex = cache.structure.aulas.findIndex(a => a.ordem === expect.ordem);
-        if (!expect.url) await chrome.storage.session.set({expect:{...expect,url:tab.url}});
+        if (!expect.url) await webext.storage.session.set({expect:{...expect,url:tab.url}});
       }
     }
     const lesson = lessonIndex >= 0 ? cache.structure.aulas[lessonIndex] : null;
@@ -160,17 +173,17 @@ chrome.webRequest.onCompleted.addListener(details => {
     await record(result);
   }).catch(() => console.warn("Falha ao registrar playlist autorizada."));
 },{urls:["https://*/*","http://*/*"]},["responseHeaders"]);
-chrome.tabs.onRemoved.addListener(id=>{
+webext.tabs.onRemoved.addListener(id=>{
  chain=chain.catch(()=>{}).then(async()=>{
-  const {session}=await chrome.storage.session.get("session");
-  if(session?.tabId===id)await chrome.storage.session.set({session:{...session,active:false}});
+  const {session}=await webext.storage.session.get("session");
+  if(session?.tabId===id)await webext.storage.session.set({session:{...session,active:false}});
  });
 });
-chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
- if(sender.id!==chrome.runtime.id||sender.tab||!msg||!["get","settings","edit","move","remove","clear","session","export","manifest","structure","clearStructure","expect"].includes(msg.action))return;
+webext.runtime.onMessage.addListener((msg,sender,reply)=>{
+ if(sender.id!==webext.runtime.id||sender.tab||!msg||!["get","settings","edit","move","remove","clear","session","export","manifest","structure","clearStructure","expect"].includes(msg.action))return;
  chain=chain.catch(()=>{}).then(async()=>{
   const cache=await loadCache();const {items}=cache;
-  const {session}=await chrome.storage.session.get("session");
+  const {session}=await webext.storage.session.get("session");
   if(msg.action==="get")return {items,settings:cache.settings,session:session||null,structure:cache.structure||null};
   if(msg.action==="structure"){
    cache.structure=sanitizeStructure(msg.value);
@@ -183,7 +196,7 @@ chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
   }
   if(msg.action==="expect"){
    if(!cache.structure?.aulas.some(a=>a.ordem===msg.value))throw Error("Aula não encontrada na estrutura.");
-   await chrome.storage.session.set({expect:{ordem:msg.value,at:Date.now()}});return {};
+   await webext.storage.session.set({expect:{ordem:msg.value,at:Date.now()}});return {};
   }
   if(msg.action==="clearStructure"){cache.structure=null;for(const x of items)delete x.aula;await saveCache(cache);return {};}
   if(msg.action==="settings"){
@@ -195,11 +208,11 @@ chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
    const value=msg.value;
    if(value?.active){
     if(!Number.isInteger(value.tabId)||!Array.isArray(value.origins)||!value.origins.includes(value.pageOrigin))throw Error("Sessão inválida.");
-    await chrome.storage.session.set({session:value,networkRows:[],skippedOrigins:{}});
-   }else await chrome.storage.session.set({session:value});
+    await webext.storage.session.set({session:value,networkRows:[],skippedOrigins:{}});
+   }else await webext.storage.session.set({session:value});
    return {};
   }
-  if(msg.action==="clear"){cache.items=[];await saveCache(cache);await chrome.storage.session.set({networkRows:[],[HEADERS_KEY]:{}});return {};}
+  if(msg.action==="clear"){cache.items=[];await saveCache(cache);await webext.storage.session.set({networkRows:[],[HEADERS_KEY]:{}});return {};}
   if(msg.action==="export"){
    if(!["json","txt"].includes(msg.format))throw Error("Formato inválido.");
    return {exportCache:cache,format:msg.format};

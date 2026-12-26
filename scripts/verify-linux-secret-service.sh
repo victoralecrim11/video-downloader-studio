@@ -32,5 +32,18 @@ console.log("PASS: Secret Service key persisted across host processes; native in
 JS
   # Real extension scripts (popup + worker) against the packaged host, through a Chrome-style bridge.
   bash scripts/register-native-host-linux.sh chromium abcdefghijklmnopabcdefghijklmnop "$TEST_STUDIO" >/dev/null
+  bash scripts/register-native-host-linux.sh firefox video-downloader-capture@victoralecrim11.github.io "$TEST_STUDIO" >/dev/null
+  node <<'"'"'JS'"'"'
+const {spawnSync}=require("node:child_process");
+const fs=require("node:fs"),path=require("node:path");
+const host=path.join(process.env.HOME,".mozilla/native-messaging-hosts/com.coursestudio.capture.json");
+const manifest=JSON.parse(fs.readFileSync(host,"utf8"));
+const id="video-downloader-capture@victoralecrim11.github.io";
+if(manifest.allowed_extensions?.length!==1||manifest.allowed_extensions[0]!==id||manifest.allowed_origins)throw Error("Firefox host allowlist");
+const message=Buffer.from(JSON.stringify({type:"ping"})),header=Buffer.alloc(4);header.writeUInt32LE(message.length);
+const response=spawnSync(manifest.path,[host,id],{input:Buffer.concat([header,message]),timeout:45000});
+if(response.status!==0||response.stdout.length<4||!JSON.parse(response.stdout.subarray(4,4+response.stdout.readUInt32LE(0))).ok)throw Error("Firefox native host ping failed");
+console.log("PASS: Firefox native messaging invocation");
+JS
   STUDIO_EXTRA_MEDIA="http://127.0.0.3:9000/aula-2/video.mp4 http://127.0.0.3:9000/aula-3/podcast.mp3" node tests/browser/extension-native-host.cjs
 '

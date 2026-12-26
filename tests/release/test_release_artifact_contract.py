@@ -22,7 +22,8 @@ class ArtifactContractTests(unittest.TestCase):
         for name in ("video-downloader-studio-win-x64-single.exe", "video-downloader-studio-win-x64-multi.zip",
                      "video-downloader-studio-linux-x64-single", "video-downloader-studio-linux-x64.tar.gz",
                      "video-downloader-studio-linux-x64.pkg.tar.zst", "video-downloader-studio-linux-amd64.deb",
-                     "video-downloader-studio-linux-x64.AppImage", "video-downloader-capture-chrome-edge.zip"):
+                     "video-downloader-studio-linux-x64.AppImage", "video-downloader-capture-chrome-edge.zip",
+                     "video-downloader-capture-firefox-unsigned.zip"):
             self.assertIn(name, outputs)
 
 if __name__ == "__main__":

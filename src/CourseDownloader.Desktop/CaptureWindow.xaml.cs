@@ -27,10 +27,20 @@ public partial class CaptureWindow : Window
         this.hasLessons = hasLessons; ListOnly.IsEnabled = hasLessons; ListOnly.IsChecked = hasLessons && listOnly;
         ListOnly.Checked += (_, _) => EnableDestination(); ListOnly.Unchecked += (_, _) => EnableDestination(); EnableDestination();
         Height = Math.Max(MinHeight, Math.Min(Height, SystemParameters.WorkArea.Height)); // telas baixas ou com escala alta
-        void ShowSetup() => SetupUrl.Text = CourseCapture.OpenBrowserSetupUrl(SelectedBrowser);
+        Browser.ItemsSource = CourseCapture.BrowserLabels; Browser.SelectedIndex = 0;
+        void ShowSetup()
+        {
+            bool supported = CourseCapture.SupportsOpenBrowser(SelectedBrowser);
+            OpenBrowser.Visibility = supported ? Visibility.Visible : Visibility.Collapsed;
+            OpenBrowser.IsEnabled = supported && running == null;
+            OpenBrowserSetup.Visibility = supported && OpenBrowser.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+            SetupUrl.Text = CourseCapture.OpenBrowserSetupUrl(SelectedBrowser);
+            BrowserHint.Text = CourseCapture.BrowserHint(SelectedBrowser); BrowserHint.Visibility = supported ? Visibility.Collapsed : Visibility.Visible;
+            CurrentFirefox.Visibility = SelectedBrowser == "firefox" ? Visibility.Visible : Visibility.Collapsed;
+        }
         Browser.SelectionChanged += (_, _) => ShowSetup();
-        OpenBrowser.Checked += (_, _) => OpenBrowserSetup.Visibility = Visibility.Visible;
-        OpenBrowser.Unchecked += (_, _) => OpenBrowserSetup.Visibility = Visibility.Collapsed;
+        OpenBrowser.Checked += (_, _) => ShowSetup();
+        OpenBrowser.Unchecked += (_, _) => ShowSetup();
         ShowSetup();
         Loaded += (_, _) => Url.Focus();
     }
@@ -40,6 +50,12 @@ public partial class CaptureWindow : Window
     private void EnableDestination() => Destination.IsEnabled = BrowseDestination.IsEnabled = DirectDestination.IsEnabled = running == null && ListOnly.IsChecked != true;
 
     private string SelectedBrowser => CourseCapture.Browsers[Math.Max(0, Browser.SelectedIndex)];
+
+    private void CurrentFirefoxClick(object sender, RoutedEventArgs e)
+    {
+        try { CourseCapture.OpenFirefoxCurrentProfile(Url.Text); Close(); }
+        catch (Exception ex) when (ex is FormatException or IOException or Win32Exception) { Message.Text = ex.Message; }
+    }
 
     private void CopySetupClick(object sender, RoutedEventArgs e)
     {
@@ -63,7 +79,9 @@ public partial class CaptureWindow : Window
 
     private void SetRunning(bool value)
     {
-        StartButton.IsEnabled = Url.IsEnabled = Browser.IsEnabled = NumberModules.IsEnabled = OpenBrowser.IsEnabled = !value;
+        StartButton.IsEnabled = Url.IsEnabled = Browser.IsEnabled = NumberModules.IsEnabled = !value;
+        CurrentFirefox.IsEnabled = !value;
+        OpenBrowser.IsEnabled = !value && CourseCapture.SupportsOpenBrowser(SelectedBrowser);
         ListOnly.IsEnabled = !value && hasLessons; EnableDestination();
         CloseButton.Content = value ? "Parar" : "Fechar";
         Progress.IsIndeterminate = value;

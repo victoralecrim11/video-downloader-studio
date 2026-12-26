@@ -166,6 +166,7 @@ jobs:
           grep -Fx "pkgver = $RELEASE_VERSION-1" "$work/arch-info"
           grep -Fx "arch = x86_64" "$work/arch-info"
           (cd "$work/win/video-downloader-capture-chrome-edge"; zip -qr "$work/release/video-downloader-capture-chrome-edge.zip" .)
+          (cd "$work/win/video-downloader-capture-firefox-unsigned"; zip -qr "$work/release/video-downloader-capture-firefox-unsigned.zip" .)
           test -s "$work/win/Studio-license-evidence-windows/inventory.json"
           test -s "$work/linux/Studio-license-evidence-linux/inventory.json"
           mkdir "$work/notices"
@@ -194,10 +195,10 @@ jobs:
             fi
           fi
           (cd "$work/notices"; zip -qr "$work/release/THIRD-PARTY-NOTICES.zip" .)
-          (cd "$work/release"; sha256sum video-downloader-studio-* video-downloader-capture-chrome-edge.zip THIRD-PARTY-NOTICES.zip > SHA256SUMS.txt)
+          (cd "$work/release"; sha256sum video-downloader-studio-* video-downloader-capture-chrome-edge.zip video-downloader-capture-firefox-unsigned.zip THIRD-PARTY-NOTICES.zip > SHA256SUMS.txt)
           (cd "$work/release"; sha256sum -c SHA256SUMS.txt)
           test -z "$(find "$work/release" -maxdepth 1 -name 'CourseDownloader*' -print -quit)"
-          for name in video-downloader-studio-win-x64-single.exe video-downloader-studio-win-x64-multi.zip video-downloader-studio-linux-x64-single video-downloader-studio-linux-x64.tar.gz video-downloader-studio-linux-x64.pkg.tar.zst video-downloader-studio-linux-amd64.deb video-downloader-capture-chrome-edge.zip; do
+          for name in video-downloader-studio-win-x64-single.exe video-downloader-studio-win-x64-multi.zip video-downloader-studio-linux-x64-single video-downloader-studio-linux-x64.tar.gz video-downloader-studio-linux-x64.pkg.tar.zst video-downloader-studio-linux-amd64.deb video-downloader-capture-chrome-edge.zip video-downloader-capture-firefox-unsigned.zip; do
             test -s "$work/release/$name"
           done
           if [[ "$PREPARE_ONLY" == true ]]; then

@@ -52,11 +52,17 @@ internal static class CourseCaptureTests
         check(weights.Module > weights.Title && LibraryColumns.Weights([]) == (LibraryColumns.DefaultTitle, LibraryColumns.DefaultModule)
               && LibraryColumns.Weights([new(1, "Uma aula", "u")]).Module < 2,
             "Library table gives the long module column room instead of leaving a gap after short titles");
-        var args = CourseCapture.Arguments("s.js", new("https://x/aula/1 ", "firefox"), "out.json");
+        var args = CourseCapture.Arguments("s.js", new("https://x/aula/1 ", "invalid"), "out.json");
         check(args.SequenceEqual(["s.js", "https://x/aula/1", "--login", "--eventos", "--parar-pela-entrada", "--saida", "out.json", "--navegador", "chrome", "--navegador-aberto"]),
             "Capture runs with login, events, the open browser first, Chrome and always keeps the modules");
         check(CourseCapture.Arguments("s.js", new("https://x", "msedge", UseOpenBrowser: false, ListOnly: true), "o").SequenceEqual(["s.js", "https://x", "--login", "--eventos", "--parar-pela-entrada", "--saida", "o", "--navegador", "msedge", "--somente-lista"]),
             "Capture reads only the module list and skips the open browser only when asked");
+        foreach (var browser in CourseCapture.Browsers)
+        {
+            var actual = CourseCapture.Arguments("s.js", new("https://x", browser), "out");
+            check(actual.Contains(browser) && actual.Contains("--navegador-aberto") == CourseCapture.SupportsOpenBrowser(browser), "Capture browser arguments: " + browser);
+        }
+        check(CourseCapture.BrowserLabels.Length == CourseCapture.Browsers.Length && CourseCapture.OpenBrowserSetupUrl("firefox") == "", "Browser choices and Firefox own profile");
         var open = CourseCapture.ParseEvent("::studio::{\"tipo\":\"navegador\",\"nome\":\"Microsoft Edge\",\"aberto\":true,\"motivo\":\"\"}");
         var own = CourseCapture.ParseEvent("::studio::{\"tipo\":\"navegador\",\"nome\":\"Google Chrome\",\"aberto\":false,\"motivo\":\"sem resposta\"}");
         var reused = CourseCapture.ParseEvent("::studio::{\"tipo\":\"navegador\",\"nome\":\"Google Chrome\",\"aberto\":true,\"abaExistente\":true,\"motivo\":\"\"}");

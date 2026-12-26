@@ -1,4 +1,16 @@
-# Video Downloader Capture — Chrome, Edge e Chromium
+# Video Downloader Capture — Chrome, Edge, Chromium e Firefox
+
+## Firefox (variante de teste)
+
+Use o ZIP `video-downloader-capture-firefox-unsigned.zip` quando estiver disponível na release ou gere a pasta com `python scripts/package-firefox-extension.py artifacts/firefox-extension`. Extraia, abra `about:debugging#/runtime/this-firefox`, selecione **Carregar extensão temporária** e escolha `manifest.json`. Esta variante não é assinada: será removida ao reiniciar o Firefox; instalação permanente exige assinatura Mozilla. Não desative a segurança de extensões.
+
+Para enviar ao Studio no Linux (pacote instalado), registre o host por usuário:
+
+```bash
+bash /opt/course-downloader-studio/register-native-host-linux.sh firefox video-downloader-capture@victoralecrim11.github.io /opt/course-downloader-studio/CourseDownloaderStudio.Avalonia
+```
+
+No Windows: `./scripts/register-native-host.ps1 -Browser Firefox -ExtensionId video-downloader-capture@victoralecrim11.github.io -ExecutablePath "C:\\Apps\\CourseDownloaderStudio.exe"`. O Firefox usa `allowed_extensions` e exige um Studio atualizado; o Studio antigo v1.1.63 não aceita essa invocação. O uso de Firefox Flatpak/Snap pode requerer integração adicional do host; nesses casos, exporte JSON. O navegador continua pedindo permissão explícita de cada origem. O registro de host não concede acesso às páginas nem instala a extensão.
 
 A versão atual está no `manifest.json` da extensão e no [README](../README.md#funcionalidades). Este guia vale para a 0.4.2 ou mais nova.
 

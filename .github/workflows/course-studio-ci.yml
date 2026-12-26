@@ -54,6 +54,14 @@ jobs:
           name: video-downloader-capture-chrome-edge
           path: extensions/course-downloader-capture/
           if-no-files-found: error
+      - name: Build unsigned Firefox extension
+        run: python scripts/package-firefox-extension.py artifacts/firefox-extension
+      - name: Upload Firefox extension source (unsigned)
+        uses: actions/upload-artifact@v4
+        with:
+          name: video-downloader-capture-firefox-unsigned
+          path: artifacts/firefox-extension/
+          if-no-files-found: error
       - name: Build
         run: dotnet build CourseDownloader.sln -c Release --nologo
       - name: Smoke tests and synthetic FFmpeg compilation

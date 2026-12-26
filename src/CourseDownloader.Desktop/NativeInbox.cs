@@ -12,7 +12,9 @@ internal static class NativeInbox
     private static readonly string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CourseDownloaderStudio", "inbox");
     private static readonly JsonSerializerOptions Options = new() { PropertyNameCaseInsensitive = true };
     private const int MaxBytes = 1024 * 1024;
-    public static bool IsInvocation(string[] args) => args.Any(a => Regex.IsMatch(a, @"^chrome-extension://[a-p]{32}/?$"));
+    public const string FirefoxId = "video-downloader-capture@victoralecrim11.github.io";
+    public static bool IsInvocation(string[] args) => args.Any(a => Regex.IsMatch(a, @"^chrome-extension://[a-p]{32}/?$")) ||
+        (args.Length == 2 && args[1] == FirefoxId && Path.IsPathFullyQualified(args[0]) && Path.GetFileName(args[0]) == "com.coursestudio.capture.json");
     public static void Run(Stream input, Stream output, string? testFolder = null)
     {
         bool ok = false;

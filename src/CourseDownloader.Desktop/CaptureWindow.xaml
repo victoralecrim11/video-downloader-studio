@@ -14,10 +14,12 @@
       <CheckBox x:Name="DirectDestination" Foreground="{DynamicResource StudioText}" Content="Pasta escolhida já é a pasta do curso" Margin="0,8,0,0" ToolTip="Marcado: tudo fica direto na pasta escolhida. Desmarcado: o Studio cria dentro dela uma pasta com o nome do curso."/>
       <WrapPanel Margin="0,8,0,0">
         <TextBlock Foreground="{DynamicResource StudioText}" Text="Navegador" VerticalAlignment="Center" Margin="0,0,8,0"/>
-        <ComboBox x:Name="Browser" MinWidth="180" SelectedIndex="0" AutomationProperties.Name="Navegador"><ComboBoxItem Content="Google Chrome"/><ComboBoxItem Content="Microsoft Edge"/></ComboBox>
+        <ComboBox x:Name="Browser" MinWidth="180" AutomationProperties.Name="Navegador"/>
         <CheckBox x:Name="NumberModules" Foreground="{DynamicResource StudioText}" Content="{x:Static core:CourseCapture.NumberModulesLabel}" IsChecked="True" VerticalAlignment="Center" Margin="20,0,0,0" ToolTip="{x:Static core:CourseCapture.NumberModulesTip}"/>
       </WrapPanel>
       <CheckBox x:Name="ListOnly" Foreground="{DynamicResource StudioText}" Content="{x:Static core:CourseCapture.ListOnlyLabel}" Margin="0,8,0,0" ToolTip="{x:Static core:CourseCapture.ListOnlyTip}" ToolTipService.ShowOnDisabled="True"/>
+      <TextBlock x:Name="BrowserHint" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource StudioText}" Margin="0,4,0,0"/>
+      <Button x:Name="CurrentFirefox" Content="Abrir no Firefox atual (extensão)" Click="CurrentFirefoxClick" HorizontalAlignment="Left" Margin="0,4,0,0"/>
       <CheckBox x:Name="OpenBrowser" Foreground="{DynamicResource StudioText}" Content="{x:Static core:CourseCapture.OpenBrowserLabel}" IsChecked="True" Margin="0,8,0,0" ToolTip="{x:Static core:CourseCapture.OpenBrowserTip}"/>
       <StackPanel x:Name="OpenBrowserSetup" Margin="20,4,0,0">
         <TextBlock Foreground="{DynamicResource StudioText}" TextWrapping="Wrap" FontSize="12" Text="{x:Static core:CourseCapture.OpenBrowserSetup}"/>

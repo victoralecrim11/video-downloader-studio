@@ -26,8 +26,51 @@ const DRM_MARKERS = ["SAMPLE-AES", "com.widevine", "com.apple.streamingkeydelive
   "urn:uuid:edef8ba9", "urn:uuid:9a04f079", "cenc:default_KID"];
 const EXPIRY_KEYS = ["expires", "exp", "expiry", "Expires", "token_expires"];
 const FORMATS = ["mp4", "mkv", "webm", "mp3", "m4a", "opus"];
-const BROWSERS = ["chrome", "msedge", "chromium"];
-const BROWSER_NAMES = { chrome: "Google Chrome", msedge: "Microsoft Edge", chromium: "Chromium" };
+const BROWSERS = ["chrome", "msedge", "firefox", "opera", "brave", "vivaldi", "chromium"];
+const BROWSER_NAMES = { chrome: "Google Chrome", msedge: "Microsoft Edge", firefox: "Firefox", opera: "Opera", brave: "Brave", vivaldi: "Vivaldi", chromium: "Chromium" };
+const supportsOpenBrowser = (name) => name === "chrome" || name === "msedge";
+const defaultProfile = (name) => name === "chrome" ? DEFAULT_PROFILE : DEFAULT_PROFILE + "-" + name;
+
+/** Only native browser executables, never the daily-use profile or Flatpak launcher. */
+function browserExecutable(browser, platform = process.platform, env = process.env) {
+  const names = {
+    opera: ["opera", "opera-stable"],
+    brave: ["brave-browser", "brave-browser-stable", "brave"],
+    vivaldi: ["vivaldi", "vivaldi-stable"],
+    chromium: ["chromium", "chromium-browser"],
+  }[browser];
+  if (!names) return undefined;
+  const candidates = [];
+  if (platform === "win32") {
+    const roots = [env.LOCALAPPDATA, env.ProgramFiles, env["ProgramFiles(x86)"], env.PROGRAMFILES].filter(Boolean);
+    const sub = {
+      opera: ["Programs/Opera/opera.exe", "Opera/opera.exe"],
+      brave: ["BraveSoftware/Brave-Browser/Application/brave.exe"],
+      vivaldi: ["Vivaldi/Application/vivaldi.exe"],
+      chromium: ["Chromium/Application/chrome.exe"],
+    }[browser];
+    for (const root of roots) for (const rel of sub) candidates.push(path.join(root, rel));
+    if (browser === "opera") for (const root of roots) for (const rel of ["Programs/Opera", "Opera"]) {
+      const dir = path.join(root, rel);
+      try {
+        const versions = fs.readdirSync(dir).filter(n => /^\d+(?:\.\d+)+$/.test(n));
+        versions.sort((a,b) => b.localeCompare(a, undefined, { numeric: true }));
+        for (const version of versions) candidates.push(path.join(dir, version, "opera.exe"));
+      } catch { /* Opera not installed here */ }
+    }
+  } else if (platform === "darwin") {
+    const apps = { opera: "Opera", brave: "Brave Browser", vivaldi: "Vivaldi", chromium: "Chromium" };
+    candidates.push(path.join("/Applications", apps[browser] + ".app", "Contents", "MacOS", apps[browser]));
+  } else {
+    for (const dir of (env.PATH || "").split(path.delimiter).filter(Boolean))
+      for (const name of names) candidates.push(path.resolve(dir, name));
+    for (const name of names) candidates.push(path.join("/usr/bin", name), path.join("/usr/local/bin", name));
+  }
+  return candidates.find(file => {
+    try { fs.accessSync(file, fs.constants.X_OK); return fs.statSync(file).isFile(); } catch { return false; }
+  });
+}
+
 /** Tempo para você responder "Permitir" na pergunta que o navegador mostra a cada conexão. */
 const PERMISSION_TIMEOUT = 90_000;
 
@@ -715,13 +758,32 @@ function silenceMedia() {
   window.addEventListener("volumechange", (event) => event.stopImmediatePropagation(), true);
 }
 
+async function ensureFirefox(playwright) {
+  if (fs.existsSync(playwright.firefox.executablePath())) return;
+  log("Preparando o Firefox do Playwright (perfil separado); este download não altera o Firefox instalado.");
+  let cli;
+  for (const name of ["playwright-core", "playwright"]) {
+    try { cli = path.join(path.dirname(require.resolve(name + "/package.json")), "cli.js"); break; } catch {}
+  }
+  if (!cli) throw new Error("Não foi possível localizar o instalador Firefox do Playwright.");
+  const child = require("node:child_process").spawn(process.execPath, [cli, "install", "firefox"], { stdio: ["ignore", "inherit", "inherit"] });
+  closeCapture = async () => { child.kill(); };
+  try {
+    await new Promise((resolve, reject) => {
+      child.once("error", reject);
+      child.once("exit", (code) => code === 0 ? resolve() : reject(new Error("Falha ao instalar o Firefox do Playwright (código " + code + ").")));
+    });
+  } finally { closeCapture = null; }
+  if (!fs.existsSync(playwright.firefox.executablePath())) throw new Error("Firefox do Playwright não encontrado depois da instalação.");
+}
+
 async function launch(playwright, opts) {
   const passThrough = (route) => route.continue();
   let shared = null;
   if (opts.cdp) {
     const browser = await playwright.chromium.connectOverCDP(opts.cdp, { noDefaults: true });
     shared = { browser, context: browser.contexts()[0] || (await browser.newContext()) };
-  } else if (opts.navegadorAberto) {
+  } else if (opts.navegadorAberto && supportsOpenBrowser(opts.navegador)) {
     shared = await connectOpenBrowser(playwright, opts);
   }
   if (shared) {
@@ -748,11 +810,29 @@ async function launch(playwright, opts) {
     } };
   }
   fs.mkdirSync(opts.perfil, { recursive: true });
-  const options = { headless: opts.headless, viewport: null, args: ["--autoplay-policy=no-user-gesture-required", "--mute-audio"] };
-  if (opts.navegador !== "chromium") options.channel = opts.navegador;
-  if (opts.executavel) options.executablePath = opts.executavel;
-  const context = await playwright.chromium.launchPersistentContext(opts.perfil, options);
-  // Com interceptação ativa o Chromium não usa o cache HTTP: as playlists voltam 200, nunca 304.
+  const options = { headless: opts.headless, viewport: null };
+  let browserType = playwright.chromium;
+  if (opts.navegador === "firefox") {
+    await ensureFirefox(playwright);
+    browserType = playwright.firefox;
+    options.firefoxUserPrefs = { "media.autoplay.default": 0, "media.volume_scale": "0.0" };
+  } else {
+    options.args = ["--autoplay-policy=no-user-gesture-required", "--mute-audio"];
+    if (supportsOpenBrowser(opts.navegador) && !opts.executavel) options.channel = opts.navegador;
+    else {
+      const executable = opts.executavel || browserExecutable(opts.navegador);
+      if (executable) options.executablePath = executable;
+      else if (opts.navegador !== "chromium" || !fs.existsSync(browserType.executablePath()))
+        throw new Error(BROWSER_NAMES[opts.navegador] + " não encontrado. Instale o navegador nativo ou informe --executavel com seu caminho.");
+    }
+  }
+  let context;
+  try { context = await browserType.launchPersistentContext(opts.perfil, options); }
+  catch (error) {
+    if (opts.navegador === "firefox") throw new Error("Não foi possível abrir o Firefox do Playwright. Confira as bibliotecas do sistema e o download do navegador. " + error.message);
+    throw error;
+  }
+  // Interceptação limitada às playlists; não desabilita os controles de acesso.
   await context.route(MEDIA_URL, passThrough);
   const page = context.pages()[0] || (await context.newPage());
   return { context, page, source: context, close: () => context.close() };
@@ -872,8 +952,8 @@ Captura a lista de aulas e os links HLS/DASH de um curso e gera o JSON do Video 
   --saida ARQUIVO          Arquivo JSON de saída (padrão: <curso>.json na pasta atual)
   --aulas 1-5,8,10-        Quais aulas capturar, pela posição na lista (padrão: todas)
   --login                  Espera (até 15 min) você fazer login e abrir uma aula com a lista visível
-  --perfil PASTA           Pasta do perfil do navegador (padrão: ${DEFAULT_PROFILE})
-  --navegador NOME         chrome (padrão), msedge ou chromium
+  --perfil PASTA           Perfil separado por navegador (Chrome: ${DEFAULT_PROFILE})
+  --navegador NOME         chrome (padrão), msedge, firefox, opera, brave, vivaldi ou chromium
   --executavel CAMINHO     Caminho de um Chromium/Chrome específico
   --navegador-aberto       Usa o Chrome ou o Edge já aberto e logado, se a depuração remota estiver ativada nele
                            (chrome://inspect/#remote-debugging); senão, abre a janela com o perfil próprio
@@ -916,15 +996,16 @@ function parseCli(argv) {
   };
   const navegador = values.navegador || "chrome";
   if (!BROWSERS.includes(navegador)) throw new Error(`--navegador: use ${BROWSERS.join(", ")}.`);
+  if (navegador === "firefox" && (values.cdp || values.executavel)) throw new Error("O Firefox usa a versão do Playwright; não aceita CDP nem o executável do Firefox comum.");
   if (values.formato && !FORMATS.includes(values.formato)) throw new Error(`--formato: use ${FORMATS.join(", ")}.`);
   return {
     url: positionals[0], curso: values.curso, saida: values.saida, aulas: values.aulas, login: !!values.login,
-    perfil: path.resolve(values.perfil || DEFAULT_PROFILE), navegador, executavel: values.executavel, cdp: values.cdp,
+    perfil: path.resolve(values.perfil || defaultProfile(navegador)), navegador, executavel: values.executavel, cdp: values.cdp,
     headless: !!values.headless, tempo: number("tempo", 25), tempoLista: number("tempo-lista", undefined), pausa: number("pausa", 1),
     seletorAulas: values["seletor-aulas"], seletorModulos: values["seletor-modulos"], expandirModulos: !!values["expandir-modulos"],
     tituloDaPagina: !!values["titulo-da-pagina"], formato: values.formato, somenteLista: !!values["somente-lista"], semModulos: !!values["sem-modulos"],
     eventos: !!values.eventos, soEstaPagina: !!values["so-esta-pagina"],
-    navegadorAberto: !!values["navegador-aberto"], pararPelaEntrada: !!values["parar-pela-entrada"],
+    navegadorAberto: !!values["navegador-aberto"] && supportsOpenBrowser(navegador), pararPelaEntrada: !!values["parar-pela-entrada"],
   };
 }
 
@@ -951,7 +1032,7 @@ async function main(argv = process.argv.slice(2)) {
 module.exports = {
   mediaKind, sameMediaPath, isMasterPlaylist, hasDrm, pickHeaders, cookieHeader, tokenExpiry, normalizeTitle,
   courseFromTitle, parseRange, buildManifest, cleanModules, safeFileName, parseCli, main, EVENT_PREFIX, pageModule, sameCourse, moduleKey, orderModules,
-  userDataDir, activePort, openBrowsers, sameSite, tabRank, courseModules,
+  userDataDir, activePort, openBrowsers, sameSite, tabRank, courseModules, browserExecutable, defaultProfile, supportsOpenBrowser,
 };
 
 if (require.main === module) {
