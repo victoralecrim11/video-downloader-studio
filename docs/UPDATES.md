@@ -34,12 +34,12 @@ Após baixar, o botão **Instalar atualização** fica habilitado nos formatos s
 | --- | --- |
 | Windows EXE único | Substituição pelo PowerShell e backup do executável anterior na mesma pasta, usando File.Replace. |
 | Arch/CachyOS | Terminal gráfico com sudo pacman -U; exige consentimento e autenticação normais do sistema. |
-| Debian/Ubuntu/Kubuntu | Terminal gráfico com sudo apt install; exige consentimento e autenticação normais do sistema. |
+| Debian/Ubuntu/Kubuntu/Mint | Terminal gráfico com sudo apt install; exige consentimento e autenticação normais do sistema. |
 | Fedora (RPM) | Não instala: a consulta informa se há versão nova e mostra o comando `sudo dnf upgrade --refresh video-downloader-studio`. |
 | AppImage | Substituição do arquivo e backup ao lado do original, sem sudo. |
 | Windows ZIP / Linux TAR.GZ | Extração em uma pasta nova `CourseDownloaderStudio-VERSÃO` ao lado do pacote baixado; preserva a instalação anterior. O Studio exibe o caminho do novo executável. |
 
-Para Arch e DEB, o Studio abre o primeiro terminal gráfico encontrado entre Konsole (KDE, Kubuntu), GNOME Terminal, Ptyxis (padrão no Fedora 41+ e Ubuntu 25.10+), GNOME Console (kgx), Xfce Terminal e xterm.
+Para Arch e DEB, o Studio abre o primeiro terminal gráfico encontrado entre Konsole (KDE, Kubuntu), GNOME Terminal, Ptyxis (padrão no Fedora 41+ e Ubuntu 25.10+), GNOME Console (kgx), Xfce Terminal, MATE Terminal e xterm. Se nenhum deles existir, usa o terminal padrão do sistema (`x-terminal-emulator`, presente no Debian, Ubuntu e Linux Mint).
 
 O instalador tenta reabrir o Studio depois de uma atualização bem-sucedida dos formatos de substituição e gerenciador de pacotes. Em caso de falha, mantenha a versão anterior e confira a saída. Nos formatos Arch/DEB, a transação substitui o pacote antigo e remove os arquivos obsoletos gerenciados pelo pacote; dependências compartilhadas e dados pessoais são preservados. No próximo início, os instaladores obsoletos do cache automático são removidos; pacotes salvos manualmente, backups de segurança e dados pessoais não são apagados. A instalação nunca ignora regras de assinatura do gerenciador de pacotes nem tenta obter privilégios silenciosamente. Se não houver terminal compatível, se o destino estiver protegido ou se o fechamento for cancelado, use a instalação manual. Em EXE/AppImage, preserve o backup até confirmar o funcionamento da nova versão; não há rollback automático após a inicialização. Pacotes Arch/DEB dependem dos mecanismos da distribuição para recuperação. Não são alterados vídeos, configurações ou credenciais pessoais.
 

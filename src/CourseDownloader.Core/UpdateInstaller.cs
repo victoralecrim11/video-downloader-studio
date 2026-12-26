@@ -127,12 +127,13 @@ public static class UpdateInstaller
         return psi;
     }
 
-    // Konsole (KDE/Kubuntu), GNOME Terminal, Ptyxis (padrão do Fedora 41+ e Ubuntu 25.10+), GNOME Console, Xfce e xterm.
-    internal static readonly string[] LinuxTerminals=["/usr/bin/konsole","/usr/bin/gnome-terminal","/usr/bin/ptyxis","/usr/bin/kgx","/usr/bin/xfce4-terminal","/usr/bin/xterm"];
+    // Konsole (KDE/Kubuntu), GNOME Terminal, Ptyxis (padrão do Fedora 41+ e Ubuntu 25.10+), GNOME Console, Xfce, MATE (Linux Mint MATE) e xterm.
+    // x-terminal-emulator é o terminal padrão do Debian/Ubuntu/Mint: cobre os que não estão na lista e fica por último.
+    internal static readonly string[] LinuxTerminals=["/usr/bin/konsole","/usr/bin/gnome-terminal","/usr/bin/ptyxis","/usr/bin/kgx","/usr/bin/xfce4-terminal","/usr/bin/mate-terminal","/usr/bin/xterm","/usr/bin/x-terminal-emulator"];
     internal static string TerminalExecFlag(string terminal)=>Path.GetFileName(terminal) switch
     {
         "gnome-terminal" or "ptyxis" or "kgx" => "--",
-        "xfce4-terminal" => "-x",
+        "xfce4-terminal" or "mate-terminal" => "-x",
         _ => "-e"
     };
 
