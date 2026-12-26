@@ -40,7 +40,7 @@ if command -v dpkg-deb >/dev/null; then
  dpkg-deb -f "$work/out/video-downloader-studio_7.8.9-1_amd64.deb" Breaks | grep -F "course-downloader-studio (<< 7.8.9-1)"
  dpkg-deb -c "$work/out/video-downloader-studio_7.8.9-1_amd64.deb" | grep -F "video-downloader-studio -> course-downloader-studio"
  depends=$(dpkg-deb -f "$work/out/video-downloader-studio_7.8.9-1_amd64.deb" Depends)
- for dep in 'libicu76 | libicu74 | libicu72' 'libssl3t64 | libssl3' libkrb5-3 zlib1g libstdc++6; do grep -Fq "$dep" <<< "$depends"; done
+ for dep in 'libicu78 | libicu76 | libicu74 | libicu72' 'libssl3t64 | libssl3' libkrb5-3 zlib1g libstdc++6 ffmpeg libsecret-tools; do grep -Fq "$dep" <<< "$depends"; done
  bash scripts/package-linux.sh deb "$work/fixture.tar.gz" "$work/review" 7.8.9 "$commit"
  test -s "$work/review/video-downloader-studio_7.8.9-1_amd64.deb"
  if bash scripts/package-linux.sh deb "$work/fixture.tar.gz" "$work/review" 7.8.8 "$commit"; then echo 'Accepted mismatched release version'; exit 1; fi

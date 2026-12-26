@@ -42,7 +42,7 @@ Replaces: course-downloader-studio (<< $version-1)
 Suggests: yt-dlp
 Architecture: amd64
 Maintainer: Video Downloader Studio contributors
-Depends: ffmpeg, libsecret-tools, libx11-6, libxext6, libxrandr2, libxi6, libxcursor1, libice6, libsm6, libfontconfig1, fonts-dejavu-core, libgl1, libc6, libgcc-s1, libstdc++6, libicu76 | libicu74 | libicu72, libssl3t64 | libssl3, libkrb5-3, zlib1g
+Depends: ffmpeg, libsecret-tools, libx11-6, libxext6, libxrandr2, libxi6, libxcursor1, libice6, libsm6, libfontconfig1, fonts-dejavu-core, libgl1, libc6, libgcc-s1, libstdc++6, libicu78 | libicu76 | libicu74 | libicu72, libssl3t64 | libssl3, libkrb5-3, zlib1g
 Description: Video Downloader Studio experimental Avalonia edition
  Linux preview for authorized media and local libraries.
 CONTROL
