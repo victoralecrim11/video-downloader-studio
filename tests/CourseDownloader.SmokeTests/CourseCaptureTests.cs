@@ -63,6 +63,13 @@ internal static class CourseCaptureTests
             check(actual.Contains(browser) && actual.Contains("--navegador-aberto") == CourseCapture.SupportsOpenBrowser(browser), "Capture browser arguments: " + browser);
         }
         check(CourseCapture.BrowserLabels.Length == CourseCapture.Browsers.Length && CourseCapture.OpenBrowserSetupUrl("firefox") == "", "Browser choices and Firefox own profile");
+        var firefoxArgs = CourseCapture.Arguments("s.js", new("https://x", "firefox", UseOpenBrowser: true), "out");
+        check(firefoxArgs.SequenceEqual(["s.js", "https://x", "--login", "--eventos", "--parar-pela-entrada", "--saida", "out", "--navegador", "firefox"]),
+            "Firefox capture always uses the built-in Playwright scraper with login, never the current browser session");
+        var firefoxHint = CourseCapture.BrowserHint("firefox");
+        check(firefoxHint.Contains("Playwright", StringComparison.Ordinal) && firefoxHint.Contains("perfil", StringComparison.OrdinalIgnoreCase) &&
+              !firefoxHint.Contains("extensão", StringComparison.OrdinalIgnoreCase) && !firefoxHint.Contains("Abrir no Firefox atual", StringComparison.OrdinalIgnoreCase),
+            "Firefox dialog explains the persistent separate profile without the legacy extension shortcut");
         var open = CourseCapture.ParseEvent("::studio::{\"tipo\":\"navegador\",\"nome\":\"Microsoft Edge\",\"aberto\":true,\"motivo\":\"\"}");
         var own = CourseCapture.ParseEvent("::studio::{\"tipo\":\"navegador\",\"nome\":\"Google Chrome\",\"aberto\":false,\"motivo\":\"sem resposta\"}");
         var reused = CourseCapture.ParseEvent("::studio::{\"tipo\":\"navegador\",\"nome\":\"Google Chrome\",\"aberto\":true,\"abaExistente\":true,\"motivo\":\"\"}");
