@@ -111,6 +111,16 @@ Depois de um download realmente concluído, o Studio grava sua URL original em %
 Após mover um MP4 concluído para seu destino final, o Studio remove a pasta de trabalho daquela aula. A pasta .incompletos é excluída automaticamente quando fica vazia. Ao encerrar a fila, o Studio também remove subpastas temporárias vazias nos destinos utilizados. Fragmentos de downloads interrompidos, falhos ou cancelados são preservados para possíveis novas tentativas, assim como arquivos antigos não identificados com segurança. Caso sobrem arquivos ou a limpeza seja bloqueada, a situação aparece no resumo. Nenhum MP4 final é removido por essa rotina.
 
 
+## Mudar a ordem das aulas
+
+A ordem da tabela é a ordem dos downloads e da união. Para mudar, selecione uma ou várias aulas (Ctrl ou Shift) e:
+
+- arraste pela alça **≡**, no começo da linha: a linha azul mostra onde elas vão ficar, e a tabela rola sozinha perto da borda;
+- use Alt+Seta para cima ou para baixo, ou os botões **Subir** e **Descer**;
+- digite um número e clique em **Mover para o nº**, útil em listas longas.
+
+As aulas são renumeradas e a nova ordem fica guardada com a tabela. Arquivos já baixados não são renomeados nem baixados de novo: cada aula continua ligada ao seu vídeo, mesmo com o número antigo no nome. Os próximos downloads usam o número novo. Um MP4 único que já existe não é refeito; para gerar na nova ordem, mova ou renomeie o arquivo de .compilados. Durante um download ou uma união, a ordem fica bloqueada.
+
 ## Formatos de saída e compilação de vídeos
 Na biblioteca, escolha MP4 por aula (original), MP4 único por módulo ou MP4 único do curso. O modo padrão permanece individual. Os downloads continuam usando a fila existente, inclusive concorrência ilimitada se escolhida. Nos modos de compilação, o Studio só inicia a junção após todas as aulas da lista estarem concluídas ou presentes. Se houver falha ou cancelamento, a junção não inicia. Para MP4 já baixados, escolha o modo desejado e clique Unir vídeos existentes; a opção Editar só seleção permite compilar um subconjunto. Nenhuma URL é necessária para organizar os arquivos locais.
 Ao baixar com MP4 único (por módulo ou do curso), as aulas são temporárias: ficam na subpasta .aulas do curso, são unidas quando todas terminam e saem módulo a módulo, depois que o MP4 unido tem a duração e o final conferidos. Sobram só os MP4 em .compilados. Marque **Manter também as aulas separadas** para ficar com os dois. Em falha ou cancelamento, .aulas é mantida e o próximo Baixar continua de onde parou; se você mudar para MP4 por aula, elas passam para a pasta do curso. Vídeos que já estavam na pasta entram na união, mas nunca são apagados. Módulos que já têm MP4 em .compilados não são baixados nem refeitos: para gerar de novo, mova ou renomeie o arquivo.

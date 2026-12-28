@@ -6,6 +6,19 @@ public sealed record VideoMatch(string Path, bool Exact, string Title);
 
 public static class ExistingVideos
 {
+    private static readonly StringComparer PathComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+
+    /// <summary>Arquivos já ligados a uma aula da tabela. Depois de mudar a ordem, o número no nome pode coincidir com o de outra aula.</summary>
+    public static HashSet<string> Owned(IEnumerable<string?> paths) => paths.OfType<string>().ToHashSet(PathComparer);
+
+    /// <summary>Impede que uma aula seja dada como baixada por causa de um arquivo de mesmo nome que é de outra.</summary>
+    public static void EnsureNotOwned(string folder, Lesson lesson, IReadOnlySet<string> owned, string extension)
+    {
+        var target = Path.Combine(folder, CourseManifest.FileStem(lesson) + extension);
+        if (owned.Contains(target) && IsUsable(target))
+            throw new FormatException($"Aula {lesson.Ordem}: o arquivo \"{Path.GetFileName(target)}\" já é de outra aula da tabela. Mude o título de uma das duas para baixar.");
+    }
+
     public static bool IsUsable(string path) => File.Exists(path) && new FileInfo(path).Length > 0;
 
     /// <summary>Arquivo da aula: na organização escolhida (soltas ou em subpastas por módulo) ou, se já foi baixado na outra, onde ele está.
@@ -22,13 +35,14 @@ public static class ExistingVideos
         return IsUsable(temporary) ? temporary : expected;
     }
 
-    public static VideoMatch? Find(string root, CourseManifest manifest, Lesson lesson, bool direct = false, string extension = ".mp4")
+    /// <param name="owned">Arquivos ligados a outras aulas, que não servem para esta.</param>
+    public static VideoMatch? Find(string root, CourseManifest manifest, Lesson lesson, bool direct = false, string extension = ".mp4", IReadOnlySet<string>? owned = null)
     {
         var target = Locate(root, manifest, lesson, direct, extension);
-        if (IsUsable(target)) return new(target, true, lesson.Titulo);
+        if (IsUsable(target) && owned?.Contains(target) != true) return new(target, true, lesson.Titulo);
         // Only inspect the selected module directory. Never match by ordinal across unrelated modules.
         var folder = manifest.Destination(root, lesson, direct);
-        var candidates = Candidates(folder, lesson.Ordem, extension);
+        var candidates = Candidates(folder, lesson.Ordem, extension).Where(p => owned?.Contains(p) != true).ToList();
         if (candidates.Count != 1) return null;
         var candidate = candidates[0];
         var title = Regex.Replace(Path.GetFileNameWithoutExtension(candidate), @"^\d+\s*-\s*", "");

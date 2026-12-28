@@ -45,7 +45,7 @@ internal sealed class LessonRow(Lesson lesson, string? path = null) : INotifyPro
     private void Notify() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
 }
 
-public sealed class StudioWindow : Window
+public sealed partial class StudioWindow : Window
 {
     private readonly ObservableCollection<LessonRow> rows = [];
     private bool destinationReady,scanningDestination,localLibraryLoaded;
@@ -493,6 +493,7 @@ public sealed class StudioWindow : Window
             focusLibrary,hideLibrary,removeDuplicateUrls
         }};
         var tableOptions=new WrapPanel{Children={showUrl,showTelemetry,followDownload}};
+        tableOptions.Children.AddRange(MoveControls());
         ToolTip.SetTip(showUrl,"Mostra o endereço de origem de cada aula.");
         ToolTip.SetTip(showTelemetry,"Exibe velocidade e tempo restante estimado.");
         ToolTip.SetTip(direct,"Marque se a pasta de destino já corresponde ao curso; evita criar outra pasta com o nome do curso.");
@@ -522,7 +523,8 @@ public sealed class StudioWindow : Window
         libraryUpper=new ScrollViewer{AllowAutoHide=false,VerticalAlignment=VerticalAlignment.Top,HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,VerticalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
             Content=new StackPanel{Children={settingsScroll,tools}}};
         library.Children.Add(libraryUpper);
-        var tableArea=new Grid{Margin=new Thickness(0,6,0,6),MinHeight=MinimumTableHeight-12,Children={list,emptyLibrary}};
+        var tableArea=new Grid{Margin=new Thickness(0,6,0,6),MinHeight=MinimumTableHeight-12,Children={list,emptyLibrary,dropLine}};
+        SetUpLessonOrder();
         libraryTableArea=tableArea;Grid.SetRow(tableArea,2);library.Children.Add(tableArea);
         Grid.SetRow(bottom,3);library.Children.Add(bottom);
         library.SizeChanged+=(_,_)=>ResizeLibrarySettings();
@@ -661,6 +663,7 @@ public sealed class StudioWindow : Window
                 MinWidth=star?130:width,IsReadOnly=true};
             list.Columns.Add(col);return col;
         }
+        list.Columns.Add(MoveColumn());
         Text("Ordem",nameof(LessonRow.Order),84);
         titleColumn=Text("Nome da aula",nameof(LessonRow.Title),LibraryColumns.DefaultTitle,true);
         moduleColumn=Text("Módulo da aula",nameof(LessonRow.Module),LibraryColumns.DefaultModule,true);
@@ -844,17 +847,20 @@ public sealed class StudioWindow : Window
             {
                 var manifest=Snapshot(true);
                 var united=UnitedDownloads.FindAny(manifest,selected,direct.IsChecked==true);
+                var owned=OwnedFiles();
                 foreach(var row in rows)
                 {
-                    if(row.LocalPath!=null&&LocalLibrary.IsInside(selected,row.LocalPath)&&ExistingVideos.IsUsable(row.LocalPath)){row.Update("Local",100);continue;}
-                    var match=ExistingVideos.Find(selected,manifest,row.Lesson,direct.IsChecked==true,DownloadExtension);
-                    row.LocalPath=match?.Exact==true?match.Path:null;
-                    if(row.LocalPath==null&&united.ContainsKey(row.Order)){row.Update(UnitedDownloads.UnitedStatus,100);continue;}
-                    row.Update(row.LocalPath!=null?"Local":match!=null?"Possível existente":"Aguardando",row.LocalPath!=null?100:0);
+                    if(Available(row,selected)){row.Update("Local",100);continue;}
+                    var match=ExistingVideos.Find(selected,manifest,row.Lesson,direct.IsChecked==true,DownloadExtension,owned);
+                    // Arquivo em outra pasta continua ligado à aula: ao voltar para ela, o número no nome pode já não ser o mesmo.
+                    if(match?.Exact==true)row.LocalPath=match.Path;else if(row.LocalPath!=null&&!ExistingVideos.IsUsable(row.LocalPath))row.LocalPath=null;
+                    var local=match?.Exact==true;
+                    if(!local&&united.ContainsKey(row.Order)){row.Update(UnitedDownloads.UnitedStatus,100);continue;}
+                    row.Update(local?"Local":match!=null?"Possível existente":"Aguardando",local?100:0);
                 }
-                status.Text=$"{rows.Count} aulas na lista; {rows.Count(r=>r.LocalPath!=null)} MP4 correspondentes. Lista importada preservada.";
+                status.Text=$"{rows.Count} aulas na lista; {rows.Count(r=>r.State=="Local")} MP4 correspondentes. Lista importada preservada.";
             }
-            existingSummary.Text=$"MP4 encontrados: {discovery.Videos.Count} | Correspondências exatas: {rows.Count(r=>r.LocalPath!=null)} | Por ordem (confirmar): {rows.Count(r=>r.State=="Possível existente")}";
+            existingSummary.Text=$"MP4 encontrados: {discovery.Videos.Count} | Correspondências exatas: {rows.Count(r=>r.State=="Local")} | Por ordem (confirmar): {rows.Count(r=>r.State=="Possível existente")}";
             Refresh();SaveDestination();ScheduleTableSave();
         }
         catch(Exception ex) when(ex is IOException or FormatException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
@@ -902,7 +908,8 @@ public sealed class StudioWindow : Window
     private async Task AssociateExisting()
     {
         var manifest=Snapshot(true);var destination=Root();
-        var matches=rows.Where(r=>r.LocalPath==null).Select(r=>(Row:r,Match:ExistingVideos.Find(destination,manifest,r.Lesson,direct.IsChecked==true,DownloadExtension))).Where(x=>x.Match is {Exact:false}).ToList();
+        var owned=OwnedFiles();
+        var matches=rows.Where(r=>!Available(r,destination)).Select(r=>(Row:r,Match:ExistingVideos.Find(destination,manifest,r.Lesson,direct.IsChecked==true,DownloadExtension,owned))).Where(x=>x.Match is {Exact:false}).ToList();
         if(matches.Count==0){ScanDestination();status.Text="Nenhum vídeo com ordem única e título diferente encontrado.";return;}
         var preview=string.Join("\n",matches.Take(12).Select(x=>$"{x.Row.Order}: {x.Row.Title} → {x.Match!.Title}"));
         if(!await ConfirmAction("Associar por ordem","Confirme que os vídeos pertencem às mesmas aulas. Nenhum MP4 será movido.\n"+preview))return;
@@ -1041,7 +1048,7 @@ public sealed class StudioWindow : Window
         // Mover para os módulos cria as subpastas, mesmo que os downloads estejam configurados para ficar soltos.
         if(!keepFolder)manifest=manifest with {SemSubpastas=false};
         var affected=rows.Where(r=>edited.Any(a=>a.Ordem==r.Lesson.Ordem)).ToList();
-        var sources=affected.Where(r=>r.LocalPath!=null).ToDictionary(r=>r.Lesson.Ordem,r=>r.LocalPath!);
+        var sources=affected.Where(r=>renameLocal.IsChecked==true&&Available(r,Root())).ToDictionary(r=>r.Lesson.Ordem,r=>r.LocalPath!);
         if(renameLocal.IsChecked==true&&sources.Count>0)
         {
             if(sources.Count!=affected.Count)throw new FormatException("Selecione somente vídeos locais para renomear/mover.");
@@ -1108,7 +1115,7 @@ public sealed class StudioWindow : Window
 
     private async Task StartDownloads()
     {
-        if(rows.Count>0&&rows.All(r=>r.LocalPath!=null&&!UnitedDownloads.IsTemporary(r.LocalPath)&&ExistingVideos.IsUsable(r.LocalPath)))
+        if(rows.Count>0&&rows.All(r=>Available(r,Root())&&!UnitedDownloads.IsTemporary(r.LocalPath)))
         {
             if(OutputMode!=CompilationMode.Separate){await CompileLocal();return;}
             status.Text="Todos os vídeos já estão disponíveis localmente.";return;
@@ -1144,9 +1151,11 @@ public sealed class StudioWindow : Window
         if(!temporary)ReleaseLessons(manifest,destination,isDirect);
         var united=temporary?UnitedDownloads.Find(manifest,destination,isDirect,mode):[];
         var retryCount=Math.Max(0,retries.SelectedIndex);
-        var ambiguous=manifest.Aulas.Count(a=>!united.ContainsKey(a.Ordem)&&ExistingVideos.Find(destination,manifest,a,isDirect,OutputFormats.Extension(format)) is {Exact:false});
+        var owned=OwnedFiles();var linked=rows.Where(r=>Available(r,destination)).Select(r=>r.Order).ToHashSet();
+        var ambiguous=manifest.Aulas.Count(a=>!united.ContainsKey(a.Ordem)&&!linked.Contains(a.Ordem)&&ExistingVideos.Find(destination,manifest,a,isDirect,OutputFormats.Extension(format),owned) is {Exact:false});
         if(ambiguous>0&&!await ConfirmAction("Vídeos existentes",$"{ambiguous} aula(s) têm possíveis correspondências. Deseja baixar mesmo assim?"))return;
         var pending=rows.Where(r=>!united.ContainsKey(r.Order)&&!Available(r,destination)).ToArray();
+        foreach(var row in pending)ExistingVideos.EnsureNotOwned(UnitedDownloads.Destination(manifest,destination,row.Lesson,isDirect,temporary),row.Lesson,owned,OutputFormats.Extension(format));
         foreach(var row in pending)gates[row]=new DownloadJobGate();
         int historyFailures=0;var connections=DownloadConnections.PerDownload(limit,pending.Length);
         operation=new();Busy(true);var token=operation.Token;
@@ -1246,7 +1255,7 @@ public sealed class StudioWindow : Window
     /// <summary>As aulas guardadas para uma união passam para a pasta do curso, com o histórico de links.</summary>
     private void ReleaseLessons(CourseManifest manifest,string destination,bool isDirect)
     {
-        foreach(var (from,to) in UnitedDownloads.Release(manifest,destination,isDirect))
+        foreach(var (from,to) in UnitedDownloads.Release(manifest,destination,isDirect,rows.Where(r=>r.LocalPath!=null).ToDictionary(r=>r.Order,r=>r.LocalPath!)))
         {
             foreach(var row in rows.Where(r=>r.LocalPath==from)){row.LocalPath=to;history.Save(to,row.Lesson.Url);}
             history.Forget(from);
@@ -1261,9 +1270,9 @@ public sealed class StudioWindow : Window
     private async Task<string> Compile(CourseManifest manifest,string destination,bool isDirect,CompilationMode mode,int height,CancellationToken token,bool wholeList=true)
     {
         var executable=ToolPaths.Resolve(ffmpeg.Text,"ffmpeg");
-        var jobs=UnitedDownloads.Pending(manifest,destination,isDirect,mode,a=>LocalVideo(a,destination));
+        var jobs=UnitedDownloads.Pending(manifest,destination,isDirect,mode,a=>LocalVideo(a,destination),wholeList);
         if(wholeList&&jobs.Count==0)return UnitedDownloads.AlreadyUnited;
-        if(!wholeList&&UnitedDownloads.Find(manifest,destination,isDirect,mode).Count>0)throw new FormatException("Já existe um compilado com o nome previsto. Os originais não serão alterados.");
+        if(!wholeList&&UnitedDownloads.Find(manifest,destination,isDirect,mode,wholeList:false).Count>0)throw new FormatException("Já existe um compilado com o nome previsto. Os originais não serão alterados.");
         var compiling=true;var clean=wholeList&&keepLessons.IsChecked!=true;
         int removed=0,left=0,unverified=0;
         var progress=new Progress<CompilationProgress>(s=>
@@ -1494,9 +1503,10 @@ public sealed class StudioWindow : Window
         Console.WriteLine("PASS: automatic MP4 discovery, output modes, quality, removal and clear table without file deletion");
         if(libraryTools is not StackPanel toolStack||toolStack.Children.Count!=2||toolStack.Margin.Top<10||showUrl.Margin.Right<12||showTelemetry.Margin.Right<12||focusLibrary.MinHeight<36||focusLibrary.CornerRadius.TopLeft<6)throw new InvalidOperationException("Library toolbar spacing/style regression.");
         if(paste.Height<180||list.VerticalScrollBarVisibility!=Avalonia.Controls.Primitives.ScrollBarVisibility.Visible)throw new InvalidOperationException("Import editor or scroll regression.");
-        if(list.Columns.Count!=8||urlColumn?.IsVisible!=false||batchSettings?.IsExpanded!=false||courseSettings?.HorizontalContentAlignment!=HorizontalAlignment.Stretch)throw new InvalidOperationException("Library layout regression.");
+        if(list.Columns.Count!=9||urlColumn?.IsVisible!=false||batchSettings?.IsExpanded!=false||courseSettings?.HorizontalContentAlignment!=HorizontalAlignment.Stretch)throw new InvalidOperationException("Library layout regression.");
         SetManifest(CourseManifest.FromText("Aula A | https://example.com/a.m3u8\nAula B | https://example.com/b.m3u8","Synthetic"));
         if(emptyLibrary.IsVisible||rows.Count!=2||Snapshot().Aulas[1].Ordem!=2)throw new InvalidOperationException("Importação da interface falhou.");
+        VerifyLessonOrder(UpdateLayout);
         if(removeDuplicateUrls.IsChecked!=true||!removeDuplicateUrls.IsVisible)throw new InvalidOperationException("Opção de remover links repetidos ausente.");
         var pasted=paste.Text;paste.Text="https://example.com/a.m3u8\nhttps://example.com/a.m3u8\nhttps://example.com/b.m3u8";ImportPaste();paste.Text=pasted;
         if(rows.Count!=2||!status.Text!.Contains("1 link repetido removido",StringComparison.Ordinal))throw new InvalidOperationException("Importação com link repetido falhou.");

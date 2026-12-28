@@ -130,10 +130,19 @@
         <CheckBox x:Name="ShowDetails" Content="Mostrar URL e telemetria" IsChecked="False" Checked="DetailsChanged" Unchecked="DetailsChanged" Margin="0,0,14,5" VerticalAlignment="Center"/>
         <ToggleButton x:Name="FocusTable" Content="Expandir tabela" Checked="FocusChanged" Unchecked="FocusChanged" Padding="10,5" Margin="0,0,8,5" Background="{DynamicResource StudioActionBlue}" Foreground="White" ToolTip="Oculta configurações para dar mais espaço à tabela."/>
         <Button x:Name="HideTable" Content="Ocultar tabela" Click="HideTableClick" Padding="10,5" Margin="0,0,8,5" Background="{DynamicResource StudioActionPurple}" Foreground="White" ToolTip="Recolhe a tabela para dar espaço às configurações."/>
+        <WrapPanel x:Name="MoveActions">
+          <Button x:Name="MoveUp" Content="{x:Static core:LessonOrder.UpLabel}" Click="MoveUpClick" Padding="10,5" Margin="0,0,8,5" ToolTip="{x:Static core:LessonOrder.UpTip}"/>
+          <Button x:Name="MoveDown" Content="{x:Static core:LessonOrder.DownLabel}" Click="MoveDownClick" Padding="10,5" Margin="0,0,8,5" ToolTip="{x:Static core:LessonOrder.DownTip}"/>
+          <Button x:Name="MoveTo" Content="{x:Static core:LessonOrder.MoveToLabel}" Click="MoveToClick" Padding="10,5" Margin="0,0,4,5" ToolTip="{x:Static core:LessonOrder.MoveToTip}"/>
+          <TextBox x:Name="MoveNumber" Width="56" MaxLength="5" Margin="0,0,8,5" VerticalAlignment="Center" KeyDown="MoveNumberKeyDown" ToolTip="{x:Static core:LessonOrder.MoveToTip}" AutomationProperties.Name="Número da nova posição"/>
+        </WrapPanel>
       </WrapPanel>
 </StackPanel>
     <DataGrid Grid.Row="4" x:Name="LessonGrid" MinHeight="64" CellEditEnding="LessonEditEnding" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" CanUserSortColumns="True" SelectionMode="Extended" SelectionUnit="CellOrRowHeader" SelectionChanged="SelectionChanged" SelectedCellsChanged="CellsChanged" HeadersVisibility="Column" Background="{DynamicResource StudioSurface}" RowBackground="{DynamicResource StudioSurface}" AlternatingRowBackground="{DynamicResource StudioAlternate}" Foreground="{DynamicResource StudioText}" RowHeight="30" EnableRowVirtualization="True" EnableColumnVirtualization="True" ScrollViewer.VerticalScrollBarVisibility="Visible" ScrollViewer.HorizontalScrollBarVisibility="Auto" BorderBrush="{DynamicResource StudioBorder}" HorizontalGridLinesBrush="{DynamicResource StudioBorder}" VerticalGridLinesBrush="{DynamicResource StudioBorder}">
       <DataGrid.Columns>
+        <DataGridTemplateColumn x:Name="MoveColumn" Width="30" MinWidth="30" CanUserResize="False" CanUserSort="False" IsReadOnly="True"><DataGridTemplateColumn.CellTemplate><DataTemplate>
+          <Border Background="Transparent" Cursor="SizeNS" ToolTip="{x:Static core:LessonOrder.HandleTip}"><TextBlock Text="{x:Static core:LessonOrder.HandleText}" FontSize="17" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+        </DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
         <DataGridTextColumn Header="Ordem" Binding="{Binding Ordem, UpdateSourceTrigger=PropertyChanged}" Width="64"/>
         <DataGridTextColumn x:Name="TitleColumn" Header="Nome da aula" Binding="{Binding Titulo, UpdateSourceTrigger=PropertyChanged}" Width="3*" MinWidth="190"/>
         <DataGridTextColumn x:Name="ModuleColumn" Header="Módulo da aula" Binding="{Binding Modulo, UpdateSourceTrigger=PropertyChanged}" Width="*" MinWidth="100"/><DataGridTextColumn x:Name="UrlColumn" Header="URL" Visibility="Collapsed" Binding="{Binding Url, UpdateSourceTrigger=PropertyChanged}" Width="*"/>
@@ -147,6 +156,7 @@
         <DataGridTextColumn x:Name="EtaColumn" Header="Restante" Visibility="Collapsed" Binding="{Binding EtaText, Mode=OneWay}" Width="90" IsReadOnly="True"/>
       </DataGrid.Columns>
     </DataGrid>
+    <Border Grid.Row="4" x:Name="DropLine" Height="3" VerticalAlignment="Top" IsHitTestVisible="False" Visibility="Collapsed" Background="{DynamicResource StudioActionBlue}"/>
     <StackPanel Grid.Row="5" x:Name="LibraryFooter" Margin="0,6,0,0"><ScrollViewer x:Name="LibraryFooterScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel>
       <CheckBox x:Name="Authorized" Content="Tenho autorização para baixar estes vídeos e para executar a ferramenta neste computador." Margin="0,0,0,4"/>
       <ProgressBar x:Name="Progress" Height="8" Minimum="0" Maximum="1"/>
