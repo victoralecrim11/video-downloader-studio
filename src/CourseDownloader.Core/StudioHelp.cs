@@ -34,7 +34,7 @@ public static class StudioHelp
         "Número inicial" => "Número do primeiro módulo gerado.",
         "Aulas por módulo" => "Quantidade de aulas em cada módulo gerado.",
         "Distribuir módulos" => "Selecione aulas e atribua módulos manualmente ou distribua automaticamente por quantidade fixa.",
-        "Exportar JSON" => "Salva a lista de aulas e URLs em JSON; guarde o arquivo com cuidado.",
+        "Exportar JSON" => "Salva a lista de aulas em JSON, com as URLs e os vídeos já baixados da pasta; guarde o arquivo com cuidado.",
         "Selecionar todas" => "Seleciona todas as aulas da tabela.",
         "Remover selecionadas" => "Remove da lista as aulas selecionadas.",
         "Limpar tabela" => "Esvazia a tabela, como limpar um cache. Não apaga vídeos baixados, arquivos nem vídeos do YouTube.",

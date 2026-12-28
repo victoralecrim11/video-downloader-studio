@@ -1353,6 +1353,52 @@ public sealed class StudioWindow : Window
         }
         Console.WriteLine("PASS: library table restored after reopening");
     }
+    /// <summary>Trilhas do catálogo + MP4 da pasta: a tabela e o JSON saem na sequência escolhida e reabrem com os vídeos.</summary>
+    private void VerifyTracks()
+    {
+        void Require(bool ok,string message){if(!ok)throw new InvalidOperationException("Tracks: "+message);}
+        var (oldRoot,oldDirect,oldCourse,oldModule,oldFormat,before)=(root.Text,direct.IsChecked,course.Text,module.Text,downloadFormat.SelectedIndex,rows.Select(r=>r.Lesson).ToList());
+        var folder=Directory.CreateTempSubdirectory("studio-tracks-").FullName;
+        try
+        {
+            var (videos,cache)=CourseTracksFixture.Create(folder);
+            var dialog=new TracksDialog(InstalledVersion,folder,videos,cache);
+            void Pump(Func<bool> done){for(var i=0;i<100&&!done();i++){Avalonia.Threading.Dispatcher.UIThread.RunJobs();Thread.Sleep(20);}}
+            dialog.Show(this);Pump(()=>dialog.Tracks!=null);
+            Require(dialog.Tracks!=null&&!dialog.CanBuild,"last catalog not loaded");
+            CourseTracksFixture.Choose(dialog.Tracks!);dialog.UpdateLayout();
+            var pass=0;Pump(()=>pass++>10);dialog.UpdateLayout();
+            Require(dialog.CanBuild&&dialog.LessonGrid.GetVisualDescendants().OfType<ComboBox>().Count(c=>c.SelectedItem is TrackOption)==5,"file of each lesson not shown");
+            var shots=Environment.GetEnvironmentVariable("COURSE_STUDIO_TEST_SCREENSHOTS");
+            if(!string.IsNullOrWhiteSpace(shots))
+            {
+                Directory.CreateDirectory(shots);
+                using var bitmap=new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize((int)dialog.Bounds.Width,(int)dialog.Bounds.Height),new Vector(96,96));
+                bitmap.Render(dialog);bitmap.Save(Path.Combine(shots,"linux-tracks.png"));
+            }
+            dialog.Build();
+            Require(dialog.Result!=null,"nothing built");
+            LoadTracks(dialog.Result!);
+            void CheckRows(string step)
+            {
+                Require(rows.Select(r=>r.Title).SequenceEqual(CourseTracksFixture.Titles)&&rows.Select(r=>r.Module).SequenceEqual(CourseTracksFixture.Modules)&&rows.Select(r=>r.Order).SequenceEqual([1,2,3,4]),step+": wrong sequence");
+                Require(rows.All(r=>Available(r,Root()))&&direct.IsChecked==true,step+": videos not found");
+            }
+            CheckRows("built");
+            Require(status.Text!.Contains("JSON salvo em",StringComparison.Ordinal),"JSON not saved: "+status.Text);
+            ScanDestination();CheckRows("scan");
+            var json=Path.Combine(folder,CourseTracksFixture.Name+".json");
+            rows.Clear();root.Text=Path.GetTempPath();direct.IsChecked=false;
+            SetManifest(CourseManifest.Import(json));CheckRows("JSON");
+        }
+        finally
+        {
+            root.Text=oldRoot;direct.IsChecked=oldDirect;
+            SetManifest(new CourseManifest(oldCourse??"Curso",oldModule,before));downloadFormat.SelectedIndex=oldFormat;
+            Directory.Delete(folder,true);
+        }
+        Console.WriteLine("PASS: downloaded videos listed in the chosen track sequence, with a JSON that reopens them");
+    }
     /// <summary>Sem lista o botão some; com lista ele abre a prévia, e importar leva as aulas para a tabela.</summary>
     private void VerifyReceivedLists()
     {
@@ -1620,6 +1666,7 @@ public sealed class StudioWindow : Window
             UpdateLayout();
         }
         VerifySavedTable();
+        VerifyTracks();
         VerifyExtraWindow();
         Console.WriteLine("PASS: rounded selected tabs without underline in light/dark themes, spaced controls");
         youtube.VerifyPersistence();youtube.VerifyCleanupUi();youtube.VerifyPlaylistUi();youtube.VerifyUploadUi();

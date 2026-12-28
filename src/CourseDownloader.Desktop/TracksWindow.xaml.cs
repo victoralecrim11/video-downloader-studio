@@ -57,6 +57,8 @@ public partial class TracksWindow : Window
         Filtered(); Refresh();
     }
 
+    internal void Choose() => CourseTracksFixture.Choose(tracks!);
+
     private void Filtered() { if (tracks != null) TrackGrid.ItemsSource = tracks.Visible(Search.Text, ShowAll.IsChecked == true); }
     private void SearchChanged(object sender, RoutedEventArgs e) => Filtered();
 

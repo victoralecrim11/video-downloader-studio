@@ -32,6 +32,17 @@ Requisitos: Node.js 20 ou mais novo (https://nodejs.org). No Linux/macOS, o Stud
 
 Use somente em cursos que você tem direito de acessar. Conteúdo com DRM não é baixável.
 
+## Montar o JSON com vídeos já baixados
+Botão **Montar JSON com vídeos baixados** (Biblioteca, Windows e Linux), para quando os MP4 já estão na pasta, mas sem a lista do curso, ou quando as aulas estão bloqueadas na plataforma:
+
+1. Escolha na Biblioteca a pasta onde estão os vídeos e clique no botão.
+2. Cole o endereço do catálogo (ou de uma trilha), escreva em **Ler só trilhas com** uma parte do nome, como `NLW 15`, e clique em **Ler nomes do site**. O Studio lê só nomes e durações: não abre aula bloqueada nem baixa vídeo. A última leitura fica guardada.
+3. Marque as trilhas. A ordem em que você marca é a sequência do curso; **Subir na sequência** e **Descer na sequência** mudam essa ordem.
+4. Confira o arquivo de cada aula. O Studio compara o título e a duração. Quando há dúvida, a aula pede que você escolha o arquivo, e **Montar JSON** só libera depois disso. Aula sem arquivo na pasta fica de fora.
+5. **Montar JSON** preenche a tabela, com cada trilha como módulo, e salva `<Nome da lista>.json` na própria pasta. Os vídeos não são movidos nem renomeados.
+
+Para unir tudo, escolha **MP4 único do curso** (um arquivo só, na sequência das trilhas) ou **MP4 único por módulo** (um por trilha). O JSON guarda em `arquivo` o caminho de cada vídeo em relação à pasta dele: ao importar esse JSON depois, deixe-o junto dos vídeos.
+
 ## Importar
 TXT UTF-8 (um link por linha, nomes opcionais):
 ```text

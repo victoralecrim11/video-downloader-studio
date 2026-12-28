@@ -103,7 +103,7 @@ public sealed class TrackChoice : INotifyPropertyChanged
     {
         Nome = name; Lessons = lessons;
         int found = lessons.Count(l => l.Match == TrackMatch.Found), doubt = lessons.Count(l => l.Match == TrackMatch.Doubt);
-        Resumo = $"{found} de {lessons.Count} com arquivo" + (doubt > 0 ? $", {doubt} em dúvida" : "");
+        Resumo = $"{found} de {lessons.Count}" + (doubt > 0 ? $", {doubt} em dúvida" : "");
         HasFiles = found + doubt > 0;
     }
     public string Nome { get; }
@@ -263,7 +263,7 @@ public sealed class CourseTracks
                 return new(TrackMatch.Missing, same.Count > 0 ? "Sem esse título na pasta; há arquivo com a mesma duração" : "Sem arquivo na pasta", same);
             }
             if (l.Files.All(f => l.Seconds > 0 && f.Seconds > 0)) return new(TrackMatch.Doubt, "o título confere, mas a duração é outra", l.Files);
-            return l.Files.Count == 1 ? new(TrackMatch.Found, "Título confere; duração não informada", l.Files) : new(TrackMatch.Doubt, "há mais de um com esse título", l.Files);
+            return l.Files.Count == 1 ? new(TrackMatch.Found, "Só o título confere", l.Files) : new(TrackMatch.Doubt, "há mais de um com esse título", l.Files);
         }).ToList();
         // Um arquivo só pode ser de uma aula: o título repetido em outra trilha fica com quem tem a duração dele.
         foreach (var group in Enumerable.Range(0, results.Count).Where(i => results[i].Match == TrackMatch.Found).GroupBy(i => results[i].Files[0].Path).Where(g => g.Count() > 1).ToList())

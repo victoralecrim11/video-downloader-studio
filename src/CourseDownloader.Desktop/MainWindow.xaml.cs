@@ -783,6 +783,37 @@ public partial class MainWindow : Window
         finally { ApplyTheme(original); }
     }
 
+    /// <summary>Trilhas do catálogo + MP4 da pasta: a tabela e o JSON saem na sequência escolhida e reabrem com os vídeos.</summary>
+    private void VerifyTracks()
+    {
+        void Require(bool ok, string message) { if (!ok) throw new InvalidOperationException("Tracks: " + message); }
+        var folder = Directory.CreateTempSubdirectory("studio-tracks-").FullName;
+        var (root, direct, course, module) = (Destination.Text, DirectDestination.IsChecked, CourseName.Text, ModuleName.Text);
+        try
+        {
+            var (videos, cache) = CourseTracksFixture.Create(folder);
+            var dialog = new TracksWindow(InstalledVersion, folder, videos, cache) { Owner = this, ShowInTaskbar = false };
+            // ShowDialog, como no uso real: Montar JSON fecha a janela pelo DialogResult.
+            dialog.ContentRendered += (_, _) => Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, new Action(() => WindowsUiRegression.VerifyTracks(dialog)));
+            Require(dialog.ShowDialog() == true && dialog.Result != null, "nothing built. " + WindowsUiRegression.TracksFailure);
+            LoadTracks(dialog.Result!);
+            void CheckRows(string step)
+            {
+                Require(rows.Select(r => r.Titulo).SequenceEqual(CourseTracksFixture.Titles) && rows.Select(r => r.Modulo).SequenceEqual(CourseTracksFixture.Modules) && rows.Select(r => r.Ordem).SequenceEqual([1, 2, 3, 4]), step + ": wrong sequence");
+                Require(rows.All(r => r.LocalPath != null && r.Status == "Já existe (local)") && Direct, step + ": videos not found");
+            }
+            CheckRows("built");
+            Require(Summary.Text.Contains("JSON salvo em", StringComparison.Ordinal), "JSON not saved: " + Summary.Text);
+            rows.Clear(); Destination.Text = Path.GetTempPath(); DirectDestination.IsChecked = false;
+            LoadManifest(CourseManifest.Import(Path.Combine(folder, CourseTracksFixture.Name + ".json"))); CheckRows("JSON");
+        }
+        finally
+        {
+            rows.Clear(); (Destination.Text, DirectDestination.IsChecked, CourseName.Text, ModuleName.Text) = (root, direct, course, module);
+            Directory.Delete(folder, true);
+        }
+    }
+
     // Usa o destino de OLE registrado no Windows, o mesmo que o Explorador chama ao soltar um arquivo.
     private void VerifyFileDrop()
     {
@@ -885,6 +916,7 @@ public partial class MainWindow : Window
         ((YouTubeImportPanel)YouTubeDownloadsTab.Content).VerifyUi();
         StudioTabs.SelectedIndex=0;UpdateLayout();
         VerifyDialogThemes();
+        VerifyTracks();
         WindowsUiRegression.TabShortcuts(this,StudioTabs,CourseName);
         VerifyFileDrop();
         if (SelectedCompilation != CompilationMode.Separate) throw new InvalidOperationException("Default download mode changed.");
