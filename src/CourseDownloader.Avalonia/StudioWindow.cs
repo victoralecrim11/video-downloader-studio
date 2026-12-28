@@ -1378,6 +1378,11 @@ public sealed partial class StudioWindow : Window
             CourseTracksFixture.Choose(dialog.Tracks!);dialog.UpdateLayout();
             var pass=0;Pump(()=>pass++>10);dialog.UpdateLayout();
             Require(dialog.CanBuild&&dialog.LessonGrid.GetVisualDescendants().OfType<ComboBox>().Count(c=>c.SelectedItem is TrackOption)==5,"file of each lesson not shown");
+            foreach(var line in dialog.Lines)
+            {
+                var boxes=line.Select(c=>new Rect(c.TranslatePoint(new Point(),dialog)!.Value,c.Bounds.Size)).ToList();
+                Require(boxes.All(b=>Math.Abs(b.Top-boxes[0].Top)<1&&Math.Abs(b.Height-boxes[0].Height)<1),"misaligned controls: "+string.Join(" | ",boxes));
+            }
             var shots=Environment.GetEnvironmentVariable("COURSE_STUDIO_TEST_SCREENSHOTS");
             if(!string.IsNullOrWhiteSpace(shots))
             {

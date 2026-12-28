@@ -35,10 +35,13 @@ internal sealed class TracksDialog : Window
     private readonly TextBox listName=new();
     private readonly TextBlock message=new(){TextWrapping=TextWrapping.Wrap};
     private readonly Button build=Action("Montar JSON","green");
+    private readonly Button cancel=Action("Cancelar","red");
     public CourseManifest? Result{get;private set;}
     internal bool CanBuild=>build.IsEnabled;
     internal CourseTracks? Tracks=>tracks;
     internal DataGrid LessonGrid=>lessonGrid;
+    /// <summary>Controles de cada linha, que devem ficar alinhados (conferido em --verify-ui).</summary>
+    internal Control[][] Lines=>[[url,filter,browser,read],[listName,cancel,build]];
 
     private static Button Action(string text,string color)
     {
@@ -61,6 +64,9 @@ internal sealed class TracksDialog : Window
         ToolTip.SetTip(filter,CourseTracks.FilterTip);ToolTip.SetTip(listName,CourseTracks.NameTip);
         message.Text=CourseTracks.FolderSummary(folder,videos.Count);
         read.IsEnabled=up.IsEnabled=down.IsEnabled=build.IsEnabled=false;read.VerticalAlignment=VerticalAlignment.Bottom;
+        // Controles de uma mesma linha com a mesma altura: assim os botões alinham com os campos.
+        foreach(var c in new Control[]{url,filter,browser,read}){c.MinHeight=0;c.Height=38;c.Margin=new Thickness(0);}
+        foreach(var c in new TextBox[]{url,filter,listName,search})c.VerticalContentAlignment=VerticalAlignment.Center;
         Avalonia.Controls.Grid.SetColumn(read,3);
         var source=new Grid{ColumnDefinitions=new ColumnDefinitions("*,190,Auto,Auto"),ColumnSpacing=10,Children={
             Field("Endereço do catálogo ou da trilha",url,0),Field("Ler só trilhas com",filter,1),Field("Navegador",browser,2),read}};
@@ -89,15 +95,15 @@ internal sealed class TracksDialog : Window
         var rightTitle=new TextBlock{Text="2. Confira o arquivo de cada aula",FontWeight=FontWeight.SemiBold,Margin=new Thickness(0,0,0,6)};
         var right=new DockPanel{Children={rightTitle,lessonGrid}};DockPanel.SetDock(rightTitle,Dock.Top);
         Avalonia.Controls.Grid.SetColumn(right,1);
-        var body=new Grid{ColumnDefinitions=new ColumnDefinitions("5*,10*"),ColumnSpacing=12,Children={left,right}};
+        var body=new Grid{ColumnDefinitions=new ColumnDefinitions("7*,11*"),ColumnSpacing=12,Children={left,right}};
 
-        var cancel=Action("Cancelar","red");cancel.IsCancel=true;cancel.Click+=(_,_)=>Close(false);
-        var nameLabel=new TextBlock{Text="Nome da lista",FontWeight=FontWeight.SemiBold,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,8,0)};
-        DockPanel.SetDock(nameLabel,Dock.Left);
-        var buttons=new StackPanel{Orientation=Orientation.Horizontal,Spacing=10,VerticalAlignment=VerticalAlignment.Bottom,Children={cancel,build}};
-        Avalonia.Controls.Grid.SetColumn(buttons,1);
-        var footer=new Grid{ColumnDefinitions=new ColumnDefinitions("*,Auto"),ColumnSpacing=16,Children={
-            new StackPanel{Spacing=6,Children={new DockPanel{Children={nameLabel,listName}},message}},buttons}};
+        cancel.IsCancel=true;cancel.Click+=(_,_)=>Close(false);
+        var nameLabel=new TextBlock{Text="Nome da lista",FontWeight=FontWeight.SemiBold,VerticalAlignment=VerticalAlignment.Center};
+        Control[] line=[nameLabel,listName,cancel,build];
+        for(var n=0;n<line.Length;n++)Avalonia.Controls.Grid.SetColumn(line[n],n);
+        foreach(var c in line.Skip(1)){c.MinHeight=0;c.Height=40;c.Margin=new Thickness(0);}
+        Avalonia.Controls.Grid.SetRow(message,1);Avalonia.Controls.Grid.SetColumnSpan(message,line.Length);
+        var footer=new Grid{ColumnDefinitions=new ColumnDefinitions("Auto,*,Auto,Auto"),RowDefinitions=new RowDefinitions("Auto,Auto"),ColumnSpacing=10,RowSpacing=8,Children={nameLabel,listName,cancel,build,message}};
         var layout=new Grid{Margin=new Thickness(20),RowDefinitions=new RowDefinitions("Auto,*,Auto"),RowSpacing=10,Children={header,body,footer}};
         Avalonia.Controls.Grid.SetRow(body,1);Avalonia.Controls.Grid.SetRow(footer,2);Content=layout;
 
