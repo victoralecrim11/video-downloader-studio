@@ -62,7 +62,7 @@ internal sealed class TracksDialog : Window
     public TracksDialog(Version version,string folder,IReadOnlyList<LocalVideo> videos,string? cache=null)
     {
         this.version=version;this.folder=folder;this.videos=videos;this.cache=cache??TrackCatalog.DefaultPath;
-        Title=CourseTracks.WindowTitle;Width=1280;Height=760;MinWidth=860;MinHeight=600;WindowStartupLocation=WindowStartupLocation.CenterOwner;
+        Title=CourseTracks.WindowTitle;Width=1280;Height=760;MinWidth=900;MinHeight=600;WindowStartupLocation=WindowStartupLocation.CenterOwner;
         ToolTip.SetTip(up,"Subir na sequência");ToolTip.SetTip(down,"Descer na sequência");ToolTip.SetTip(filter,CourseTracks.FilterTip);ToolTip.SetTip(openBrowser,CourseTracks.OpenBrowserTip);ToolTip.SetTip(listName,CourseTracks.NameTip);
         message.Text=CourseTracks.FolderSummary(folder,videos.Count);
         read.IsEnabled=all.IsEnabled=up.IsEnabled=down.IsEnabled=build.IsEnabled=false;read.VerticalAlignment=VerticalAlignment.Bottom;

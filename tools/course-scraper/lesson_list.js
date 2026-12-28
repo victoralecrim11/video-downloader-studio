@@ -269,6 +269,7 @@
   // ---- Qualquer plataforma: módulos e aulas de uma página de curso, só para ler nomes ----
 
   const LOOSE_TIME = /^(?:(?:\d{1,3}:)?\d{1,3}:\d{2}|(?=\d)(?:\d{1,2}\s*(?:h|hrs?|horas?|hours?)\s*(?:e\s*)?)?(?:\d{1,3}\s*(?:m|mins?|minutos?|minutes?)\.?\s*(?:e\s*)?)?(?:\d{1,2}\s*(?:s|segs?|secs?|segundos?|seconds?)\.?)?)$/i;
+  const HOURS = /^\d+\s*(?:h|hrs?|horas?|hours?)\.?$/i;
   const COUNT = /(?<![\d.,])(\d+)\s+(aulas?|li[cç][oõ]es|li[cç][aã]o|lessons?|lectures?|v[ií]deos?|clases?|lecciones|epis[oó]dios?|episodes?|cap[ií]tulos?|t[oó]picos?|atividades?|itens|items)(?![a-zà-ÿ])/i;
   const COURSE_WORDS = /m[oó]dulo|module|se[cç][aã]o|section|cap[ií]tulo|chapter|unidade|unit|semana|week|aulas?\b|lesson|conte[uú]do|content|curr[ií]cul|ementa|grade|syllabus|programa|temario|playlist|vai estudar|estructura|lecciones/i;
   // Rótulos ao lado do título: tipo de conteúdo, número da aula, selo e botão.
@@ -278,7 +279,8 @@
   /** "12min", "1h 5m" ou "7:05" em HH:MM:SS; vazio se não for uma duração. */
   function clock(text) {
     const t = String(text || "").replace(/^[\s(•·|-]+|[\s)•·|-]+$/g, "").replace(/^(?:v[ií]deo|aula|dura[cç][aã]o|duration)\s*[:•·-]*\s*/i, "").replace(/(\d:\d{2})\s*(?:h|min|m)\.?$/i, "$1");
-    if (!t || !LOOSE_TIME.test(t)) return "";
+    // Só horas cheias ("44 horas") é o tempo de um curso ou de um módulo, não de uma aula.
+    if (!t || !LOOSE_TIME.test(t) || HOURS.test(t)) return "";
     let seconds;
     if (t.includes(":")) seconds = t.split(":").reduce((n, v) => n * 60 + Number(v), 0);
     else {
@@ -305,7 +307,7 @@
     }
     return out;
   }
-  const isTitle = (t) => /[A-Za-zÀ-ÿ]{2}|^\w{1,4}[#+]*$/.test(t) && !/^\d+[.)]?$/.test(t) && !clock(t) && !LABEL.test(t) && !/^(aula|lesson|lecture|m[oó]dulo)\s*\d+\s*[:.-]?$/i.test(t) && !/^[\d\s]*$/.test(t.replace(COUNT, ""));
+  const isTitle = (t) => /[A-Za-zÀ-ÿ]{2}|^\w{1,4}[#+]*$/.test(t) && !/^\d+[.)]?$/.test(t) && !clock(t) && !HOURS.test(t) && !LABEL.test(t) && !/^(aula|lesson|lecture|m[oó]dulo)\s*\d+\s*[:.-]?$/i.test(t) && !/^[\d\s]*$/.test(t.replace(COUNT, ""));
   const INLINE = /^(B|I|EM|STRONG|CODE|MARK)$/;
   /** O título da linha, com o texto partido em vários elementos juntado de novo ("Usando <b>map</b>"). */
   function titleOf(el) {

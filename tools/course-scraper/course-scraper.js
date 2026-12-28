@@ -861,11 +861,14 @@ async function loadWholeList(page, opts) {
   return whole;
 }
 
-/** Aulas de uma lista comum agrupadas pelo módulo, na ordem da página. */
+/** Aulas de uma lista comum agrupadas pelo módulo. Dois módulos com o mesmo nome continuam separados: a ordem da página não muda. */
 function groupByModule(aulas) {
-  const groups = new Map();
-  for (const a of aulas) groups.set(a.modulo, (groups.get(a.modulo) || []).concat(a));
-  return [...groups].map(([nome, list]) => ({ nome: GENERIC_MODULE.test(nome) ? "" : nome, aulas: list }));
+  const groups = [];
+  for (const a of aulas) {
+    if (!groups.length || groups.at(-1).modulo !== a.modulo) groups.push({ modulo: a.modulo, aulas: [] });
+    groups.at(-1).aulas.push(a);
+  }
+  return groups.map((g) => ({ nome: GENERIC_MODULE.test(g.modulo) ? "" : g.modulo, aulas: g.aulas }));
 }
 
 /** Trilhas da página aberta: cada seção da visão geral, aberta se estiver recolhida, ou a lista de aulas comum. */
