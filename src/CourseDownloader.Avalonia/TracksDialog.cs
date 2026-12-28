@@ -26,7 +26,7 @@ internal sealed class TracksDialog : Window
     private readonly Button read=Action("Ler nomes do site","blue");
     private readonly ProgressBar progress=new(){Minimum=0,Maximum=1,Height=6};
     private readonly TextBlock readStatus=new(){TextWrapping=TextWrapping.Wrap};
-    private readonly TextBox search=new(){Watermark="Buscar trilha ou aula"};
+    private readonly TextBox search=new(){Watermark="Buscar trilha, módulo ou aula"};
     private readonly CheckBox showAll=new(){Content="Mostrar as sem vídeo",Margin=new Thickness(10,0,0,0)};
     private readonly DataGrid trackGrid=Grid();
     private readonly DataGrid lessonGrid=Grid();
@@ -69,15 +69,15 @@ internal sealed class TracksDialog : Window
         foreach(var c in new TextBox[]{url,filter,listName,search})c.VerticalContentAlignment=VerticalAlignment.Center;
         Avalonia.Controls.Grid.SetColumn(read,3);
         var source=new Grid{ColumnDefinitions=new ColumnDefinitions("*,190,Auto,Auto"),ColumnSpacing=10,Children={
-            Field("Endereço do catálogo ou da trilha",url,0),Field("Ler só trilhas com",filter,1),Field("Navegador",browser,2),read}};
+            Field("Endereço do curso ou do catálogo",url,0),Field("Ler só cursos com",filter,1),Field("Navegador",browser,2),read}};
         var header=new StackPanel{Spacing=8,Children={new TextBlock{Text=CourseTracks.ReadIntro,TextWrapping=TextWrapping.Wrap},source,progress,readStatus}};
 
         trackGrid.Columns.Add(new DataGridTemplateColumn{Header="Usar",Width=new DataGridLength(76),CellTemplate=new FuncDataTemplate<TrackChoice>((_,_)=>
             new CheckBox{HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center,[!CheckBox.IsCheckedProperty]=new Binding(nameof(TrackChoice.Marcada),BindingMode.TwoWay)})});
         trackGrid.Columns.Add(Text("Ordem",nameof(TrackChoice.PosicaoTexto),new DataGridLength(82)));
-        trackGrid.Columns.Add(Text("Trilha",nameof(TrackChoice.Nome),Star(1)));
+        trackGrid.Columns.Add(Text("Trilha ou módulo",nameof(TrackChoice.Nome),Star(1)));
         trackGrid.Columns.Add(Text("Vídeos",nameof(TrackChoice.Resumo),new DataGridLength(140)));
-        lessonGrid.Columns.Add(Text("Trilha",nameof(TrackLesson.Trilha),Star(1)));
+        lessonGrid.Columns.Add(Text("Trilha ou módulo",nameof(TrackLesson.Trilha),Star(1)));
         lessonGrid.Columns.Add(Text("Aula no site",nameof(TrackLesson.Titulo),Star(1.4)));
         lessonGrid.Columns.Add(Text("Duração",nameof(TrackLesson.Duracao),new DataGridLength(96)));
         lessonGrid.Columns.Add(new DataGridTemplateColumn{Header="Arquivo",Width=Star(1.6),CellTemplate=new FuncDataTemplate<TrackLesson>((_,_)=>
@@ -89,7 +89,7 @@ internal sealed class TracksDialog : Window
 
         var tools=new DockPanel{Margin=new Thickness(0,6),Children={showAll,search}};DockPanel.SetDock(showAll,Dock.Right);
         var moves=new WrapPanel{Margin=new Thickness(0,8,0,0),Children={up,down}};up.Margin=new Thickness(0,0,8,0);down.Margin=new Thickness(0);
-        var leftTitle=new TextBlock{Text="1. Marque as trilhas na sequência desejada",FontWeight=FontWeight.SemiBold};
+        var leftTitle=new TextBlock{Text="1. Marque as trilhas ou os módulos na sequência desejada",FontWeight=FontWeight.SemiBold};
         var left=new DockPanel{Children={leftTitle,tools,moves,trackGrid}};
         DockPanel.SetDock(leftTitle,Dock.Top);DockPanel.SetDock(tools,Dock.Top);DockPanel.SetDock(moves,Dock.Bottom);
         var rightTitle=new TextBlock{Text="2. Confira o arquivo de cada aula",FontWeight=FontWeight.SemiBold,Margin=new Thickness(0,0,0,6)};
@@ -171,7 +171,7 @@ internal sealed class TracksDialog : Window
     private async Task ReadSite()
     {
         if(running!=null){running.Cancel();readStatus.Text="Parando a leitura...";return;}
-        if(!CourseCapture.IsValidUrl(url.Text,out _)){readStatus.Text="Cole o endereço (https://...) do catálogo ou da trilha.";return;}
+        if(!CourseCapture.IsValidUrl(url.Text,out _)){readStatus.Text="Cole o endereço (https://...) do curso ou do catálogo.";return;}
         running=new CancellationTokenSource();
         url.IsEnabled=filter.IsEnabled=browser.IsEnabled=build.IsEnabled=false;read.Content="Parar";progress.IsIndeterminate=true;
         TrackCatalog? catalog=null;string status;

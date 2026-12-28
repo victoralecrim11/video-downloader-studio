@@ -84,7 +84,7 @@ public partial class TracksWindow : Window
     private async void ReadClick(object sender, RoutedEventArgs e)
     {
         if (running != null) { running.Cancel(); ReadStatus.Text = "Parando a leitura..."; return; }
-        if (!CourseCapture.IsValidUrl(Url.Text, out _)) { ReadStatus.Text = "Cole o endereço (https://...) do catálogo ou da trilha."; return; }
+        if (!CourseCapture.IsValidUrl(Url.Text, out _)) { ReadStatus.Text = "Cole o endereço (https://...) do curso ou do catálogo."; return; }
         running = new CancellationTokenSource();
         Url.IsEnabled = Filter.IsEnabled = Browser.IsEnabled = BuildButton.IsEnabled = false; ReadButton.Content = "Parar"; Progress.IsIndeterminate = true;
         TrackCatalog? catalog = null; string status;

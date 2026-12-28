@@ -632,3 +632,68 @@ test("catálogo com rolagem infinita e aulas bloqueadas", { skip: !hasPlaywright
   assert.equal(await cs.main([`${origin}/jornada/j7/sala/s7/visao-geral`, ...rest]), 0); // direto na trilha
   assert.deepEqual(read().map((a) => a.modulo), ["NLW #7 - Trilha", "NLW #7 - Trilha"]);
 });
+
+test("catálogo: páginas de curso de outras plataformas", { skip: !hasPlaywright() && "playwright-core não instalado" }, async (t) => {
+  const faq = '<h2>Perguntas frequentes</h2><details><summary>Tem certificado?</summary><ul><li>Sim, digital</li><li>Sim, impresso</li></ul></details>';
+  const pages = {
+    // Módulos com aria-expanded, conteúdo criado só ao abrir, seções escondidas atrás de um botão (como na Udemy).
+    "/curso-de-react": `<nav><button aria-expanded="false">Categorias</button></nav><main><h1>React do zero</h1><h2>Conteúdo do curso</h2><div id="l"></div><button id="m">2 mais seções</button></main>${faq}<script>
+      const data=[["Introdução",[["Boas-vindas","02:05"],["Instalando o Node","1:05:30"]]],["Hooks",[["useState","07:00"],["Material de apoio",""]]],["Rotas",[["Router","09:41"]]]];
+      const add=([n,a],i)=>{l.insertAdjacentHTML("beforeend",'<div class="panel"><div><button aria-controls="p'+i+'" aria-expanded="false"><span>'+n+'</span></button><span>'+a.length+' aulas • 1h 7m</span></div><div id="p'+i+'"></div></div>');
+        l.lastChild.querySelector("button").onclick=(e)=>{const b=e.currentTarget,o=b.getAttribute("aria-expanded")!=="true";b.setAttribute("aria-expanded",o);setTimeout(()=>{document.getElementById("p"+i).innerHTML=o?"<ul>"+a.map(([x,d])=>"<li><div><span>"+x+"</span><button>Visualizar</button><span>"+d+"</span></div></li>").join("")+"</ul>":""},150)}};
+      add(data[0],0);m.onclick=()=>{add(data[1],1);add(data[2],2);m.remove()}</script>`,
+    // details/summary, com o tempo em minutos e uma aula com o título partido.
+    "/curso-de-java": `<main><h1>Java completo</h1><details open><summary>Módulo 1 - Básico</summary><ul><li><a href="#">Variáveis</a> <small>12min</small></li><li>Usando <code>switch</code><small>1h 5min</small></li></ul></details>
+      <details><summary>Módulo 2 - Objetos</summary><ul><li>Classes <small>8 min</small></li></ul></details>${faq}</main>`,
+    // Ementa sempre aberta, sem tempo nas aulas: links com o mesmo caminho, módulo pelo título.
+    "/formacao/css": `<main><h1>CSS moderno</h1><h3>Seletores</h3><ul><li><a href="/formacao/css/aula/1">Classes e ids</a></li><li><a href="/formacao/css/aula/2">Pseudoclasses</a></li></ul><h3>Layout</h3><ul><li><a href="/formacao/css/aula/3">Flexbox</a></li><li><a href="/formacao/css/aula/4">Grid</a></li></ul></main>`,
+    // Lista de vídeos com tempo exato e título em h3 dentro do link (parece um cartão de catálogo).
+    "/playlist": `<main><h1>Playlist de Git</h1>${[["Commit", "4:07"], ["Branch", "12:30"], ["Merge", "9:59"]].map(([n, d], i) => `<div class="v"><a href="/watch/v${i}"><span>${d}</span><h3>${n}</h3></a></div>`).join("")}</main>`,
+    // Catálogo cujos cartões também mostram um tempo.
+    "/cursos": `<main><h1>Cursos</h1>${["react", "java"].map((x) => `<a href="/curso-de-${x}"><h3>Curso de ${x}</h3><span>45 min</span></a>`).join("")}<a href="/curso-vazio"><h3>Curso futuro</h3><span>30 min</span></a></main>`,
+    // Recortes da estrutura de sites reais (dezembro de 2026).
+    "/alura": `<main><h1>HTML e CSS</h1><div>${[["O editor de código VSCode", ["Criando um arquivo", "Instalando o VS Code"]], ["Documentação e HTML", ["Tags"]]].map(([n, a]) => `<div><h3><button aria-expanded="false" onclick="this.setAttribute('aria-expanded',true);const r=this.parentElement.nextElementSibling;r.hidden=false;r.innerHTML='<div><ul>${a.map((x) => `<li>${x}</li>`).join("")}</ul></div>'"><div>${n}</div></button></h3><div hidden role="region"></div></div>`).join("")}</div></main>`,
+    "/coursera": `<main><h1>Machine Learning</h1><div><button aria-expanded="false"><h3>Semana 1: Introdução</h3><div>Semana 1<span>•</span><span>7 horas</span> para concluir</div></button><div role="region" hidden><button aria-controls="c1" aria-expanded="false">Mostrar informações sobre o conteúdo do módulo</button>
+      <div id="c1" role="region"><div><h5>2 vídeos • Total de 7 minutos</h5><ul><li>Bem-vindo!<span>•</span><span><span>3 minutos</span></span></li><li>Aplicações<span>•</span><span><span>4 minutos</span></span></li></ul></div><div><h5>1 leitura • Total de 2 minutos</h5><ul><li>Regras<span>•</span><span><span>2 minutos</span></span></li></ul></div></div></div></div>
+      <div><button aria-expanded="false"><h3>Semana 2: Regressão</h3></button><div role="region" hidden><button aria-expanded="false">Mostrar informações sobre o conteúdo do módulo</button><div role="region"><div><h5>1 vídeo</h5><ul><li>Vetorização<span>•</span><span><span>5 minutos</span></span></li></ul></div></div></div></div></main>`,
+    "/domestika": `<main><h1>Design</h1><h3><button aria-controls="d1" aria-expanded="false"><span>Módulo 1</span><p>Introdução e inspiração</p><p>Sobre o curso</p><p>2 aulas (6m)</p></button></h3><div id="d1" role="region"><a href="/pt/courses/1/lessons/1-a"><span>1</span><p>Introdução</p><p>Quem é a professora do curso</p><p>1m</p></a><a href="/pt/courses/1/lessons/2-b"><span>2</span><p>Inspiração / Silvia</p><p>Referências</p><p>5m</p></a></div></main>`,
+    "/balta": `<main><h1>C#</h1><details><summary><div>Português</div></summary></details><div><details><summary><div>Linguagens e Compiladores</div></summary></details><div><div><p>Apresentação</p></div><p>6m</p></div><div><div><p>Linguagens</p></div><p>2m</p></div></div></main>`,
+    "/platzi": `<main><h1>Curso de HTML</h1><article><h3><span>Fundamentos</span></h3><ul><li><a href="/cursos/html/a/"><span>1</span><div><h4>HTML semántico</h4><span>00:35 min</span></div></a></li><li><a href="/cursos/html/b/"><span>2</span><div><h4>Cómo funciona la web</h4><span>10:32 min</span></div></a></li></ul></article><article><h3><span>Etiquetas</span></h3><ul><li><a href="/cursos/html/c/"><span>3</span><div><h4>Formularios</h4><span>08:10 min</span></div></a></li></ul></article></main>`,
+    "/hotmart": `<main><h1>Pacote Office</h1><ul><li>Acesso vitalício</li><li>Garantia</li></ul>${[["01", "Introdução", ["Aula 1 - Cursos", "Aula 2 - Certificado"]], ["02", "Word", ["Aula 1 - Fontes"]]].map(([i, n, a]) => `<hot-collapse><div role="button" aria-label="Conteúdo ${n}"><span>${i}</span><div><span>${n}</span></div></div><div hidden><ul>${a.map((x) => `<li>${x}</li>`).join("")}</ul></div></hot-collapse>`).join("")}</main>`,
+    "/dio": `<main><h1>Python</h1><h2>O que você vai estudar</h2><ol>${["Ambiente", "Variáveis", "Funções"].map((x) => `<li><button><div><h3>${x}</h3></div></button></li>`).join("")}</ol></main>`,
+    // Playlist longa: carrega de 30 em 30 ao rolar.
+    "/youtube": `<div id="content"><h1>Playlist C</h1><div id="l"></div><div id="end">.</div></div><script>let n=0;const more=()=>{for(let i=0;i<30&&n<75;i++){n++;l.insertAdjacentHTML("beforeend",'<yt-lockup style="display:block;height:90px"><div aria-label="x">1:'+String(n%60).padStart(2,"0")+'</div><h3 title="Vídeo número '+n+'"><a href="/watch?v=k'+n+'&index='+n+'"><span>Vídeo núm…</span></a></h3></yt-lockup>')}};more();new IntersectionObserver((e)=>{if(e[0].isIntersecting)setTimeout(more,100)}).observe(end);</script>`,
+    "/curso-vazio": `<main><h1>Em breve</h1>${faq}</main>`,
+  };
+  const site = http.createServer((req, res) => { res.setHeader("content-type", "text/html; charset=utf-8"); res.end(pages[req.url] || ""); });
+  await new Promise((r) => site.listen(0, "127.0.0.1", r));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "cursos-"));
+  t.after(() => { site.close(); fs.rmSync(tmp, { recursive: true, force: true }); });
+  const out = path.join(tmp, "c.json");
+  const rest = ["--headless", "--catalogo", "--perfil", path.join(tmp, "perfil"), "--saida", out];
+  if (chromium) rest.push("--navegador", "chromium", "--executavel", chromium);
+  const read = async (url, ...more) => {
+    assert.equal(await cs.main([`http://127.0.0.1:${site.address().port}${url}`, ...rest, ...more]), 0, url);
+    const m = JSON.parse(fs.readFileSync(out, "utf8"));
+    return [m.curso, m.aulas.map((a) => [a.modulo, a.titulo, a.duracao])];
+  };
+
+  assert.deepEqual(await read("/curso-de-react"), ["React do zero", [["React do zero - Introdução", "Boas-vindas", "00:02:05"], ["React do zero - Introdução", "Instalando o Node", "01:05:30"],
+    ["React do zero - Hooks", "useState", "00:07:00"], ["React do zero - Hooks", "Material de apoio", undefined], ["React do zero - Rotas", "Router", "00:09:41"]]]);
+  assert.deepEqual(await read("/curso-de-java"), ["Java completo", [["Java completo - Módulo 1 - Básico", "Variáveis", "00:12:00"], ["Java completo - Módulo 1 - Básico", "Usando switch", "01:05:00"], ["Java completo - Módulo 2 - Objetos", "Classes", "00:08:00"]]]);
+  assert.deepEqual((await read("/formacao/css"))[1].map((a) => a.slice(0, 2)), [["CSS moderno - Seletores", "Classes e ids"], ["CSS moderno - Seletores", "Pseudoclasses"], ["CSS moderno - Layout", "Flexbox"], ["CSS moderno - Layout", "Grid"]]);
+  assert.deepEqual((await read("/playlist"))[1], [["Playlist de Git", "Commit", "4:07"], ["Playlist de Git", "Branch", "12:30"], ["Playlist de Git", "Merge", "9:59"]]);
+  const titles = async (url) => (await read(url))[1].map((a) => [a[0].replace(/^.*? - /, ""), a[1], a[2]]);
+  assert.deepEqual(await titles("/alura"), [["O editor de código VSCode", "Criando um arquivo", undefined], ["O editor de código VSCode", "Instalando o VS Code", undefined], ["Documentação e HTML", "Tags", undefined]]);
+  assert.deepEqual(await titles("/coursera"), [["Semana 1: Introdução", "Bem-vindo!", "00:03:00"], ["Semana 1: Introdução", "Aplicações", "00:04:00"], ["Semana 2: Regressão", "Vetorização", "00:05:00"]]);
+  assert.deepEqual((await read("/domestika"))[1].map((a) => a.slice(1)), [["Introdução", "00:01:00"], ["Inspiração / Silvia", "00:05:00"]]);
+  assert.deepEqual((await read("/balta"))[1].map((a) => a.slice(1)), [["Apresentação", "00:06:00"], ["Linguagens", "00:02:00"]]);
+  assert.deepEqual(await titles("/platzi"), [["Fundamentos", "HTML semántico", "00:00:35"], ["Fundamentos", "Cómo funciona la web", "00:10:32"], ["Etiquetas", "Formularios", "00:08:10"]]);
+  assert.deepEqual(await titles("/hotmart"), [["Introdução", "Aula 1 - Cursos", undefined], ["Introdução", "Aula 2 - Certificado", undefined], ["Word", "Aula 1 - Fontes", undefined]]);
+  assert.deepEqual((await read("/dio"))[1].map((a) => a[1]), ["Ambiente", "Variáveis", "Funções"]);
+  const videos = (await read("/youtube"))[1];
+  assert.deepEqual([videos.length, videos[74][1]], [75, "Vídeo número 75"]);
+  const [, all] = await read("/cursos");
+  assert.deepEqual([...new Set(all.map((a) => a[0]))], ["Curso de react - Introdução", "Curso de react - Hooks", "Curso de react - Rotas", "Curso de java - Módulo 1 - Básico", "Curso de java - Módulo 2 - Objetos"]);
+  assert.equal(await cs.main([`http://127.0.0.1:${site.address().port}/curso-vazio`, ...rest, "--tempo-lista", "4"]), 3);
+});

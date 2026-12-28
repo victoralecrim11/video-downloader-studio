@@ -24,7 +24,7 @@ public sealed record CaptureEvent(string Kind, int Current = 0, int Total = 0, s
                 : "numa aba nova, porque não havia aba da plataforma aberta. Não feche essa aba até o fim. Outras duas abrem em segundo plano para acelerar e fecham sozinhas.")
             : $"Não deu para usar o navegador já aberto: {Error}. Abrindo uma janela própria.",
         "modulo" => $"Módulo {Current}: {Title} ({Total} aulas).",
-        "trilhas" => Total == 1 ? "Lendo as aulas da trilha..." : $"Lendo as aulas de {Total} trilhas...",
+        "trilhas" => Total == 1 ? "Lendo as aulas..." : $"Lendo as aulas de {Total} cursos ou trilhas...",
         "trilha" => $"[{Current}/{Total}] {Title}: " + (Ok ? "aulas lidas" + (Error.Length > 0 ? " (" + Error + ")" : "") : Error),
         "lista" => $"{Total} aulas encontradas em {Title}.",
         "inicio" => $"Capturando {Total} aulas...",
@@ -432,7 +432,7 @@ public static class CourseCapture
                 string[] lines; lock (tail) lines = tail.ToArray();
                 throw new IOException(process.ExitCode switch
                 {
-                    3 when options.Catalog => "Nenhuma trilha com aulas foi encontrada. Confira o endereço e o filtro.",
+                    3 when options.Catalog => "Não encontrei a lista de aulas nesta página. Use o endereço da página do curso que mostra os módulos e as aulas. Se o site só mostra a lista depois do login, entre na janela do navegador que abre durante a leitura. Se usou o filtro, confira o nome.",
                     3 => "A lista de aulas não apareceu. Use o endereço da página do curso (a que mostra os módulos) ou de uma aula com a lista visível.",
                     4 => "Nenhuma aula teve link capturado (sem acesso ou player sem HLS/DASH).",
                     _ => "A captura falhou (código " + process.ExitCode + ")." + (lines.Length > 0 ? " " + lines[^1] : "")

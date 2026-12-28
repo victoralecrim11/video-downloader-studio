@@ -38,6 +38,9 @@ internal static class CourseTracksTests
             check(java.Lessons.All(l => l.Match == TrackMatch.Doubt && l.Selected == null), "Same title with another duration is left for the user to decide");
             check(tracks.Visible("", false).Count == 3 && tracks.Visible("", true).Count == 4 && tracks.Visible("nlw react", false).Single() == react && tracks.Visible("spring", false).Single() == java, "Tracks are filtered by files and search");
 
+            var minutes = new CourseTracks(new TrackCatalog("https://exemplo/curso", DateTimeOffset.Now, [new("Módulo 1", [new("Consumo de API", "00:01:00"), new("Os 3 pilares do React", "00:40:00"), new("Criando o projeto com Spring Boot", "00:45:00")])]), files, folder);
+            check(minutes.Tracks[0].Lessons.Select(l => l.Match).SequenceEqual([TrackMatch.Found, TrackMatch.Found, TrackMatch.Doubt]), "Sites that show only minutes still match by title and rounded duration");
+
             check(tracks.Blocker != null, "Nothing to build without a track");
             react.Marcada = true; html.Marcada = true; tracks.Move(html, -1);
             check(html.Posicao == 1 && react.Posicao == 2 && tracks.SuggestedName == "NLW #15 Unite - HTML+CSS+JS + React", "Tracks can be put in any sequence");
