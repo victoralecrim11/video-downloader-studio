@@ -430,6 +430,7 @@ await QueueTests.RunAsync(Check);
 await EngineOutputTests.RunAsync(Check);
 await OutputFormatTests.RunAsync(Check);
 await SpeedTests.RunAsync(Check);
+await UploadTransferTests.RunAsync(Check);
 LessonOrderTests.Run(Check);
 await UnitedDownloadsTests.RunAsync(Check);
 await LiveStreamTests.RunAsync(Check);
