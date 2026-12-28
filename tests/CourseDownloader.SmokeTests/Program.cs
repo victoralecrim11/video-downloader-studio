@@ -420,6 +420,7 @@ try
 }
 finally{Directory.Delete(textListRoot,true);}
 CourseCaptureTests.Run(Check);
+CourseTracksTests.Run(Check);
 SavedTableTests.Run(Check);
 DroppedFilesTests.Run(Check);
 TabShortcutsTests.Run(Check);

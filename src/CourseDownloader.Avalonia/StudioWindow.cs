@@ -477,6 +477,7 @@ public sealed class StudioWindow : Window
         }
         var actionRow = new WrapPanel { Children = {
             ActionButton("Capturar curso pelo navegador", CaptureCourse),
+            ActionButton(CourseTracks.ButtonLabel, BuildFromTracks),
             ActionButton("Importar TXT / CSV / JSON", ImportFile),
             receivedLists,
             ActionButton("Colar links e títulos",()=>RunSync(()=>OpenSection(pasteSettings))),
@@ -729,7 +730,13 @@ public sealed class StudioWindow : Window
         localLibraryLoaded=false;lastLocalFolder=null;suppressAutoDiscovery=false;tableUnreadable=false;
         course.Text=manifest.Curso;module.Text=manifest.Modulo;rows.Clear();
         if(manifest.Formato!=null)downloadFormat.SelectedIndex=OutputFormats.All.ToList().IndexOf(OutputFormats.Parse(manifest.Formato));
-        foreach(var lesson in manifest.Aulas)rows.Add(new(lesson));
+        if(manifest.PastaLocal is {} local)
+        {
+            // Vídeos já baixados: a pasta deles é a do curso.
+            scanningDestination=true;
+            try{root.Text=local;direct.IsChecked=true;}finally{scanningDestination=false;}
+        }
+        foreach(var lesson in manifest.Aulas)rows.Add(new(lesson,lesson.ArquivoLocal));
         Refresh();status.Text=$"{rows.Count} aulas importadas{CourseManifestText.DuplicatesRemoved(manifest)}.";if(!Program.VerifyUi)ScanDestination();
     }
     private async Task PickFolder()
@@ -782,6 +789,25 @@ public sealed class StudioWindow : Window
         SetManifest(result.Manifest);
         status.Text=result.Summary+CourseJson.SaveAndDescribe(()=>Snapshot(),Root,direct.IsChecked==true);
     }
+    private async Task BuildFromTracks()
+    {
+        if(captureDialog!=null){WindowFocus.BringToFront(captureDialog);return;}
+        var (folder,_,videos)=LocalLibrary.Discover(Root(),course.Text,direct.IsChecked==true);
+        if(videos.Count==0){status.Text=CourseTracks.NoVideos;return;}
+        videos=videos.Select(v=>v with{Lesson=v.Lesson with{Url=history.Read(v.Path)??""}}).ToList();
+        var dialog=new TracksDialog(InstalledVersion,folder,videos);
+        WindowFocus.Track(this);
+        if(!await dialog.ShowDialog<bool>(this)||dialog.Result is not {} list)return;
+        var pending=rows.Count(r=>r.LocalPath==null);
+        if(pending>0&&!await ConfirmAction(CourseTracks.WindowTitle,$"Substituir a lista atual ({pending} aulas para baixar) por {list.Aulas.Count} aulas de {list.Curso}? Nenhum vídeo será excluído.","Substituir"))
+        {status.Text="A lista atual foi mantida.";return;}
+        LoadTracks(list);
+    }
+    private void LoadTracks(CourseManifest list)
+    {
+        SetManifest(list);
+        status.Text=CourseTracks.BuiltSummary(list)+CourseJson.SaveAndDescribe(()=>Snapshot(),Root,direct.IsChecked==true);
+    }
     private async Task ImportTextFile()
     {
         var selected=await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions{Title="Abrir lista TXT",AllowMultiple=false,
@@ -793,9 +819,14 @@ public sealed class StudioWindow : Window
     private void ImportPaste() => SetManifest(CourseManifest.FromText(paste.Text??"",CourseName(),RemoveDuplicates) with {Modulo=module.Text});
     private async Task ExportFile()
     {
-        var manifest=Snapshot();
-        var file=await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions { Title="Exportar manifesto", SuggestedFileName="curso.json", DefaultExtension="json", FileTypeChoices=[new FilePickerFileType("JSON"){Patterns=["*.json"]}] });
+        var manifest=Snapshot(true);
+        var paths=rows.Where(r=>r.LocalPath!=null).ToDictionary(r=>r.Order,r=>r.LocalPath);
+        IStorageFolder? start=null;
+        if(paths.Count>0&&Directory.Exists(Root()))start=await StorageProvider.TryGetFolderFromPathAsync(Root());
+        var file=await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions { Title="Exportar manifesto", SuggestedStartLocation=start, SuggestedFileName="curso.json", DefaultExtension="json", FileTypeChoices=[new FilePickerFileType("JSON"){Patterns=["*.json"]}] });
         if(file==null)return;
+        // Sem caminho local (ex.: pasta remota), só servem as aulas com link.
+        manifest=file.TryGetLocalPath() is {} saved?LocalFiles.ForExport(manifest,Path.GetDirectoryName(saved)!,a=>paths.GetValueOrDefault(a.Ordem)):CourseManifest.Validate(manifest);
         await using var stream=await file.OpenWriteAsync();stream.SetLength(0);
         await JsonSerializer.SerializeAsync(stream,manifest.WithoutCapturedHeaders(),new JsonSerializerOptions{WriteIndented=true});
         status.Text="JSON exportado. Pode conter URLs privadas; guarde com cuidado.";

@@ -795,6 +795,115 @@ async function captureAll(main, newTab, opts, pages, lessons) {
   return results;
 }
 
+/** Nome da trilha: o do cartão, com o da seção quando a página tem várias e ela não o repete. */
+function trackName(card, section, several) {
+  const a = normalizeTitle(card), b = normalizeTitle(section);
+  if (!several || !b) return card || section;
+  return !a || b.includes(a) ? section : a.includes(b) ? card : `${card} - ${section}`;
+}
+
+/** Cartões cujo nome tem todas as palavras do filtro. */
+function filterCards(cards, filter) {
+  const words = normalizeTitle(filter).split(" ").filter(Boolean);
+  return cards.filter((c) => { const name = ` ${normalizeTitle(c.nome)} `; return words.every((w) => name.includes(/^\d+$/.test(w) ? ` ${w} ` : w)); });
+}
+
+/** Trilhas da página aberta: cada seção da visão geral, aberta se estiver recolhida, ou a lista de aulas comum. */
+async function readTracks(page, opts, name, timeoutSeconds) {
+  const deadline = now() + timeoutSeconds;
+  let sections = [];
+  while (now() < deadline) {
+    try {
+      sections = await evaluateList(page, opts, "tracks");
+      for (const s of sections.filter((s) => !s.aulas.length)) {
+        if ((await evaluateList(page, opts, "expand", { label: s.rotulo })) !== "aberta") continue;
+        await sleep(600);
+        // Uma sanfona fecha a seção anterior: guarda o que cada uma mostrou ao abrir.
+        const opened = (await evaluateList(page, opts, "tracks")).find((o) => o.rotulo === s.rotulo);
+        if (opened) s.aulas = opened.aulas;
+      }
+      sections = sections.filter((s) => s.aulas.length);
+      if (sections.length) break;
+      const list = await evaluateList(page, opts);
+      if (list.source === "lista" && list.aulas.length >= 2) {
+        const groups = new Map();
+        for (const a of list.aulas) groups.set(a.modulo, (groups.get(a.modulo) || []).concat(a));
+        sections = [...groups].map(([nome, aulas]) => ({ nome: GENERIC_MODULE.test(nome) ? "" : nome, aulas }));
+        name = name || list.heading || courseFromTitle(list.title);
+        break;
+      }
+    } catch (error) { if (page.isClosed()) throw error; /* página trocando */ }
+    await sleep(500);
+  }
+  return sections.map((s) => ({ nome: trackName(name, s.nome, sections.length > 1), aulas: s.aulas }));
+}
+
+/**
+ * Catálogo (--catalogo): só os nomes. Junta os cartões da página, que carrega mais ao rolar, e lê na visão geral de cada um
+ * o título e a duração das aulas, inclusive das bloqueadas. Não abre aula nem captura vídeo.
+ */
+async function runCatalog(opts, page, newTab, timeoutSeconds) {
+  const deadline = now() + timeoutSeconds;
+  let cards = [], tracks = [];
+  while (now() < deadline && !cards.length && !tracks.length) {
+    await sleep(700);
+    try { tracks = await readTracks(page, opts, "", 0.1); if (!tracks.length) cards = await evaluateList(page, opts, "cards"); } catch (error) { if (page.isClosed()) throw error; }
+  }
+  if (tracks.length) emit({ tipo: "trilhas", total: 1 });
+  else if (cards.length) {
+    log("Procurando as trilhas do catálogo...");
+    const all = new Map(cards.map((c) => [c.link, c]));
+    for (let idle = 0; idle < 4 && all.size < 2000;) {
+      const before = all.size;
+      await evaluateList(page, opts, "scroll");
+      const limit = now() + 2;
+      while (now() < limit && all.size === before) {
+        await sleep(200);
+        for (const c of await evaluateList(page, opts, "cards")) if (!all.has(c.link)) all.set(c.link, c);
+      }
+      idle = all.size === before ? idle + 1 : 0;
+    }
+    const chosen = filterCards([...all.values()], opts.filtro || "");
+    log(`${all.size} trilhas no catálogo${opts.filtro ? `, ${chosen.length} com "${opts.filtro}"` : ""}.`);
+    emit({ tipo: "trilhas", total: chosen.length, catalogo: all.size });
+    const results = new Array(chosen.length), queue = chosen.map((_, i) => i);
+    let done = 0;
+    const work = async (tab) => {
+      while (queue.length) {
+        const i = queue.shift(), card = chosen[i];
+        let erro = "";
+        try { await tab.goto(card.link, { waitUntil: "domcontentloaded" }); results[i] = await readTracks(tab, opts, card.nome, 10); }
+        catch (error) { if (page.isClosed()) throw error; erro = String(error.message || error).split("\n")[0].slice(0, 200); }
+        const aulas = (results[i] || []).reduce((n, t) => n + t.aulas.length, 0);
+        if (!aulas && !erro) erro = "sem lista de aulas";
+        log(`[${++done}/${chosen.length}] ${card.nome}: ${aulas ? aulas + " aulas" : erro}`);
+        emit({ tipo: "trilha", atual: done, total: chosen.length, nome: card.nome, aulas, erro });
+      }
+    };
+    const extra = async () => {
+      let tab;
+      try { tab = await newTab(); } catch { return; } // sem aba extra, a principal lê tudo
+      try { await work(tab); } finally { await tab.close().catch(() => {}); }
+    };
+    await Promise.all([work(page), ...Array.from({ length: Math.min(opts.abas, chosen.length) - 1 }, extra)]);
+    tracks = results.flat().filter(Boolean);
+  }
+  const lessons = [], names = new Map();
+  for (const track of tracks) {
+    const n = (names.get(track.nome) || 0) + 1;
+    names.set(track.nome, n);
+    for (const a of track.aulas) lessons.push({ ordem: lessons.length + 1, titulo: a.titulo, duracao: a.duracao, modulo: n > 1 ? `${track.nome} (${n})` : track.nome });
+  }
+  if (!lessons.length) {
+    log(cards.length ? "Nenhuma trilha com lista de aulas. Confira o filtro." : "Não encontrei trilhas nem aulas nesta página.");
+    return 3;
+  }
+  const manifest = buildManifest(opts.curso || "Catálogo", lessons, undefined, true);
+  if (opts.saida) fs.writeFileSync(path.resolve(opts.saida), JSON.stringify(manifest, null, 2), "utf8");
+  log(`${lessons.length} aulas em ${tracks.length} trilha(s).`);
+  return 0;
+}
+
 function loadPlaywright() {
   for (const name of ["playwright-core", "playwright"]) {
     try { return require(name); } catch { /* tenta o próximo */ }
@@ -1069,6 +1178,7 @@ async function run(opts) {
       log("Se a plataforma pedir login, entre na janela do navegador. A captura começa sozinha na página do curso"
         + " ou numa aula com a lista visível (espera até 15 min).");
     }
+    if (opts.catalogo) return await runCatalog(opts, page, newTab, listTimeout);
     if (opts.expandirModulos) {
       log(`Seções abertas: ${await expandModules(page)}`);
       await sleep(1500);
@@ -1165,6 +1275,9 @@ Captura a lista de aulas e os links HLS/DASH de um curso e gera o JSON do Video 
   --so-esta-pagina         Não segue o link "Próximo conteúdo - módulo" (curso dividido em várias páginas)
   --formato F              Formato sugerido ao Studio: ${FORMATS.join(", ")}
   --somente-lista          Só mostra a lista de aulas detectada, sem capturar links (com --saida, grava a lista em JSON)
+  --catalogo               Lê só os nomes: as trilhas de um catálogo (ou de uma trilha) e as aulas de cada uma, mesmo bloqueadas,
+                           sem abrir aulas nem capturar vídeos (com --saida, grava a lista em JSON; o módulo é a trilha)
+  --filtro TEXTO           Com --catalogo, só as trilhas com essas palavras no nome (ex.: "NLW 15")
   --eventos                Também escreve o progresso em linhas JSON (${EVENT_PREFIX}{...}), para o Studio
   --parar-pela-entrada     Para e encerra a aba da captura quando a entrada padrão fechar (usado pelo Studio)
   -h, --help               Mostra esta ajuda`;
@@ -1178,6 +1291,7 @@ function parseCli(argv) {
       headless: { type: "boolean" }, tempo: { type: "string" }, "tempo-lista": { type: "string" }, pausa: { type: "string" }, abas: { type: "string" },
       "seletor-aulas": { type: "string" }, "seletor-modulos": { type: "string" }, "expandir-modulos": { type: "boolean" },
       "titulo-da-pagina": { type: "boolean" }, "sem-modulos": { type: "boolean" }, formato: { type: "string" }, "somente-lista": { type: "boolean" },
+      catalogo: { type: "boolean" }, filtro: { type: "string" },
       "navegador-aberto": { type: "boolean" }, "parar-pela-entrada": { type: "boolean" }, eventos: { type: "boolean" }, "so-esta-pagina": { type: "boolean" }, help: { type: "boolean", short: "h" },
     },
   });
@@ -1201,7 +1315,7 @@ function parseCli(argv) {
     headless: !!values.headless, tempo: number("tempo", 25), tempoLista: number("tempo-lista", undefined), pausa: number("pausa", 0.3), abas,
     seletorAulas: values["seletor-aulas"], seletorModulos: values["seletor-modulos"], expandirModulos: !!values["expandir-modulos"],
     tituloDaPagina: !!values["titulo-da-pagina"], formato: values.formato, somenteLista: !!values["somente-lista"], semModulos: !!values["sem-modulos"],
-    eventos: !!values.eventos, soEstaPagina: !!values["so-esta-pagina"],
+    eventos: !!values.eventos, soEstaPagina: !!values["so-esta-pagina"], catalogo: !!values.catalogo, filtro: values.filtro,
     navegadorAberto: !!values["navegador-aberto"] && supportsOpenBrowser(navegador), pararPelaEntrada: !!values["parar-pela-entrada"],
   };
 }
@@ -1229,7 +1343,7 @@ async function main(argv = process.argv.slice(2)) {
 module.exports = {
   mediaKind, sameMediaPath, isMasterPlaylist, hasDrm, pickHeaders, cookieHeader, tokenExpiry, normalizeTitle,
   courseFromTitle, parseRange, buildManifest, cleanModules, safeFileName, parseCli, main, EVENT_PREFIX, pageModule, sameCourse, moduleKey, orderModules,
-  userDataDir, activePort, openBrowsers, sameSite, tabRank, courseModules, repeatedMedia, browserExecutable, defaultProfile, supportsOpenBrowser,
+  trackName, filterCards, userDataDir, activePort, openBrowsers, sameSite, tabRank, courseModules, repeatedMedia, browserExecutable, defaultProfile, supportsOpenBrowser,
 };
 
 if (require.main === module) {

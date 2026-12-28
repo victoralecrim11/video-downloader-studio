@@ -24,6 +24,8 @@ public sealed record CaptureEvent(string Kind, int Current = 0, int Total = 0, s
                 : "numa aba nova, porque não havia aba da plataforma aberta. Não feche essa aba até o fim. Outras duas abrem em segundo plano para acelerar e fecham sozinhas.")
             : $"Não deu para usar o navegador já aberto: {Error}. Abrindo uma janela própria.",
         "modulo" => $"Módulo {Current}: {Title} ({Total} aulas).",
+        "trilhas" => Total == 1 ? "Lendo as aulas da trilha..." : $"Lendo as aulas de {Total} trilhas...",
+        "trilha" => $"[{Current}/{Total}] {Title}: " + (Ok ? "aulas lidas" : Error),
         "lista" => $"{Total} aulas encontradas em {Title}.",
         "inicio" => $"Capturando {Total} aulas...",
         "aula" => $"[{Current}/{Total}] {Title}: " + (Ok ? "link capturado" : "sem link (" + Error + ")"),
@@ -34,8 +36,11 @@ public sealed record CaptureEvent(string Kind, int Current = 0, int Total = 0, s
 
 /// <param name="NumberModules">Prefixa cada módulo com a posição dele no curso ("01 - Fundamentos").</param>
 /// <param name="ListOnly">Só lê a lista de aulas e módulos, sem abrir as aulas nem capturar links.</param>
+/// <param name="Catalog">Lê só os nomes das trilhas de um catálogo e das aulas delas, mesmo bloqueadas.</param>
+/// <param name="Filter">Com <paramref name="Catalog"/>, só as trilhas com estas palavras no nome.</param>
 /// <param name="UseOpenBrowser">Tenta antes o Chrome ou o Edge já aberto e logado; sem ele, abre a janela com o perfil próprio.</param>
-public sealed record CaptureOptions(string Url, string Browser = "chrome", bool NumberModules = true, bool UseOpenBrowser = true, bool ListOnly = false);
+public sealed record CaptureOptions(string Url, string Browser = "chrome", bool NumberModules = true, bool UseOpenBrowser = true, bool ListOnly = false,
+    bool Catalog = false, string Filter = "");
 
 public sealed record CaptureResult(CourseManifest Manifest, int Captured, int Total, IReadOnlyList<int> Missing, DateTimeOffset? Expires)
 {
@@ -115,7 +120,12 @@ public static class CourseCapture
         var browser = Browsers.Contains(options.Browser) ? options.Browser : "chrome";
         var args = new List<string> { script, options.Url.Trim(), "--login", "--eventos", "--parar-pela-entrada", "--saida", output, "--navegador", browser };
         if (options.UseOpenBrowser && SupportsOpenBrowser(browser)) args.Add("--navegador-aberto");
-        if (options.ListOnly) args.Add("--somente-lista");
+        if (options.Catalog)
+        {
+            args.Add("--catalogo");
+            if (!string.IsNullOrWhiteSpace(options.Filter)) args.Add("--filtro=" + options.Filter.Trim()); // com "=", um texto que começa com "-" não vira opção
+        }
+        else if (options.ListOnly) args.Add("--somente-lista");
         return args;
     }
 
@@ -136,6 +146,8 @@ public static class CourseCapture
                 "navegador" => new(kind, Title: Str("nome"), Ok: root.TryGetProperty("aberto", out var open) && open.ValueKind == JsonValueKind.True, Error: Str("motivo")) {
                     ExistingTab = root.TryGetProperty("abaExistente", out var tab) && tab.ValueKind == JsonValueKind.True },
                 "modulo" => new(kind, Int("pagina"), Int("aulas"), Str("nome")),
+                "trilhas" => new(kind, Total: Int("total")),
+                "trilha" => new(kind, Int("atual"), Int("total"), Str("nome"), Int("aulas") > 0, Str("erro")),
                 "lista" => new(kind, Total: Int("aulas"), Title: Str("curso")),
                 "inicio" => new(kind, Total: Int("total")),
                 "aula" => new(kind, Int("atual"), Int("total"), Str("titulo"),
@@ -420,6 +432,7 @@ public static class CourseCapture
                 string[] lines; lock (tail) lines = tail.ToArray();
                 throw new IOException(process.ExitCode switch
                 {
+                    3 when options.Catalog => "Nenhuma trilha com aulas foi encontrada. Confira o endereço e o filtro.",
                     3 => "A lista de aulas não apareceu. Use o endereço da página do curso (a que mostra os módulos) ou de uma aula com a lista visível.",
                     4 => "Nenhuma aula teve link capturado (sem acesso ou player sem HLS/DASH).",
                     _ => "A captura falhou (código " + process.ExitCode + ")." + (lines.Length > 0 ? " " + lines[^1] : "")
@@ -427,11 +440,11 @@ public static class CourseCapture
             }
             var imported = JsonSerializer.Deserialize<CourseManifest>(await File.ReadAllTextAsync(output, token),
                 new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? throw new FormatException("JSON vazio.");
-            var manifest = options.ListOnly ? CourseManifest.Validate(imported, allowMissingUrls: true)
+            var manifest = options.ListOnly || options.Catalog ? CourseManifest.Validate(imported, allowMissingUrls: true)
                 : CourseManifest.PreserveMetadata(imported, null, null, removeDuplicateUrls: removeDuplicateUrls);
-            if (options.NumberModules) manifest = manifest with { Aulas = CourseManifest.NumberModules(manifest.Aulas) };
+            if (options.NumberModules && !options.Catalog) manifest = manifest with { Aulas = CourseManifest.NumberModules(manifest.Aulas) };
             var total = finished?.Total ?? manifest.Aulas.Count;
-            return new(manifest, manifest.Aulas.Count, total, finished?.Missing ?? [], finished?.Expires) { ListOnly = options.ListOnly };
+            return new(manifest, manifest.Aulas.Count, total, finished?.Missing ?? [], finished?.Expires) { ListOnly = options.ListOnly || options.Catalog };
         }
         finally { TryDelete(output); } // o JSON tem cookies e links com token: o Studio guarda só o que importou
     }
