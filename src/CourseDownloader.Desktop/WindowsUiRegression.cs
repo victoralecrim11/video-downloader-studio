@@ -110,12 +110,38 @@ internal static class WindowsUiRegression
                 var bounds=element.TransformToAncestor(root).TransformBounds(new Rect(element.RenderSize));
                 Require(bounds.Width>0&&bounds.Height>0&&inside.Contains(bounds),$"Tracks control clipped at {width}x{height}: {name} {bounds} in {inside}");
             }
+            // Os controles de uma mesma linha têm o mesmo topo e a mesma altura.
+            foreach(var line in new[]{new[]{"Url","Filter","Browser","ReadButton"},new[]{"ListName","CloseButton","BuildButton"}})
+            {
+                var boxes=line.Select(n=>(FrameworkElement)window.FindName(n)).Select(e=>e.TransformToAncestor(root).TransformBounds(new Rect(e.RenderSize))).ToList();
+                Require(boxes.All(b=>Math.Abs(b.Top-boxes[0].Top)<1&&Math.Abs(b.Height-boxes[0].Height)<1),"Tracks controls misaligned: "+string.Join(", ",line.Zip(boxes)));
+            }
+            foreach(var header in Headers(window))
+                Require(header.ActualWidth>=header.DesiredWidth,$"Tracks header clipped: {header.Text}");
             Require(lessons.ActualHeight>=150,$"Tracks table collapsed: {lessons.ActualHeight}");
             Save(window,$"tracks-{width:0}x{height:0}");
         }
         Require(lessons.Items.Count==5&&((ComboBox)Find(lessons,typeof(ComboBox))!).SelectedItem!=null,"File of each lesson not shown");
         Require(build.IsEnabled,"Build button disabled");
         build.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+    }
+    /// <summary>Textos dos cabeçalhos das tabelas, com a largura que cada um precisa para não ser cortado.</summary>
+    private static List<(string Text,double ActualWidth,double DesiredWidth)> Headers(DependencyObject parent)
+    {
+        var found=new List<(string,double,double)>();
+        for(var i=0;i<VisualTreeHelper.GetChildrenCount(parent);i++)
+        {
+            var child=VisualTreeHelper.GetChild(parent,i);
+            if(child is DataGridColumnHeader{Column:not null,Content:string} header&&Find(header,typeof(TextBlock)) is TextBlock text)
+            {
+                var free=new TextBlock{Text=text.Text,FontFamily=text.FontFamily,FontSize=text.FontSize,FontWeight=text.FontWeight,FontStyle=text.FontStyle,FontStretch=text.FontStretch};
+                free.Measure(new Size(double.PositiveInfinity,double.PositiveInfinity));
+                var room=header.ActualWidth-text.TranslatePoint(new Point(),header).X;
+                found.Add((text.Text,room,free.DesiredSize.Width));
+            }
+            else found.AddRange(Headers(child));
+        }
+        return found;
     }
     private static DependencyObject? Find(DependencyObject parent,Type type)
     {
