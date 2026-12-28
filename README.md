@@ -41,7 +41,7 @@ A edição Linux tem as mesmas abas. As capturas das duas interfaces são gerada
 
 ## Instalação rápida
 
-A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.75 em 28/12/2026<!-- versao:fim -->). Cada release traz:
+A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.76 em 28/12/2026<!-- versao:fim -->). Cada release traz:
 
 | Asset | Para quem |
 | --- | --- |
@@ -65,6 +65,12 @@ Os motores externos FFmpeg e N_m3u8DL-RE (e o yt-dlp para YouTube e outros sites
 As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGELOG.md).
 
 <!-- novidades:inicio -->
+### 1.1.76 - 28/12/2026
+
+- Acelera o envio ao YouTube: até três vídeos ao mesmo tempo, em blocos maiores e com menos esperas. ([#95](https://github.com/victoralecrim11/video-downloader-studio/pull/95))
+- Adiciona a retomada do envio de onde parou quando a conexão cai, sem duplicar o vídeo. ([#95](https://github.com/victoralecrim11/video-downloader-studio/pull/95))
+- Corrige o progresso e a velocidade do envio, que só eram atualizados ao fim de cada bloco. ([#95](https://github.com/victoralecrim11/video-downloader-studio/pull/95))
+
 ### 1.1.75 - 28/12/2026
 
 - Corrige os campos sem explicação na janela de montar JSON: a busca, o filtro de catálogo e o nome da lista agora dizem para que servem
@@ -84,11 +90,6 @@ As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGE
 - Adiciona o botão "Montar JSON com vídeos baixados", que monta a lista do curso com os MP4 da pasta e os nomes do catálogo do site, mesmo com as aulas bloqueadas. ([#92](https://github.com/victoralecrim11/video-downloader-studio/pull/92))
 - Adiciona a escolha de várias trilhas e da sequência entre elas, para unir tudo em um arquivo só ou em um por trilha. ([#92](https://github.com/victoralecrim11/video-downloader-studio/pull/92))
 - Adiciona ao JSON do curso o caminho dos vídeos já baixados, para reabrir a lista sem os links. ([#92](https://github.com/victoralecrim11/video-downloader-studio/pull/92))
-
-### 1.1.71 - 28/12/2026
-
-- Adiciona a mudança da ordem das aulas direto na tabela: selecione uma ou várias e arraste pela alça ≡, use Alt+setas, Subir e Descer ou Mover para o nº. Os downloads e a união seguem a nova ordem. ([#91](https://github.com/victoralecrim11/video-downloader-studio/pull/91))
-- Adiciona o vínculo entre a aula e o vídeo já baixado: mudar a ordem não renomeia arquivos nem baixa de novo. ([#91](https://github.com/victoralecrim11/video-downloader-studio/pull/91))
 <!-- novidades:fim -->
 
 ## Visualização das tabelas

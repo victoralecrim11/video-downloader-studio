@@ -2,6 +2,12 @@
 
 Versões publicadas do Video Downloader Studio, da mais nova para a mais antiga. Depois de cada release, o workflow **Changelog e README** acrescenta a versão aqui e atualiza o README. Números que faltam na sequência não tiveram release própria: as mudanças saíram na versão seguinte.
 
+## 1.1.76 - 28/12/2026
+
+- Acelera o envio ao YouTube: até três vídeos ao mesmo tempo, em blocos maiores e com menos esperas. ([#95](https://github.com/victoralecrim11/video-downloader-studio/pull/95))
+- Adiciona a retomada do envio de onde parou quando a conexão cai, sem duplicar o vídeo. ([#95](https://github.com/victoralecrim11/video-downloader-studio/pull/95))
+- Corrige o progresso e a velocidade do envio, que só eram atualizados ao fim de cada bloco. ([#95](https://github.com/victoralecrim11/video-downloader-studio/pull/95))
+
 ## 1.1.75 - 28/12/2026
 
 - Corrige os campos sem explicação na janela de montar JSON: a busca, o filtro de catálogo e o nome da lista agora dizem para que servem
