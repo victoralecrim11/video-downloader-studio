@@ -41,7 +41,7 @@ A edição Linux tem as mesmas abas. As capturas das duas interfaces são gerada
 
 ## Instalação rápida
 
-A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.70 em 28/12/2026<!-- versao:fim -->). Cada release traz:
+A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.71 em 28/12/2026<!-- versao:fim -->). Cada release traz:
 
 | Asset | Para quem |
 | --- | --- |
@@ -65,6 +65,11 @@ Os motores externos FFmpeg e N_m3u8DL-RE (e o yt-dlp para YouTube e outros sites
 As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGELOG.md).
 
 <!-- novidades:inicio -->
+### 1.1.71 - 28/12/2026
+
+- Adiciona a mudança da ordem das aulas direto na tabela: selecione uma ou várias e arraste pela alça ≡, use Alt+setas, Subir e Descer ou Mover para o nº. Os downloads e a união seguem a nova ordem. ([#91](https://github.com/victoralecrim11/video-downloader-studio/pull/91))
+- Adiciona o vínculo entre a aula e o vídeo já baixado: mudar a ordem não renomeia arquivos nem baixa de novo. ([#91](https://github.com/victoralecrim11/video-downloader-studio/pull/91))
+
 ### 1.1.70 - 28/12/2026
 
 - Adiciona a remoção automática das aulas depois da união: com MP4 único por módulo ou do curso, a pasta fica só com os vídeos unidos, e a opção "Manter também as aulas separadas" guarda os dois. ([#90](https://github.com/victoralecrim11/video-downloader-studio/pull/90))
@@ -83,10 +88,6 @@ As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGE
 ### 1.1.67 - 26/12/2026
 
 - fix: detectar Node.js do NVM na captura aberta pelo menu ([#86](https://github.com/victoralecrim11/video-downloader-studio/pull/86))
-
-### 1.1.66 - 26/12/2026
-
-- fix: remover fluxo legado de extensão da captura de cursos ([#87](https://github.com/victoralecrim11/video-downloader-studio/pull/87))
 <!-- novidades:fim -->
 
 ## Visualização das tabelas

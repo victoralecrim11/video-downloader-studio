@@ -2,6 +2,11 @@
 
 Versões publicadas do Video Downloader Studio, da mais nova para a mais antiga. Depois de cada release, o workflow **Changelog e README** acrescenta a versão aqui e atualiza o README. Números que faltam na sequência não tiveram release própria: as mudanças saíram na versão seguinte.
 
+## 1.1.71 - 28/12/2026
+
+- Adiciona a mudança da ordem das aulas direto na tabela: selecione uma ou várias e arraste pela alça ≡, use Alt+setas, Subir e Descer ou Mover para o nº. Os downloads e a união seguem a nova ordem. ([#91](https://github.com/victoralecrim11/video-downloader-studio/pull/91))
+- Adiciona o vínculo entre a aula e o vídeo já baixado: mudar a ordem não renomeia arquivos nem baixa de novo. ([#91](https://github.com/victoralecrim11/video-downloader-studio/pull/91))
+
 ## 1.1.70 - 28/12/2026
 
 - Adiciona a remoção automática das aulas depois da união: com MP4 único por módulo ou do curso, a pasta fica só com os vídeos unidos, e a opção "Manter também as aulas separadas" guarda os dois. ([#90](https://github.com/victoralecrim11/video-downloader-studio/pull/90))
