@@ -2,8 +2,17 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
 using Google.Apis.Auth.OAuth2;
 using Google.Apis.Auth.OAuth2.Responses;
+using Google.Apis.Http;
+using Google.Apis.Services;
+using Google.Apis.Upload;
+using Google.Apis.YouTube.v3;
+using Google.Apis.YouTube.v3.Data;
+using CourseDownloader.Core;
 
 namespace CourseDownloader.Shared;
 
@@ -73,5 +82,98 @@ internal sealed class StudioCodeReceiver(string? executable) : LocalServerCodeRe
             return process!=null?true:throw new BrowserLaunchException();
         }
         catch{throw new BrowserLaunchException();}
+    }
+}
+
+// Envio de um vídeo com blocos grandes, progresso contínuo e retomada quando a rede cai.
+// Fica neste arquivo porque ele já é compartilhado pelos dois projetos.
+internal static class YouTubeUploader
+{
+    internal sealed record Outcome(IUploadProgress Progress,string? VideoId);
+    private sealed class MeteredFactory(Action<long> sent,HttpMessageHandler? network) : HttpClientFactory
+    {
+        protected override HttpMessageHandler CreateHandler(CreateHttpClientArgs args)=>
+            new UploadMeterHandler(network??base.CreateHandler(args),sent,UploadTransfer.Idle);
+    }
+    // Cada vídeo usa o próprio serviço, e portanto a própria conexão e o próprio progresso.
+    internal static async Task<Outcome> SendAsync(IConfigurableHttpClientInitializer? credential,Video video,Stream file,
+        Action<long> sent,Action<string> notice,CancellationToken token,HttpMessageHandler? network=null,int chunkSize=UploadTransfer.ChunkSize,Func<int,TimeSpan?>? pause=null)
+    {
+        var settings=new BaseClientService.Initializer{HttpClientInitializer=credential,ApplicationName="Video Downloader Studio",HttpClientFactory=new MeteredFactory(sent,network)};
+        using var service=new YouTubeService(settings);
+        service.HttpClient.Timeout=Timeout.InfiniteTimeSpan;
+        var request=service.Videos.Insert(video,"snippet,status",file,"video/mp4");
+        request.ChunkSize=chunkSize;
+        var result=await request.UploadAsync(token);
+        int failures=0;long confirmed=result.BytesSent;
+        // A retomada consulta a mesma sessão de envio: se o vídeo já chegou inteiro, o YouTube devolve o ID e nada é repetido.
+        while(result.Status==UploadStatus.Failed&&UploadTransfer.IsNetworkFailure(result.Exception)&&(pause??UploadTransfer.RetryPause)(failures) is TimeSpan wait)
+        {
+            notice($"A conexão caiu. Retomando em {wait.TotalSeconds:0} s de onde parou.");
+            await Task.Delay(wait,token);
+            notice("Retomando o envio de onde parou.");
+            result=await request.ResumeAsync(token);
+            failures=result.BytesSent>confirmed?0:failures+1;
+            confirmed=Math.Max(confirmed,result.BytesSent);
+        }
+        return new(result,request.ResponseBody?.Id);
+    }
+    // SDK real do Google contra um servidor simulado em memória: a rede cai no meio de um bloco e depois de receber o último.
+    internal static void VerifyTransfer()
+    {
+        var data=new byte[5*256*1024+123];new Random(7).NextBytes(data);
+        var server=new SyntheticUploadServer(data.Length);
+        int notices=0;
+        var sent=Task.Run(()=>SendAsync(null,new Video{Snippet=new VideoSnippet{Title="Synthetic"}},new MemoryStream(data),
+            _=>{},_=>notices++,CancellationToken.None,server,512*1024,failures=>failures<3?TimeSpan.Zero:null)).GetAwaiter().GetResult();
+        if(sent.Progress.Status!=UploadStatus.Completed||sent.VideoId!="synthetic-id")throw new InvalidOperationException("Upload resume regression.");
+        if(!server.Received.AsSpan().SequenceEqual(data)||server.Sessions!=1||server.Drops!=2||notices==0)throw new InvalidOperationException("Upload content regression.");
+        var refused=Task.Run(()=>SendAsync(null,new Video(),new MemoryStream(data),_=>{},_=>notices=-1,CancellationToken.None,
+            new SyntheticUploadServer(data.Length){Refuse=true},512*1024,_=>TimeSpan.Zero)).GetAwaiter().GetResult();
+        if(refused.Progress.Status!=UploadStatus.Failed||notices<0||(refused.Progress.Exception as Google.GoogleApiException)?.Error?.Errors?.FirstOrDefault()?.Reason!="uploadLimitExceeded")
+            throw new InvalidOperationException("Upload limit must not be retried.");
+    }
+    private sealed class SyntheticUploadServer(int length) : HttpMessageHandler
+    {
+        internal byte[] Received { get; }=new byte[length];
+        internal int Sessions { get; private set; }
+        internal int Drops { get; private set; }
+        internal bool Refuse { get; init; }
+        private int stored;
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token)
+        {
+            if(request.Method==HttpMethod.Post)
+            {
+                if(Refuse)return new(System.Net.HttpStatusCode.Forbidden){RequestMessage=request,Content=new StringContent("""{"error":{"code":403,"message":"limit","errors":[{"reason":"uploadLimitExceeded","message":"limit"}]}}""",System.Text.Encoding.UTF8,"application/json")};
+                Sessions++;
+                var session=new HttpResponseMessage(System.Net.HttpStatusCode.OK){RequestMessage=request,Content=new StringContent("")};
+                session.Headers.Location=new Uri("https://www.googleapis.com/upload/youtube/v3/videos?upload_id=synthetic");
+                return session;
+            }
+            if(request.Content?.Headers.ContentRange?.From is long from)
+            {
+                using var chunk=new MemoryStream();await request.Content.CopyToAsync(chunk,token);
+                var bytes=chunk.ToArray();
+                if(from!=stored)throw new InvalidOperationException("Unexpected upload offset.");
+                // Queda no meio do segundo bloco: só a primeira metade chegou.
+                bool partial=Drops==0&&from>0;
+                int accepted=partial?256*1024:bytes.Length;
+                bytes.AsSpan(0,accepted).CopyTo(Received.AsSpan(stored));stored+=accepted;
+                // O vídeo chegou inteiro, mas a resposta com o ID se perdeu.
+                if(partial||stored==length&&Drops==1){Drops++;offline=true;}
+            }
+            if(offline)
+            {
+                // O SDK repete a consulta por conta própria; a rede só volta depois que ele desiste.
+                if(++attempts<4)throw new HttpRequestException("Synthetic network drop.");
+                offline=false;attempts=0;
+            }
+            if(stored==length)return new(System.Net.HttpStatusCode.OK){RequestMessage=request,Content=new StringContent("""{"id":"synthetic-id"}""",System.Text.Encoding.UTF8,"application/json")};
+            var more=new HttpResponseMessage((System.Net.HttpStatusCode)308){RequestMessage=request,Content=new StringContent("")};
+            if(stored>0)more.Headers.TryAddWithoutValidation("Range",$"bytes=0-{stored-1}");
+            return more;
+        }
+        private bool offline;
+        private int attempts;
     }
 }

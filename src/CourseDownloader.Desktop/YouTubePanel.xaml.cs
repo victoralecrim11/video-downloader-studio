@@ -559,7 +559,7 @@ public partial class YouTubePanel : UserControl
     {
         if(!UploadPreflight.IsLimit(reason))return;
         blockedUntil=UploadPreflight.SuggestedRetry(reason,DateTimeOffset.UtcNow)??blockedUntil;
-        foreach(var row in selected.Where(r=>r.VideoId==null&&r.State is UploadState.Waiting or UploadState.WaitingLimit or UploadState.Sending or UploadState.Failed))
+        foreach(var row in selected.Where(r=>r.VideoId==null&&r.State is UploadState.Waiting or UploadState.WaitingLimit or UploadState.Failed))
             row.SetState(UploadState.WaitingLimit,UploadOutcome.Explain(reason));
         Persist();
     }
@@ -1027,7 +1027,6 @@ public partial class YouTubePanel : UserControl
         if(MessageBox.Show(Window.GetWindow(this),$"Enviar {selected.Count} vídeos autorizados para {Channel.Text}? Visibilidade: {privacy}. Confira se já existem no canal.", "Confirmar publicação",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
         operation=new();Busy(true);
         var token=operation.Token;
-        UploadRow? current=null;
         string? stopped=null;
         try
         {
@@ -1049,10 +1048,11 @@ public partial class YouTubePanel : UserControl
                 Persist();
             }
             blockedUntil=null;Persist();
-            foreach(var row in selected)
+            var credential=service.HttpClientInitializer;
+            // Tudo roda na thread da interface; só a rede e o disco trabalham em paralelo.
+            async Task<bool> Transfer(UploadRow row)
             {
                 token.ThrowIfCancellationRequested();
-                current=row;
                 FileInfo info;
                 FileStream stream;
                 TimeSpan duration;
@@ -1061,64 +1061,81 @@ public partial class YouTubePanel : UserControl
                     info=new FileInfo(row.Path);
                     if(!info.Exists||info.Length==0||string.IsNullOrWhiteSpace(row.Title)||row.Title.Length>100)throw new IOException();
                     if(row.Length>0&&(row.Length!=info.Length||row.LastWriteUtc!=info.LastWriteTimeUtc.Ticks))
-                    {row.SetState(UploadState.Unconfirmed,"Arquivo alterado desde a inclusão. Confira e adicione o novo arquivo com outro nome.");Persist();current=null;continue;}
+                    {row.SetState(UploadState.Unconfirmed,"Arquivo alterado desde a inclusão. Confira e adicione o novo arquivo com outro nome.");Persist();return false;}
                     duration=await UploadPreflight.ProbeAsync(EnginePaths.Resolve().FFmpeg,row.Path,token);
                     row.SetDuration(duration);
                     var validation=UploadPreflight.Validate(info.Length,duration,LongVideos.IsChecked==true);
-                    if(validation!=null){row.SetState(UploadState.Failed,validation);Persist();current=null;continue;}
+                    if(validation!=null){row.SetState(UploadState.Failed,validation);Persist();return false;}
                     row.Length=info.Length;row.LastWriteUtc=info.LastWriteTimeUtc.Ticks;
-                    stream=File.OpenRead(row.Path);
-                    var after=new FileInfo(row.Path);if(stream.Length!=row.Length||after.LastWriteTimeUtc.Ticks!=row.LastWriteUtc){stream.Dispose();row.SetState(UploadState.Unconfirmed,"Arquivo alterado durante a verificação.");Persist();current=null;continue;}
+                    stream=new FileStream(row.Path,FileMode.Open,FileAccess.Read,FileShare.Read,1<<20,FileOptions.Asynchronous|FileOptions.SequentialScan);
+                    var after=new FileInfo(row.Path);if(stream.Length!=row.Length||after.LastWriteTimeUtc.Ticks!=row.LastWriteUtc){stream.Dispose();row.SetState(UploadState.Unconfirmed,"Arquivo alterado durante a verificação.");Persist();return false;}
                 }
                 catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or ArgumentException)
-                {row.SetState(UploadState.Failed,"Arquivo ausente, duração ilegível, inacessível ou título inválido (1 a 100 caracteres).");Persist();current=null;continue;}
+                {row.SetState(UploadState.Failed,"Arquivo ausente, duração ilegível, inacessível ou título inválido (1 a 100 caracteres).");Persist();return false;}
                 using(stream)
                 {
+                    // Outro envio pode ter encontrado um limite durante a verificação deste arquivo.
+                    if(stopped!=null)return false;
                     var key=$"{channelId}|{info.FullName}|{info.Length}|{info.LastWriteTimeUtc.Ticks}";
-                    if(uploaded.TryGetValue(key,out var previous)){row.VideoId=previous;row.ChannelId=channelId;row.SetState(UploadState.Received,"Já recebido nesta sessão.");Persist();current=null;continue;}
+                    if(uploaded.TryGetValue(key,out var previous)){row.VideoId=previous;row.ChannelId=channelId;row.SetState(UploadState.Received,"Já recebido nesta sessão.");Persist();return false;}
                     var elapsed=Stopwatch.StartNew();
-                    row.SetProgress(0,info.Length,0);                    row.SetState(UploadState.Sending,"Aguardando confirmação do servidor.");
+                    row.SetProgress(0,info.Length,0);
+                    row.SetState(UploadState.Sending,"Aguardando confirmação do servidor.");
                     row.PlaylistPending=mode>0;
                     if(mode==0){row.PlaylistId=null;row.PlaylistKey=null;row.PlaylistTitle=null;row.PlaylistPrivacy=null;}
                     Persist();
-                    Status.Text=$"Enviando {row.Ordem}: {row.Title}";
+                    ShowSending();
                     var video=new Video{Snippet=new VideoSnippet{Title=row.Title,CategoryId="27"},Status=new VideoStatus{PrivacyStatus=privacy,SelfDeclaredMadeForKids=kids}};
-                    var request=service.Videos.Insert(video,"snippet,status",stream,"video/mp4");
-                    var progress=new Progress<IUploadProgress>(p=>{if(row.State==UploadState.Sending&&p.Status==UploadStatus.Uploading)row.SetProgress(p.BytesSent,info.Length,elapsed.Elapsed.TotalSeconds);});
-                    request.ProgressChanged+=p=>((IProgress<IUploadProgress>)progress).Report(p);
-                    IUploadProgress result;
-                    try {result=await request.UploadAsync(token);}
+                    var progress=new Progress<long>(bytes=>{if(row.State==UploadState.Sending)row.SetProgress(bytes,info.Length,elapsed.Elapsed.TotalSeconds);});
+                    var notice=new Progress<string>(text=>{if(row.State==UploadState.Sending)row.SetState(UploadState.Sending,text);});
+                    YouTubeUploader.Outcome sent;
+                    try {sent=await YouTubeUploader.SendAsync(credential,video,stream,((IProgress<long>)progress).Report,((IProgress<string>)notice).Report,token);}
                     catch(OperationCanceledException){throw;}
                     catch(Exception ex)
                     {
                         var reason=Reason(ex);var safe=UploadOutcome.ContinueAfterUploadError(reason);
                         row.SetState(UploadOutcome.IsDefiniteFailure(reason)?UploadState.Failed:UploadState.Unconfirmed,Describe(ex));
                         ApplyLimit(reason,selected);Persist();
-                        if(safe){current=null;continue;}stopped=row.Detail;break;
+                        if(!safe)stopped=row.Detail;
+                        return false;
                     }
-                    if(result.Status!=UploadStatus.Completed||string.IsNullOrEmpty(request.ResponseBody?.Id))
+                    if(sent.Progress.Status!=UploadStatus.Completed||string.IsNullOrEmpty(sent.VideoId))
                     {
-                        var reason=Reason(result.Exception);var safe=UploadOutcome.ContinueAfterUploadError(reason);
-                        row.SetState(UploadOutcome.IsDefiniteFailure(reason)?UploadState.Failed:UploadState.Unconfirmed,Describe(result.Exception));
+                        var reason=Reason(sent.Progress.Exception);var safe=UploadOutcome.ContinueAfterUploadError(reason);
+                        row.SetState(UploadOutcome.IsDefiniteFailure(reason)?UploadState.Failed:UploadState.Unconfirmed,Describe(sent.Progress.Exception));
                         ApplyLimit(reason,selected);Persist();
-                        if(safe){current=null;continue;}stopped=row.Detail;break;
+                        if(!safe)stopped=row.Detail;
+                        return false;
                     }
-                    row.VideoId=request.ResponseBody.Id;row.ChannelId=channelId;uploaded[key]=row.VideoId;
+                    row.VideoId=sent.VideoId;row.ChannelId=channelId;uploaded[key]=row.VideoId;
                     row.SetProgress(info.Length,info.Length,elapsed.Elapsed.TotalSeconds);
                     row.SetState(UploadState.Received,"Arquivo recebido; processamento remoto pendente.");Persist();
                 }
-                if(mode>0)
-                {
-                    try{await EnsurePlaylistItem(row,token,true);}
-                    catch(OperationCanceledException){throw;}
-                    catch(Exception ex)
-                    {
-                        row.PlaylistIssue=Describe(ex);row.SetState(UploadState.Received,"Playlist pendente: "+row.PlaylistIssue);
-                        ApplyLimit(Reason(ex),selected);Persist();stopped=row.Detail;break;
-                    }
-                }
-                current=null;
+                ShowSending();
+                return true;
             }
+            // A associação segue a ordem da fila, mesmo que um vídeo menor termine antes.
+            bool associate=true;
+            async Task Associate(UploadRow row)
+            {
+                if(mode==0||!row.PlaylistPending)return;
+                if(!associate)
+                {row.PlaylistIssue="Associação não tentada. Use Regularizar playlists pendentes.";row.SetState(UploadState.Received,"Playlist pendente: "+row.PlaylistIssue);Persist();return;}
+                try{await EnsurePlaylistItem(row,token,true);}
+                catch(OperationCanceledException){throw;}
+                catch(Exception ex)
+                {
+                    associate=false;
+                    row.PlaylistIssue=Describe(ex);row.SetState(UploadState.Received,"Playlist pendente: "+row.PlaylistIssue);
+                    ApplyLimit(Reason(ex),selected);Persist();stopped=row.Detail;
+                }
+            }
+            void ShowSending()
+            {
+                var sending=selected.Where(r=>r.State==UploadState.Sending).ToList();
+                if(sending.Count>0)Status.Text=sending.Count==1?$"Enviando {sending[0].Ordem}: {sending[0].Title}":$"Enviando {sending.Count} vídeos ao mesmo tempo: {string.Join(", ",sending.Select(r=>r.Ordem))}";
+            }
+            await UploadTransfer.RunAsync(selected,UploadTransfer.Parallel,Transfer,Associate,()=>stopped!=null);
             string? orderNotice=null;
             if(AutoOrder.IsChecked==true&&mode>0&&stopped==null&&!token.IsCancellationRequested)
             {
@@ -1138,12 +1155,12 @@ public partial class YouTubePanel : UserControl
         }
         catch(OperationCanceledException)
         {
-            if(current!=null&&current.VideoId==null&&current.State==UploadState.Sending)current.SetState(UploadState.Cancelled,"Envio cancelado; confirme no canal antes de repetir.");
+            foreach(var row in selected.Where(r=>r.VideoId==null&&r.State==UploadState.Sending))row.SetState(UploadState.Cancelled,"Envio cancelado; confirme no canal antes de repetir.");
             SaveQuietly();Status.Text="Operação cancelada. Confira os envios não confirmados no YouTube.";
         }
         catch(Exception ex)
         {
-            if(current?.State==UploadState.Sending)current.SetState(UploadState.Unconfirmed,Describe(ex));
+            foreach(var row in selected.Where(r=>r.State==UploadState.Sending))row.SetState(UploadState.Unconfirmed,Describe(ex));
             SaveQuietly();if(IsAuthenticationError(ex))InvalidateConnection();Status.Text="Fila interrompida: "+Describe(ex);
         }
         finally{operation.Dispose();operation=null;Busy(false);RefreshCounters();}
@@ -1151,6 +1168,7 @@ public partial class YouTubePanel : UserControl
     internal void VerifyPersistence()
     {
         GoogleLogin.VerifyPolicy();
+        YouTubeUploader.VerifyTransfer();
         var folder=System.IO.Path.Combine(System.IO.Path.GetTempPath(),"studio-youtube-"+Guid.NewGuid());
         try
         {
