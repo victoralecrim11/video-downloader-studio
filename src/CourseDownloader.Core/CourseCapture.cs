@@ -19,12 +19,13 @@ public sealed record CaptureEvent(string Kind, int Current = 0, int Total = 0, s
     public string Text => Kind switch
     {
         "login" => "Procurando as aulas do curso. Se a plataforma pedir login, entre na janela do navegador.",
+        "espera" => $"A plataforma pediu {Title}: resolva na janela do navegador. A leitura continua sozinha.",
         "permissao" => $"Procurando seu login no {Title} já aberto. Se ele perguntar \"Permitir a depuração remota?\" (Allow remote debugging?), clique em Permitir (Allow).",
         "navegador" => Ok ? $"Usando o {Title} que já estava aberto, " + (ExistingTab ? "na sua aba do curso. Não use nem feche essa aba até o fim; depois ela volta para a página em que estava. Outras duas abas abrem em segundo plano para acelerar e fecham sozinhas."
                 : "numa aba nova, porque não havia aba da plataforma aberta. Não feche essa aba até o fim. Outras duas abrem em segundo plano para acelerar e fecham sozinhas.")
             : $"Não deu para usar o navegador já aberto: {Error}. Abrindo uma janela própria.",
         "modulo" => $"Módulo {Current}: {Title} ({Total} aulas).",
-        "trilhas" => Total == 1 ? "Lendo as aulas da trilha..." : $"Lendo as aulas de {Total} trilhas...",
+        "trilhas" => Total == 1 ? "Lendo as aulas..." : $"Lendo as aulas de {Total} cursos ou trilhas...",
         "trilha" => $"[{Current}/{Total}] {Title}: " + (Ok ? "aulas lidas" + (Error.Length > 0 ? " (" + Error + ")" : "") : Error),
         "lista" => $"{Total} aulas encontradas em {Title}.",
         "inicio" => $"Capturando {Total} aulas...",
@@ -142,6 +143,7 @@ public static class CourseCapture
             return kind switch
             {
                 "login" => new(kind),
+                "espera" => new(kind, Title: Str("nome")),
                 "permissao" => new(kind, Title: Str("nome")),
                 "navegador" => new(kind, Title: Str("nome"), Ok: root.TryGetProperty("aberto", out var open) && open.ValueKind == JsonValueKind.True, Error: Str("motivo")) {
                     ExistingTab = root.TryGetProperty("abaExistente", out var tab) && tab.ValueKind == JsonValueKind.True },
@@ -432,7 +434,7 @@ public static class CourseCapture
                 string[] lines; lock (tail) lines = tail.ToArray();
                 throw new IOException(process.ExitCode switch
                 {
-                    3 when options.Catalog => "Nenhuma trilha com aulas foi encontrada. Confira o endereço e o filtro.",
+                    3 when options.Catalog => "Não encontrei a lista de aulas nesta página. Use o endereço da página do curso que mostra os módulos e as aulas. Se o site só mostra a lista depois do login, entre na janela do navegador que abre durante a leitura. Se usou o filtro, confira o nome.",
                     3 => "A lista de aulas não apareceu. Use o endereço da página do curso (a que mostra os módulos) ou de uma aula com a lista visível.",
                     4 => "Nenhuma aula teve link capturado (sem acesso ou player sem HLS/DASH).",
                     _ => "A captura falhou (código " + process.ExitCode + ")." + (lines.Length > 0 ? " " + lines[^1] : "")

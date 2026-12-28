@@ -14,6 +14,7 @@ O Studio usa este scraper no botão **Capturar curso pelo navegador**: roda `nod
 | `tipo` | Campos |
 | --- | --- |
 | `login` | `segundos` (espera pela lista com `--login`) |
+| `espera` | `nome` (`login` ou `verificação`: a plataforma espera você resolver na janela, com `--catalogo`) |
 | `permissao` | `nome` (navegador aberto que vai pedir sua permissão) |
 | `navegador` | `nome`, `aberto` (`true`: usa o que já estava aberto), `motivo` (por que abriu a janela própria) |
 | `modulo` | `nome`, `aulas`, `pagina` (uma por página do curso) |
@@ -93,10 +94,13 @@ O endereço pode ser o de uma aula ou o da página do curso que mostra os módul
 endereços deles na ordem da página, entra em cada um e lê a lista de aulas. Itens sem aulas, como um certificado, são
 ignorados. Se a plataforma pedir login e depois mostrar outra página, ele volta sozinho para o endereço do curso.
 
-## Ler o catálogo sem capturar
+## Ler só os nomes, sem capturar
 
 Para quem já tem os vídeos e quer só a lista: `--catalogo` rola a página do catálogo até o fim, entra na visão geral de cada
-trilha e grava título, duração e trilha (no campo `modulo`) das aulas, sem links. Funciona também com o endereço de uma trilha só.
+trilha e grava título, duração e trilha (no campo `modulo`) das aulas, sem links. Funciona também com o endereço de uma trilha só
+ou da página de um curso, em qualquer plataforma que mostre a lista de aulas: módulos recolhíveis (abre um por um), listas sempre
+abertas, playlists e tempos como `12min` ou `1h 5m`. Aula sem tempo fica sem `duracao`. Se a página pedir login ou uma verificação,
+a leitura espera você resolver na janela; sem lista por 60 segundos, termina com o código 3. Nenhuma verificação é contornada.
 
 ```
 node course-scraper.js "https://app.rocketseat.com.br/catalogo/contexto/tipo/event" --catalogo "--filtro=NLW 15" --saida nlw.json

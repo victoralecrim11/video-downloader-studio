@@ -28,7 +28,7 @@ public partial class TracksWindow : Window
         Width = Math.Max(MinWidth, Math.Min(Width, SystemParameters.WorkArea.Width));
         Browser.ItemsSource = CourseCapture.BrowserLabels; Browser.SelectedIndex = 0;
         Message.Text = CourseTracks.FolderSummary(folder, videos.Count);
-        ReadButton.IsEnabled = UpButton.IsEnabled = DownButton.IsEnabled = false;
+        ReadButton.IsEnabled = AllButton.IsEnabled = UpButton.IsEnabled = DownButton.IsEnabled = false;
         Loaded += async (_, _) => await PrepareAsync();
     }
 
@@ -59,7 +59,10 @@ public partial class TracksWindow : Window
 
     internal void Choose() => CourseTracksFixture.Choose(tracks!);
 
-    private void Filtered() { if (tracks != null) TrackGrid.ItemsSource = tracks.Visible(Search.Text, ShowAll.IsChecked == true); }
+    private List<TrackChoice> Shown => tracks!.Visible(Search.Text, ShowAll.IsChecked == true);
+    private void Filtered() { if (tracks != null) { TrackGrid.ItemsSource = Shown; EnableAll(); } }
+    private void EnableAll() { AllButton.IsEnabled = Shown.Any(t => t.HasFiles); AllButton.Content = CourseTracks.AllMarked(Shown) ? CourseTracks.UnmarkAllLabel : CourseTracks.MarkAllLabel; }
+    private void AllClick(object sender, RoutedEventArgs e) => tracks?.ToggleAll(Shown);
     private void SearchChanged(object sender, RoutedEventArgs e) => Filtered();
 
     private void Refresh()
@@ -69,7 +72,7 @@ public partial class TracksWindow : Window
         if (ListName.Text == suggested) ListName.Text = suggested = tracks.SuggestedName;
         Message.Text = tracks.Message;
         BuildButton.IsEnabled = running == null && tracks.Blocker == null;
-        TrackSelected(this, null);
+        TrackSelected(this, null); EnableAll();
     }
 
     private TrackChoice? Current => TrackGrid.SelectedItem as TrackChoice;
@@ -84,13 +87,13 @@ public partial class TracksWindow : Window
     private async void ReadClick(object sender, RoutedEventArgs e)
     {
         if (running != null) { running.Cancel(); ReadStatus.Text = "Parando a leitura..."; return; }
-        if (!CourseCapture.IsValidUrl(Url.Text, out _)) { ReadStatus.Text = "Cole o endereço (https://...) do catálogo ou da trilha."; return; }
+        if (!CourseCapture.IsValidUrl(Url.Text, out _)) { ReadStatus.Text = "Cole o endereço (https://...) do curso ou do catálogo."; return; }
         running = new CancellationTokenSource();
-        Url.IsEnabled = Filter.IsEnabled = Browser.IsEnabled = BuildButton.IsEnabled = false; ReadButton.Content = "Parar"; Progress.IsIndeterminate = true;
+        Url.IsEnabled = Filter.IsEnabled = Browser.IsEnabled = OpenBrowser.IsEnabled = BuildButton.IsEnabled = false; ReadButton.Content = "Parar"; Progress.IsIndeterminate = true;
         TrackCatalog? catalog = null; string status;
         try
         {
-            var options = new CaptureOptions(Url.Text.Trim(), CourseCapture.Browsers[Math.Max(0, Browser.SelectedIndex)], false, false, Catalog: true, Filter: Filter.Text);
+            var options = new CaptureOptions(Url.Text.Trim(), CourseCapture.Browsers[Math.Max(0, Browser.SelectedIndex)], false, OpenBrowser.IsChecked == true, Catalog: true, Filter: Filter.Text);
             var result = await CourseCapture.RunAsync(options, version, false, new Progress<string>(line => { if (running != null) ReadStatus.Text = line; }), new Progress<CaptureEvent>(ev =>
             {
                 if (running == null) return;
@@ -103,7 +106,7 @@ public partial class TracksWindow : Window
         catch (Exception ex) when (ex is NodeMissingException or IOException or FormatException or HttpRequestException or UnauthorizedAccessException or Win32Exception or System.Text.Json.JsonException)
         { status = ex.Message; }
         running = null; Progress.IsIndeterminate = false; Progress.Value = 0; ReadButton.Content = "Ler nomes do site";
-        Url.IsEnabled = Filter.IsEnabled = Browser.IsEnabled = true; ReadStatus.Text = status;
+        Url.IsEnabled = Filter.IsEnabled = Browser.IsEnabled = OpenBrowser.IsEnabled = true; ReadStatus.Text = status;
         if (closing) { Close(); return; }
         if (catalog != null) { catalog.Save(cache); Show(catalog); } else Refresh();
         WindowFocus.BringToFront(this);

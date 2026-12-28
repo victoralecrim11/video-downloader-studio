@@ -13,9 +13,14 @@ public sealed record CatalogTrack(string Nome, List<CatalogLesson> Aulas);
 /// <summary>Trilhas e aulas lidas da tela de um catálogo ou curso, inclusive das bloqueadas: só nomes e durações, sem links.</summary>
 public sealed record TrackCatalog(string Url, DateTimeOffset LidoEm, List<CatalogTrack> Trilhas)
 {
+    /// <summary>Nome do curso quando as trilhas são os módulos de um curso só.</summary>
+    public string? Curso { get; init; }
     private static readonly JsonSerializerOptions Options = new() { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
     /// <summary>Última leitura, para montar outra lista sem abrir o navegador de novo.</summary>
     public static string DefaultPath => Path.Combine(Path.GetDirectoryName(CourseCapture.RootPath)!, "catalogo-de-aulas.json");
+
+    /// <summary>Nome que o scraper dá à leitura de vários cursos (runCatalog, em course-scraper.js).</summary>
+    private const string CatalogName = "Catálogo";
 
     /// <summary>Cada módulo da lista lida pelo scraper vira uma trilha; sem módulos, a lista inteira é uma só.</summary>
     public static TrackCatalog From(string url, CourseManifest list)
@@ -27,7 +32,7 @@ public sealed record TrackCatalog(string Url, DateTimeOffset LidoEm, List<Catalo
             if (tracks.Count == 0 || tracks[^1].Nome != name) tracks.Add(new(name, []));
             tracks[^1].Aulas.Add(new(lesson.Titulo.Trim(), lesson.Duracao));
         }
-        return new(url, DateTimeOffset.Now, tracks);
+        return new(url, DateTimeOffset.Now, tracks) { Curso = tracks.Count > 1 && list.Curso != CatalogName ? list.Curso : null };
     }
 
     public static TrackCatalog? Load(string path)
@@ -126,25 +131,30 @@ public sealed class TrackChoice : INotifyPropertyChanged
 public sealed class CourseTracks
 {
     public const string ButtonLabel = "Montar JSON com vídeos baixados";
-    public const string ButtonTip = "Para quem já tem os MP4: lê do site só os nomes das aulas e das trilhas, mesmo bloqueadas, casa com os vídeos da pasta e monta a tabela e o JSON na ordem do curso.";
+    public const string ButtonTip = "Para quem já tem os MP4: lê do site do curso (Alura, Udemy, Rocketseat e outros) só os nomes dos módulos e das aulas, mesmo bloqueadas, casa com os vídeos da pasta e monta a tabela e o JSON na ordem do curso.";
     public const string WindowTitle = "Montar JSON com vídeos já baixados";
-    public const string ReadIntro = "Leia do site só os nomes das trilhas e das aulas, mesmo com cadeado. Depois marque as trilhas na sequência em que elas devem ficar e confira o arquivo de cada aula. Nenhum vídeo é baixado, movido ou renomeado.";
-    public const string FilterTip = "Opcional. Ex.: NLW 15. Em um catálogo grande, a leitura fica bem mais rápida.";
-    public const string NameTip = "Nome do JSON e do MP4 único. Fica preenchido com o nome das trilhas marcadas.";
+    public const string ReadIntro = "Cole o endereço da página do curso, de uma trilha ou do catálogo, em qualquer plataforma que mostre a lista de aulas. O Studio lê só os nomes, mesmo com cadeado. Depois marque as trilhas ou os módulos na sequência em que devem ficar e confira o arquivo de cada aula. Nenhum vídeo é baixado, movido ou renomeado.";
+    public const string FilterTip = "Opcional, para catálogos com vários cursos. Escreva parte do nome, como React. A leitura fica bem mais rápida.";
+    public const string OpenBrowserLabel = "Usar o meu Chrome ou Edge já aberto (para sites que só mostram a lista com login, como a área do aluno)";
+    public const string OpenBrowserTip = CourseCapture.OpenBrowserTip + "\n" + CourseCapture.OpenBrowserSetup + "\nChrome: chrome://inspect/#remote-debugging\nEdge: edge://inspect/#remote-debugging";
+    public const string NameTip = "Nome do JSON e do MP4 único. Fica preenchido com o nome das trilhas ou dos módulos marcados.";
     public static string FolderSummary(string folder, int count) => $"{count} {(count == 1 ? "vídeo" : "vídeos")} em {folder}.";
     /// <summary>Frase para depois de montar a tabela.</summary>
     public static string BuiltSummary(CourseManifest list)
     {
         var tracks = list.Aulas.Select(a => a.Modulo).Distinct().Count();
         return $"{list.Aulas.Count} {(list.Aulas.Count == 1 ? "aula montada" : "aulas montadas")} com os vídeos já baixados. Para juntar, escolha " +
-            (tracks > 1 ? "MP4 único do curso (tudo em um arquivo) ou MP4 único por módulo (um por trilha)" : "MP4 único do curso") + " e clique em Unir vídeos existentes.";
+            (tracks > 1 ? "MP4 único do curso (tudo em um arquivo) ou MP4 único por módulo (um por trilha ou módulo)" : "MP4 único do curso") + " e clique em Unir vídeos existentes.";
     }
-    public string Summary(TrackCatalog catalog) => $"{Tracks.Count} {(Tracks.Count == 1 ? "trilha lida" : "trilhas lidas")} em {catalog.LidoEm.ToLocalTime():dd/MM/yyyy HH:mm}; {Tracks.Count(t => t.HasFiles)} com vídeos nesta pasta.";
+    public string Summary(TrackCatalog catalog) => $"{Tracks.Count} {(Tracks.Count == 1 ? "trilha ou módulo lido" : "trilhas ou módulos lidos")} em {catalog.LidoEm.ToLocalTime():dd/MM/yyyy HH:mm}; {Tracks.Count(t => t.HasFiles)} com vídeos nesta pasta.";
     public const string NoVideos = "Nenhum MP4 na pasta de destino. Escolha na Biblioteca a pasta dos vídeos que você já baixou e tente de novo.";
     /// <summary>Diferença aceita entre a duração do site e a do arquivo.</summary>
     private const double Tolerance = 5;
+    /// <summary>Quando o site só mostra minutos ("12min"), arredondados para cima ou para baixo.</summary>
+    private const double MinuteTolerance = 60;
 
     private readonly string folder;
+    private readonly string? course;
     private readonly List<TrackChoice> sequence = [];
     public IReadOnlyList<TrackChoice> Tracks { get; }
     /// <summary>Aulas das trilhas marcadas, na sequência final.</summary>
@@ -153,7 +163,7 @@ public sealed class CourseTracks
 
     public CourseTracks(TrackCatalog catalog, IReadOnlyList<TrackFile> files, string folder)
     {
-        this.folder = folder;
+        this.folder = folder; course = catalog.Curso;
         Tracks = Match(catalog.Trilhas, files);
         foreach (var track in Tracks)
         {
@@ -171,6 +181,18 @@ public sealed class CourseTracks
     }
 
     private void Toggle(TrackChoice track, bool on) { if (on) sequence.Add(track); else sequence.Remove(track); Refresh(); }
+
+    public const string MarkAllLabel = "Marcar todos", UnmarkAllLabel = "Desmarcar todos";
+    /// <summary>As trilhas mostradas que têm vídeo já estão todas marcadas.</summary>
+    public static bool AllMarked(IEnumerable<TrackChoice> shown) => shown.Where(t => t.HasFiles).ToList() is { Count: > 0 } list && list.All(t => t.Marcada);
+    /// <summary>Marca as que têm vídeo, na ordem do site e depois das já marcadas; se todas já estão, desmarca.</summary>
+    public void ToggleAll(IEnumerable<TrackChoice> shown)
+    {
+        var list = shown.Where(t => t.HasFiles).ToList();
+        if (AllMarked(list)) sequence.RemoveAll(list.Contains);
+        else sequence.AddRange(list.Where(t => !t.Marcada));
+        Refresh();
+    }
 
     public void Move(TrackChoice track, int step)
     {
@@ -193,7 +215,10 @@ public sealed class CourseTracks
         get
         {
             var names = sequence.Select(t => t.Nome).ToList();
-            if (names.Count < 2) return names.FirstOrDefault() ?? "";
+            if (names.Count == 0) return "";
+            // Módulos de um curso: o nome do curso, com os módulos quando são só alguns.
+            if (course != null) return names.Count > 3 || Tracks.All(t => t.Marcada || !t.HasFiles) ? course : course + " - " + string.Join(" + ", names);
+            if (names.Count < 2) return names[0];
             var cut = names[0].LastIndexOf(" - ", StringComparison.Ordinal) + 3;
             return cut > 2 && names.All(n => n.StartsWith(names[0][..cut], StringComparison.Ordinal))
                 ? names[0][..cut] + string.Join(" + ", names.Select(n => n[cut..])) : string.Join(" + ", names);
@@ -205,11 +230,11 @@ public sealed class CourseTracks
     {
         get
         {
-            if (sequence.Count == 0) return "Marque pelo menos uma trilha.";
+            if (sequence.Count == 0) return "Marque pelo menos uma trilha ou um módulo.";
             var undecided = Lessons.Count(l => l.Selected == null);
             if (undecided > 0) return undecided == 1 ? "1 aula em dúvida: escolha o arquivo dela na lista." : $"{undecided} aulas em dúvida: escolha o arquivo de cada uma na lista.";
             var chosen = Lessons.Where(l => l.Selected?.File != null).ToList();
-            if (chosen.Count == 0) return "Nenhuma aula destas trilhas tem arquivo.";
+            if (chosen.Count == 0) return "Nenhuma aula do que você marcou tem arquivo.";
             var repeated = chosen.GroupBy(l => l.Selected!.File!.Path).FirstOrDefault(g => g.Count() > 1);
             return repeated == null ? null : $"O mesmo arquivo está em {repeated.Count()} aulas: {Path.GetFileName(repeated.Key)}.";
         }
@@ -221,7 +246,7 @@ public sealed class CourseTracks
         {
             if (Blocker is { } blocker) return blocker;
             int used = Lessons.Count(l => l.Selected?.File != null), missing = Lessons.Count - used;
-            return $"{used} {(used == 1 ? "aula" : "aulas")} em {sequence.Count} {(sequence.Count == 1 ? "trilha" : "trilhas")}." +
+            return $"{used} {(used == 1 ? "aula" : "aulas")} em {sequence.Count} {(sequence.Count == 1 ? "trilha ou módulo" : "trilhas ou módulos")}." +
                 (missing > 0 ? $" {missing} sem arquivo {(missing == 1 ? "fica" : "ficam")} de fora." : "");
         }
     }
@@ -249,17 +274,17 @@ public sealed class CourseTracks
     private static List<TrackChoice> Match(List<CatalogTrack> tracks, IReadOnlyList<TrackFile> files)
     {
         var keys = files.Select(f => (File: f, Key: Key(f.Titulo))).ToList();
-        var lessons = tracks.SelectMany((t, n) => t.Aulas.Select(a => (Track: n, Lesson: a, Seconds: Seconds(a.Duracao),
+        var lessons = tracks.SelectMany((t, n) => t.Aulas.Select(a => (Track: n, Lesson: a, Seconds: Seconds(a.Duracao), Limit: OnlyMinutes(t) ? MinuteTolerance : Tolerance,
             Files: keys.Where(k => SameTitle(a.Titulo, k.Key, k.File.Titulo)).Select(k => k.File).ToList()))).ToList();
         var results = lessons.Select(l =>
         {
-            var timed = l.Files.Where(f => Close(l.Seconds, f.Seconds)).ToList();
+            var timed = l.Files.Where(f => Close(l.Seconds, f.Seconds, l.Limit)).ToList();
             if (timed.Count == 1) return new Result(TrackMatch.Found, "Título e duração conferem", Prefer(timed, l.Files));
             if (timed.Count > 1) return new(TrackMatch.Doubt, "há mais de um com esse título e essa duração", Prefer(timed, l.Files));
             if (l.Files.Count == 0)
             {
                 // Outro título com a duração certa: só uma sugestão.
-                var same = l.Seconds > 0 ? files.Where(f => Close(l.Seconds, f.Seconds, 2)).ToList() : [];
+                var same = l.Seconds > 0 && l.Limit == Tolerance ? files.Where(f => Close(l.Seconds, f.Seconds, 2)).ToList() : [];
                 return new(TrackMatch.Missing, same.Count > 0 ? "Sem esse título na pasta; há arquivo com a mesma duração" : "Sem arquivo na pasta", same);
             }
             if (l.Files.All(f => l.Seconds > 0 && f.Seconds > 0)) return new(TrackMatch.Doubt, "o título confere, mas a duração é outra", l.Files);
@@ -268,16 +293,17 @@ public sealed class CourseTracks
         // Um arquivo só pode ser de uma aula: o título repetido em outra trilha fica com quem tem a duração dele.
         foreach (var group in Enumerable.Range(0, results.Count).Where(i => results[i].Match == TrackMatch.Found).GroupBy(i => results[i].Files[0].Path).Where(g => g.Count() > 1).ToList())
         {
-            var exact = group.Where(i => Close(lessons[i].Seconds, results[i].Files[0].Seconds)).ToList();
+            var exact = group.Where(i => Close(lessons[i].Seconds, results[i].Files[0].Seconds, lessons[i].Limit)).ToList();
             foreach (var i in group)
-                if (exact.Count != 1 || i != exact[0]) results[i] = new(TrackMatch.Doubt, "outra trilha tem uma aula com esse mesmo título", results[i].Files);
+                if (exact.Count != 1 || i != exact[0]) results[i] = new(TrackMatch.Doubt, "outra trilha ou outro módulo tem uma aula com esse mesmo título", results[i].Files);
         }
         return tracks.Select((t, n) => new TrackChoice(t.Nome, Enumerable.Range(0, lessons.Count).Where(i => lessons[i].Track == n)
             .Select(i => new TrackLesson(t.Nome, lessons[i].Lesson, results[i].Match, results[i].Reason, results[i].Files, files)).ToList())).ToList();
     }
 
     private static List<TrackFile> Prefer(List<TrackFile> first, List<TrackFile> all) => [.. first, .. all.Except(first)];
-    private static bool Close(double site, double file, double tolerance = Tolerance) => site > 0 && file > 0 && Math.Abs(site - file) <= tolerance;
+    private static bool OnlyMinutes(CatalogTrack track) => track.Aulas.Select(a => Seconds(a.Duracao)).Where(s => s > 0).ToList() is { Count: > 1 } times && times.All(s => s % 60 == 0);
+    private static bool Close(double site, double file, double tolerance) => site > 0 && file > 0 && Math.Abs(site - file) <= tolerance;
 
     private static bool IsCut(string title) => title.TrimEnd().EndsWith('…') || title.TrimEnd().EndsWith("...", StringComparison.Ordinal);
 
@@ -286,9 +312,17 @@ public sealed class CourseTracks
         var key = Key(site);
         if (key.Length == 0 || fileKey.Length == 0) return false;
         if (key == fileKey) return true;
+        // "1. Introdução" no site e "Introdução" no arquivo, ou o contrário.
+        if (Key(WithoutNumber(site)) == Key(WithoutNumber(fileTitle))) return true;
         if (IsCut(site) && key.Length >= 8 && fileKey.StartsWith(key, StringComparison.Ordinal)) return true;
         // O Studio corta nomes de arquivo muito longos.
         return fileTitle.Length >= 95 && key.StartsWith(fileKey, StringComparison.Ordinal);
+    }
+
+    private static string WithoutNumber(string title)
+    {
+        var rest = System.Text.RegularExpressions.Regex.Replace(title, @"^\s*(?:(?:aula|lesson|lecture|clase|v[ií]deo)\s*)?\d{1,3}\s*[.:)\-–—_]\s*(?=\D)", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        return Key(rest).Length >= 3 ? rest : title;
     }
 
     /// <summary>Só letras e números, sem acentos: o nome do arquivo troca caracteres proibidos e perde pontuação.</summary>

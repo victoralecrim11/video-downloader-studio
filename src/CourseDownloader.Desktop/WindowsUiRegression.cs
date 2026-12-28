@@ -104,7 +104,7 @@ internal static class WindowsUiRegression
             window.Width=width;window.Height=height;Layout(window);
             var content=(FrameworkElement)window.Content;var root=(FrameworkElement)VisualTreeHelper.GetParent(content);
             var inside=new Rect(19,19,root.ActualWidth-38,root.ActualHeight-38);
-            foreach(var name in new[]{"Url","Filter","Browser","ReadButton","Search","ShowAll","TrackGrid","UpButton","DownButton","LessonGrid","ListName","CloseButton","BuildButton"})
+            foreach(var name in new[]{"Url","Filter","Browser","ReadButton","OpenBrowser","Search","ShowAll","TrackGrid","AllButton","UpButton","DownButton","LessonGrid","ListName","CloseButton","BuildButton"})
             {
                 var element=(FrameworkElement)window.FindName(name);
                 var bounds=element.TransformToAncestor(root).TransformBounds(new Rect(element.RenderSize));
