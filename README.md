@@ -41,7 +41,7 @@ A edição Linux tem as mesmas abas. As capturas das duas interfaces são gerada
 
 ## Instalação rápida
 
-A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.68 em 26/12/2026<!-- versao:fim -->). Cada release traz:
+A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.69 em 28/12/2026<!-- versao:fim -->). Cada release traz:
 
 | Asset | Para quem |
 | --- | --- |
@@ -65,6 +65,12 @@ Os motores externos FFmpeg e N_m3u8DL-RE (e o yt-dlp para YouTube e outros sites
 As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGELOG.md).
 
 <!-- novidades:inicio -->
+### 1.1.69 - 28/12/2026
+
+- Acelera a captura de cursos: três aulas ao mesmo tempo, em abas de segundo plano que fecham sozinhas, e sem baixar os vídeos durante a captura ([#89](https://github.com/victoralecrim11/video-downloader-studio/pull/89))
+- Corrige esperas desnecessárias em cada aula da captura, principalmente em players que só carregam o vídeo depois do play ([#89](https://github.com/victoralecrim11/video-downloader-studio/pull/89))
+- Adiciona o tempo de cada aula ao registro da captura ([#89](https://github.com/victoralecrim11/video-downloader-studio/pull/89))
+
 ### 1.1.68 - 26/12/2026
 
 - Corrige a instalação de atualizações no Linux quando o sistema usa o MATE Terminal ou outro terminal padrão, como em algumas instalações do Linux Mint ([#88](https://github.com/victoralecrim11/video-downloader-studio/pull/88))
@@ -81,11 +87,6 @@ As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGE
 
 - feat: captura com mais navegadores e integração Firefox ([#84](https://github.com/victoralecrim11/video-downloader-studio/pull/84))
 - fix(linux): support ICU 78 on Mint 27 and Ubuntu 26.04 ([#83](https://github.com/victoralecrim11/video-downloader-studio/pull/83))
-
-### 1.1.63 - 24/12/2026
-
-- Cria o changelog com todas as versões publicadas e passa a registrar cada nova versão nele e no README automaticamente. ([#82](https://github.com/victoralecrim11/video-downloader-studio/pull/82))
-- Atualiza o README e os guias do Studio, da extensão, do Linux, do YouTube e das atualizações. ([#82](https://github.com/victoralecrim11/video-downloader-studio/pull/82))
 <!-- novidades:fim -->
 
 ## Visualização das tabelas

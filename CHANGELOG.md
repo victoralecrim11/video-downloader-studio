@@ -2,6 +2,12 @@
 
 Versões publicadas do Video Downloader Studio, da mais nova para a mais antiga. Depois de cada release, o workflow **Changelog e README** acrescenta a versão aqui e atualiza o README. Números que faltam na sequência não tiveram release própria: as mudanças saíram na versão seguinte.
 
+## 1.1.69 - 28/12/2026
+
+- Acelera a captura de cursos: três aulas ao mesmo tempo, em abas de segundo plano que fecham sozinhas, e sem baixar os vídeos durante a captura ([#89](https://github.com/victoralecrim11/video-downloader-studio/pull/89))
+- Corrige esperas desnecessárias em cada aula da captura, principalmente em players que só carregam o vídeo depois do play ([#89](https://github.com/victoralecrim11/video-downloader-studio/pull/89))
+- Adiciona o tempo de cada aula ao registro da captura ([#89](https://github.com/victoralecrim11/video-downloader-studio/pull/89))
+
 ## 1.1.68 - 26/12/2026
 
 - Corrige a instalação de atualizações no Linux quando o sistema usa o MATE Terminal ou outro terminal padrão, como em algumas instalações do Linux Mint ([#88](https://github.com/victoralecrim11/video-downloader-studio/pull/88))
