@@ -634,7 +634,8 @@ public partial class MainWindow : Window
         if (videos.Count == 0) { Summary.Text = CourseTracks.NoVideos; MessageBox.Show(this, CourseTracks.NoVideos, CourseTracks.WindowTitle); return; }
         videos = videos.Select(v => v with { Lesson = v.Lesson with { Url = history.Read(v.Path) ?? "" } }).ToList();
         var dialog = new TracksWindow(InstalledVersion, folder, videos) { Owner = this };
-        if (dialog.ShowDialog() != true || dialog.Result is not { } list) return;
+        dialog.ShowDialog();
+        if (dialog.Result is not { } list) return;
         var pending = rows.Count(r => r.LocalPath == null);
         if (pending > 0 && MessageBox.Show(this, $"Substituir a lista atual ({pending} aulas para baixar) por {list.Aulas.Count} aulas de {list.Curso}? Nenhum vídeo será excluído.", CourseTracks.WindowTitle, MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
         { Summary.Text = "A lista atual foi mantida."; return; }
@@ -793,9 +794,8 @@ public partial class MainWindow : Window
         {
             var (videos, cache) = CourseTracksFixture.Create(folder);
             var dialog = new TracksWindow(InstalledVersion, folder, videos, cache) { Owner = this, ShowInTaskbar = false };
-            // ShowDialog, como no uso real: Montar JSON fecha a janela pelo DialogResult.
-            dialog.ContentRendered += (_, _) => Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, new Action(() => WindowsUiRegression.VerifyTracks(dialog)));
-            Require(dialog.ShowDialog() == true && dialog.Result != null, "nothing built. " + WindowsUiRegression.TracksFailure);
+            try { dialog.Show(); WindowsUiRegression.VerifyTracks(dialog); } finally { dialog.Close(); }
+            Require(dialog.Result != null, "nothing built");
             LoadTracks(dialog.Result!);
             void CheckRows(string step)
             {

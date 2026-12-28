@@ -591,8 +591,8 @@ test("catálogo com rolagem infinita e aulas bloqueadas", { skip: !hasPlaywright
     const url = new URL(req.url, "http://x");
     res.setHeader("content-type", "text/html; charset=utf-8");
     if (url.pathname === "/catalogo") {
-      // Carrega 12 por vez, só quando o fim volta a aparecer na tela, como na Rocketseat.
-      return res.end(`<nav><a href="/catalogo/a"><h3>Menu</h3></a></nav><main><h1>Eventos</h1><div id="l"></div><div id="end" style="height:10px"></div></main><script>
+      // Carrega 12 por vez, só quando o fim volta a aparecer na tela; quem rola é o main, não a janela, como na Rocketseat.
+      return res.end(`<style>body{margin:0;height:100vh;overflow:hidden}main{height:100vh;overflow-y:auto}</style><nav><a href="/catalogo/a"><h3>Menu</h3></a></nav><main><h1>Eventos</h1><div id="l"></div><div style="height:80px"></div><div id="end" style="height:10px"></div></main><script>
         const names=${JSON.stringify(names)};let n=0;
         const more=()=>{for(const x of names.slice(n,n+12)){n++;l.insertAdjacentHTML("beforeend",'<a style="display:block;height:300px" href="/jornada/j'+n+'/sala/s'+n+'/visao-geral"><span>EVENTO</span><h3>'+x+'</h3></a>')}};
         setTimeout(more,200);new IntersectionObserver((e)=>{if(e[0].isIntersecting&&n)setTimeout(more,100)}).observe(end);</script>`);
@@ -600,6 +600,8 @@ test("catálogo com rolagem infinita e aulas bloqueadas", { skip: !hasPlaywright
     opened.push(url.pathname);
     const id = +url.pathname.match(/sala\/s(\d+)/)[1];
     if (id === 2) return res.end("<main><h1>Em breve</h1></main>");
+    // Aulas sem duração, como no Talent Space.
+    if (id === 6) return res.end(`<main>${section("a", names[5], [lesson("Com duração", "10:00"), '<button><div><svg></svg><span title="Sem duração">Sem duração</span></div></button>'], true)}</main>`);
     const rows = [lesson("Criando as funcionalidades com o JavaScript", "01:02:13"), lesson("Finalizando ", "00:44:32")];
     res.end(`<style>.cut{display:inline-block;width:40px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}</style><main><h1>x</h1>${id === 3
       ? section("a", "Aulas", rows, true) + section("b", "Bônus", [lesson("Extra", "10:00")], false) : section("a", names[id - 1], id === 4 ? rows.slice(0, 1) : rows, true)}</main>`);
@@ -621,6 +623,7 @@ test("catálogo com rolagem infinita e aulas bloqueadas", { skip: !hasPlaywright
   assert.deepEqual(aulas.filter((a) => a.modulo.startsWith("NLW #3 ")).map((a) => [a.titulo, a.modulo]).at(-1), ["Extra", "NLW #3 - Trilha - Bônus"]);
   assert.equal(aulas.filter((a) => a.modulo.startsWith("NLW #4 ")).length, 1);
   assert.ok(aulas.every((a) => !("url" in a)));
+  assert.deepEqual(aulas.filter((a) => a.modulo.startsWith("NLW #6 ")).map((a) => [a.titulo, a.duracao]), [["Com duração", "10:00"], ["Sem duração", undefined]]);
 
   opened.length = 0;
   assert.equal(await cs.main([`${origin}/catalogo`, ...rest, "--filtro", "nlw 5"]), 0);

@@ -25,7 +25,7 @@ public sealed record CaptureEvent(string Kind, int Current = 0, int Total = 0, s
             : $"Não deu para usar o navegador já aberto: {Error}. Abrindo uma janela própria.",
         "modulo" => $"Módulo {Current}: {Title} ({Total} aulas).",
         "trilhas" => Total == 1 ? "Lendo as aulas da trilha..." : $"Lendo as aulas de {Total} trilhas...",
-        "trilha" => $"[{Current}/{Total}] {Title}: " + (Ok ? "aulas lidas" : Error),
+        "trilha" => $"[{Current}/{Total}] {Title}: " + (Ok ? "aulas lidas" + (Error.Length > 0 ? " (" + Error + ")" : "") : Error),
         "lista" => $"{Total} aulas encontradas em {Title}.",
         "inicio" => $"Capturando {Total} aulas...",
         "aula" => $"[{Current}/{Total}] {Title}: " + (Ok ? "link capturado" : "sem link (" + Error + ")"),

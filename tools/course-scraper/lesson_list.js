@@ -217,6 +217,9 @@
     if (middle) middle.scrollIntoView({ block: "center" });
     await new Promise((r) => setTimeout(r, 150));
     if (last) last.scrollIntoView({ block: "end" });
+    // Quem rola pode ser um elemento da página (na Rocketseat, o <main>), e o que carrega mais fica depois do último cartão.
+    for (let box = last && last.parentElement; box; box = box.parentElement)
+      if (box.scrollHeight > box.clientHeight && /auto|scroll/.test(getComputedStyle(box).overflowY)) box.scrollTop = box.scrollHeight;
     window.scrollTo(0, document.documentElement.scrollHeight);
   }
   // Aulas de cada seção da visão geral de uma trilha. O cadeado não importa: só o título e a duração são lidos.
@@ -231,14 +234,19 @@
         rows.add(row);
         found.push({ titulo: rowTitle(row), duracao: rowDuration(row) });
       }
-      return found.filter((l) => l.titulo);
+      // Há aulas sem duração: nelas vale cada botão ou link com o título.
+      const items = [...box.querySelectorAll("button, a[href]")].filter((el) => el.querySelector("[title]"))
+        .map((el) => ({ titulo: clean(el.querySelector("[title]").getAttribute("title")), duracao: rowDuration(el) })).filter((l) => l.titulo);
+      const timed = found.filter((l) => l.titulo);
+      return items.length > timed.length ? items : timed;
     };
     const list = [];
     for (const toggle of sectionToggles()) {
       const box = document.getElementById(toggle.getAttribute("aria-controls") || "");
       const nome = clean(String(toggle.innerText || "").split("\n").map((t) => t.trim()).find((t) => /[A-Za-zÀ-ÿ]{2}/.test(t) && !/^\d+\s+\S+$/.test(t)));
       const aulas = box ? lessons(box) : [];
-      list.push({ nome, rotulo: clean(toggle.innerText), aulas });
+      const anunciadas = parseInt((String(toggle.innerText || "").match(SECTION) || ["0"])[0], 10);
+      list.push({ nome, rotulo: clean(toggle.innerText), aulas, anunciadas });
     }
     return list;
   }

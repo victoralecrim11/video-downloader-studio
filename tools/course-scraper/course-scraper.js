@@ -835,7 +835,7 @@ async function readTracks(page, opts, name, timeoutSeconds) {
     } catch (error) { if (page.isClosed()) throw error; /* página trocando */ }
     await sleep(500);
   }
-  return sections.map((s) => ({ nome: trackName(name, s.nome, sections.length > 1), aulas: s.aulas }));
+  return sections.map((s) => ({ nome: trackName(name, s.nome, sections.length > 1), aulas: s.aulas, anunciadas: s.anunciadas || 0 }));
 }
 
 /**
@@ -875,8 +875,10 @@ async function runCatalog(opts, page, newTab, timeoutSeconds) {
         try { await tab.goto(card.link, { waitUntil: "domcontentloaded" }); results[i] = await readTracks(tab, opts, card.nome, 10); }
         catch (error) { if (page.isClosed()) throw error; erro = String(error.message || error).split("\n")[0].slice(0, 200); }
         const aulas = (results[i] || []).reduce((n, t) => n + t.aulas.length, 0);
+        const announced = (results[i] || []).reduce((n, t) => n + (t.anunciadas || t.aulas.length), 0);
         if (!aulas && !erro) erro = "sem lista de aulas";
-        log(`[${++done}/${chosen.length}] ${card.nome}: ${aulas ? aulas + " aulas" : erro}`);
+        else if (aulas && aulas !== announced) erro = `a página anuncia ${announced} aulas, mas mostra ${aulas}`;
+        log(`[${++done}/${chosen.length}] ${card.nome}: ${aulas ? `${aulas} aulas${erro ? ` (${erro})` : ""}` : erro}`);
         emit({ tipo: "trilha", atual: done, total: chosen.length, nome: card.nome, aulas, erro });
       }
     };
@@ -898,7 +900,7 @@ async function runCatalog(opts, page, newTab, timeoutSeconds) {
     log(cards.length ? "Nenhuma trilha com lista de aulas. Confira o filtro." : "Não encontrei trilhas nem aulas nesta página.");
     return 3;
   }
-  const manifest = buildManifest(opts.curso || "Catálogo", lessons, undefined, true);
+  const manifest = buildManifest(opts.curso || (tracks.length === 1 && tracks[0].nome) || "Catálogo", lessons, undefined, true);
   if (opts.saida) fs.writeFileSync(path.resolve(opts.saida), JSON.stringify(manifest, null, 2), "utf8");
   log(`${lessons.length} aulas em ${tracks.length} trilha(s).`);
   return 0;

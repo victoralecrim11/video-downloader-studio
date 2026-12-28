@@ -111,7 +111,7 @@ public partial class TracksWindow : Window
 
     private void BuildClick(object sender, RoutedEventArgs e)
     {
-        try { Result = tracks!.Build(ListName.Text); DialogResult = true; }
+        try { Result = tracks!.Build(ListName.Text); Close(); }
         catch (FormatException ex) { Message.Text = ex.Message; }
     }
 

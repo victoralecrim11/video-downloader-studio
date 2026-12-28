@@ -92,35 +92,30 @@ internal static class WindowsUiRegression
             Save(window,$"capture-{width:0}x{height:0}-{(dark?"dark":"light")}");
         }
     }
-    internal static string TracksFailure="";
-    /// <summary>Marca as trilhas do exemplo, confere os controles nos dois tamanhos e clica em Montar JSON; em falha, fecha a janela.</summary>
-    internal static async void VerifyTracks(TracksWindow window)
+    /// <summary>Marca as trilhas do exemplo, confere os controles nos dois tamanhos e clica em Montar JSON.</summary>
+    internal static void VerifyTracks(TracksWindow window)
     {
-        try
+        var tracks=(DataGrid)window.FindName("TrackGrid");var lessons=(DataGrid)window.FindName("LessonGrid");var build=(Button)window.FindName("BuildButton");
+        for(var i=0;i<100&&tracks.Items.Count==0;i++){Thread.Sleep(50);Layout(window);}
+        Require(tracks.Items.Count==3&&!build.IsEnabled,$"Last catalog not loaded: {tracks.Items.Count} tracks");
+        window.Choose();Layout(window);
+        foreach(var (width,height) in new[]{(window.Width,window.Height),(window.MinWidth,window.MinHeight)})
         {
-            var tracks=(DataGrid)window.FindName("TrackGrid");var lessons=(DataGrid)window.FindName("LessonGrid");var build=(Button)window.FindName("BuildButton");
-            for(var i=0;i<100&&tracks.Items.Count==0;i++)await System.Threading.Tasks.Task.Delay(50);
-            Require(tracks.Items.Count==3&&!build.IsEnabled,$"Last catalog not loaded: {tracks.Items.Count} tracks");
-            window.Choose();Layout(window);
-            foreach(var (width,height) in new[]{(window.Width,window.Height),(window.MinWidth,window.MinHeight)})
+            window.Width=width;window.Height=height;Layout(window);
+            var content=(FrameworkElement)window.Content;var root=(FrameworkElement)VisualTreeHelper.GetParent(content);
+            var inside=new Rect(19,19,root.ActualWidth-38,root.ActualHeight-38);
+            foreach(var name in new[]{"Url","Filter","Browser","ReadButton","Search","ShowAll","TrackGrid","UpButton","DownButton","LessonGrid","ListName","CloseButton","BuildButton"})
             {
-                window.Width=width;window.Height=height;Layout(window);
-                var content=(FrameworkElement)window.Content;var root=(FrameworkElement)VisualTreeHelper.GetParent(content);
-                var inside=new Rect(19,19,root.ActualWidth-38,root.ActualHeight-38);
-                foreach(var name in new[]{"Url","Filter","Browser","ReadButton","Search","ShowAll","TrackGrid","UpButton","DownButton","LessonGrid","ListName","CloseButton","BuildButton"})
-                {
-                    var element=(FrameworkElement)window.FindName(name);
-                    var bounds=element.TransformToAncestor(root).TransformBounds(new Rect(element.RenderSize));
-                    Require(bounds.Width>0&&bounds.Height>0&&inside.Contains(bounds),$"Tracks control clipped at {width}x{height}: {name} {bounds} in {inside}");
-                }
-                Require(lessons.ActualHeight>=150,$"Tracks table collapsed: {lessons.ActualHeight}");
-                Save(window,$"tracks-{width:0}x{height:0}");
+                var element=(FrameworkElement)window.FindName(name);
+                var bounds=element.TransformToAncestor(root).TransformBounds(new Rect(element.RenderSize));
+                Require(bounds.Width>0&&bounds.Height>0&&inside.Contains(bounds),$"Tracks control clipped at {width}x{height}: {name} {bounds} in {inside}");
             }
-            Require(lessons.Items.Count==5&&((ComboBox)Find(lessons,typeof(ComboBox))!).SelectedItem!=null,"File of each lesson not shown");
-            Require(build.IsEnabled,"Build button disabled");
-            build.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Require(lessons.ActualHeight>=150,$"Tracks table collapsed: {lessons.ActualHeight}");
+            Save(window,$"tracks-{width:0}x{height:0}");
         }
-        catch(Exception ex){TracksFailure=ex.Message;window.Close();}
+        Require(lessons.Items.Count==5&&((ComboBox)Find(lessons,typeof(ComboBox))!).SelectedItem!=null,"File of each lesson not shown");
+        Require(build.IsEnabled,"Build button disabled");
+        build.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
     }
     private static DependencyObject? Find(DependencyObject parent,Type type)
     {
