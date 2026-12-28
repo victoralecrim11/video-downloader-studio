@@ -346,11 +346,11 @@
   }
 
   /** Aulas dentro do painel de um módulo. Sem duração, vale cada item da lista. */
-  function lessonsIn(box, except) {
+  function lessonsIn(box, except, everything = false) {
     // Módulo separado por tipo ("20 vídeos", "1 leitura", "2 testes"): só os vídeos têm arquivo para casar.
     const kinds = [...box.querySelectorAll("h3,h4,h5,h6")].filter((h) => /^\d+\s+\S/.test(clean(h.textContent)));
     const videos = kinds.find((h) => /^\d+\s+v[ií]deos?\b/i.test(clean(h.textContent)));
-    if (videos && kinds.length > 1) {
+    if (videos && kinds.length > 1 && !everything) {
       let part = videos;
       while (part.parentElement !== box && !kinds.some((h) => h !== videos && part.parentElement.contains(h))) part = part.parentElement;
       if (part === videos) part = videos.nextElementSibling || videos;
@@ -414,8 +414,10 @@
     }
     if (!nome || !isTitle(nome)) nome = titleOf([...head.querySelectorAll("h1,h2,h3,h4,h5,h6,[role=heading]")][0] || head);
     const text = lines(head.contains(box) ? toggle.el : head).map((l) => l.text).join(" ") || "";
+    const aulas = lessonsIn(box, [toggle.el, ...others]);
     return {
-      id, nome, aulas: lessonsIn(box, [toggle.el, ...others]), anunciadas: Number((text.match(COUNT) || [0, 0])[1]),
+      id, nome, aulas, itens: Math.max(aulas.length, lessonsIn(box, [toggle.el, ...others], true).length), // com leituras e testes
+      anunciadas: Number((text.match(COUNT) || [0, 0])[1]),
       details: toggle.el.tagName === "SUMMARY",
       aberta: toggle.el.tagName === "SUMMARY" ? !!toggle.el.parentElement.open : toggle.el.getAttribute("aria-expanded") === "true",
     };
@@ -499,7 +501,7 @@
     }
     const set = new Set(rows);
     // O módulo é o último título antes da aula, mesmo com todos os módulos soltos no mesmo bloco.
-    const headings = [...document.querySelectorAll("h2,h3,h4,h5,h6,[role=heading],summary")].filter((h) => !skipped(h) && !rows.some((r) => r.contains(h) || h.contains(r)) && titleOf(h));
+    const headings = [...document.querySelectorAll("h2,h3,h4,h5,h6,[role=heading],summary")].filter((h) => !skipped(h) && !/^\d+\s+\S+\s*(•|$)/.test(clean(h.textContent)) && !rows.some((r) => r.contains(h) || h.contains(r)) && titleOf(h));
     const above = (el) => { const h = headings.filter((x) => inOrder(x, el) < 0).pop(); return h ? titleOf(h).slice(0, 150) : moduleOf(el, set); };
     const aulas = rows.map((el) => ({ titulo: titleOf(el), duracao: timeOf(el), modulo: modules ? modules.get(el) : above(el) })).filter((l) => l.titulo && isTitle(l.titulo));
     // "Curso X - YouTube": o nome do site sai do título da página.

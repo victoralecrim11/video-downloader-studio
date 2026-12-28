@@ -836,7 +836,7 @@ async function readOutline(page, opts) {
       const opened = await evaluateList(page, opts, "opened", { id: s.id });
       if (!opened) break;
       // Espera a lista parar de crescer: algumas chegam aos poucos do servidor.
-      if (opened.aulas.length && opened.aulas.length === same) { s.aulas = opened.aulas; break; }
+      if (opened.aulas.length && opened.aulas.length === same) { s.aulas = opened.aulas; s.itens = opened.itens; break; }
       same = opened.aulas.length;
     }
     empty = s.aulas.length ? 0 : empty + 1;
@@ -901,9 +901,10 @@ async function readTracks(page, opts, name, timeoutSeconds, cardsFirst = false) 
       const links = flatLessons === plain.aulas && plain.links;
       if (strict && strict >= Math.max(total, links ? 0 : flatLessons.length)) break;
       sections = [];
-      // A lista solta também soma leituras e testes: com tempo ou número de aulas, os módulos valem mesmo com menos.
+      // A lista solta também soma leituras e testes, então a comparação conta todos os itens dos módulos.
+      const items = outline.reduce((n, s) => n + (s.aulas.length ? Math.max(s.aulas.length, s.itens || 0) : 0), 0);
       const sure = outline.some((s) => s.anunciadas || s.aulas.some((a) => a.duracao));
-      if (total && total * (sure ? 2 : 1) >= (links ? 1 : flatLessons.length)) { sections = outline; name = course; break; }
+      if (total && items * (sure ? 2 : 1) >= (links ? 1 : flatLessons.length)) { sections = outline; name = course; break; }
       // Cartões de cursos também mostram um tempo ("45min"): na página inicial, quem manda são os cartões.
       const exact = (plain.certa && flatLessons === plain.aulas) || flatLessons.some((a) => a.duracao && !a.duracao.endsWith(":00"))
         || (!links && flatLessons.length > 2 * (await evaluateList(page, opts, "cards")).length);
