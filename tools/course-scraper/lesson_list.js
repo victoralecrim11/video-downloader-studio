@@ -166,8 +166,10 @@
     const want = norm(request.label);
     const el = sectionToggles().find((t) => norm(t.innerText) === want);
     if (!el) return false;
-    if (el.getAttribute("aria-expanded") !== "true") { el.scrollIntoView({ block: "center" }); el.click(); }
-    return true;
+    if (el.getAttribute("aria-expanded") === "true") return "ja aberta";
+    el.scrollIntoView({ block: "center" });
+    el.click();
+    return "aberta";
   }
   // Links da seção: o cabeçalho e o que abre junto dele, até onde começa a seção vizinha.
   function sectionHrefs() {

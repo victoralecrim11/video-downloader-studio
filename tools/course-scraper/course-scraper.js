@@ -22,6 +22,13 @@ const KEPT_HEADERS = ["Referer", "Origin", "User-Agent", "Cookie"];
 const HLS_TYPES = new Set(["application/vnd.apple.mpegurl", "application/x-mpegurl", "audio/mpegurl", "audio/x-mpegurl"]);
 const DASH_TYPES = new Set(["application/dash+xml"]);
 const MEDIA_URL = /\.(m3u8|mpd)(?:$|[?#])/i;
+/** Pedaços do vídeo: a captura só precisa da playlist, e baixá-los em cada aula ocupava a internet à toa. */
+const SEGMENT_URL = /^https?:\/\/[^?#]+\.(ts|m4s|m4v|m4a|mp4|aac)(?:$|[?#])/i;
+const DEFAULT_TABS = 3;
+const MAX_TABS = 6;
+/** Falhas seguidas que fazem a captura voltar a uma aba só (a plataforma pode limitar aulas abertas ao mesmo tempo). */
+const STRIKES = 4;
+const LOCKED = "aula bloqueada (sem acesso)";
 const DRM_MARKERS = ["SAMPLE-AES", "com.widevine", "com.apple.streamingkeydelivery", "skd://", "com.microsoft.playready",
   "urn:uuid:edef8ba9", "urn:uuid:9a04f079", "cenc:default_KID"];
 const EXPIRY_KEYS = ["expires", "exp", "expiry", "Expires", "token_expires"];
@@ -191,22 +198,40 @@ function safeFileName(value) {
 
 // ---------------------------------------------------------------- captura pela rede
 
-/** Ouve as requisições da página e dos iframes de outras origens (como o player Bunny). */
+/** Ouve as requisições de uma aba e dos iframes de outras origens (como o player Bunny). */
 class NetworkCapture {
-  /** source: o contexto ou, no navegador do dia a dia, só a aba da captura (as suas outras abas ficam de fora). */
-  constructor(context, source = context) {
-    this.context = context;
+  /**
+   * source: o contexto (janela própria, inclui service workers) ou só a aba (navegador do dia a dia e abas extras).
+   * others: abas extras, que têm a própria escuta e ficam de fora desta.
+   */
+  constructor(page, source = page, others = new Set()) {
+    this.page = page;
+    this.others = others;
     this.candidates = [];
     this.active = false;
+    this.staleFrames = new Map();
+    this.baseline = [];
     source.on("request", (request) => this.onRequest(request));
     source.on("response", (response) => this.onResponse(response));
   }
-  reset() { this.candidates = []; this.active = true; }
+  /** baseline: playlists da aula que a página mostrou sozinha; vistas de novo na própria página, podem ser dela ainda. */
+  reset(baseline = []) { this.candidates = []; this.staleFrames = new Map(); this.baseline = baseline; this.active = true; }
   stop() { this.active = false; }
+  /** Players abertos agora: o que eles ainda pedirem depois da troca é da aula anterior. */
+  markFrames() { this.staleFrames = new Map(this.page.frames().filter((f) => f.parentFrame()).map((f) => [f, f.url()])); }
+  add(url, kind, request, response) {
+    let stale = false;
+    try {
+      const frame = request.frame();
+      if (this.others.has(frame.page())) return;
+      stale = frame.parentFrame() ? this.staleFrames.get(frame) === frame.url() : this.baseline.some((u) => sameMediaPath(u, url));
+    } catch { /* service worker ou frame que já saiu */ }
+    this.candidates.push({ url, kind, request, response, body: undefined, stale, seen: now() });
+  }
   onRequest(request) {
     if (!this.active) return;
     const kind = mediaKind(request.url());
-    if (kind && !this.candidates.some((c) => c.url === request.url())) this.candidates.push({ url: request.url(), kind, request, response: null, body: undefined });
+    if (kind && !this.candidates.some((c) => c.url === request.url())) this.add(request.url(), kind, request, null);
   }
   onResponse(response) {
     if (!this.active) return;
@@ -215,16 +240,26 @@ class NetworkCapture {
     if (hit) { hit.response = response; return; }
     // Playlist sem extensão: decide pelo Content-Type.
     const kind = mediaKind(url, response.headers()["content-type"]);
-    if (kind) this.candidates.push({ url, kind, request: response.request(), response, body: undefined });
+    if (kind) this.add(url, kind, response.request(), response);
   }
-  fresh(taken) { return this.candidates.filter((c) => !taken.some((t) => sameMediaPath(c.url, t))); }
+  /**
+   * Playlists que ainda não são de outra aula. As que parecem ser do player que já estava aberto antes da troca só valem se
+   * nenhuma outra aparecer em 4 s (há plataformas que trocam o vídeo dentro do mesmo iframe).
+   */
+  fresh(taken) {
+    const open = this.candidates.filter((c) => !taken.some((t) => sameMediaPath(c.url, t)));
+    const own = open.filter((c) => !c.stale);
+    return own.length ? own : open.filter((c) => now() - c.seen > 4);
+  }
 }
 
 async function readBody(candidate) {
   if (candidate.body !== undefined) return candidate.body;
+  if (!candidate.response) return null; // ainda não respondeu: tenta de novo na próxima consulta
   candidate.body = null;
   try {
-    if (candidate.response && candidate.response.status() === 200) candidate.body = (await candidate.response.text()).slice(0, 2_000_000);
+    const text = candidate.response.status() === 200 && (await Promise.race([candidate.response.text(), sleep(3000)]));
+    if (text) candidate.body = text.slice(0, 2_000_000);
   } catch { /* corpo indisponível (iframe fechado etc.) */ }
   return candidate.body;
 }
@@ -426,8 +461,11 @@ function expandModules(page) {
 }
 
 /** Alguns players só pedem a playlist ao dar play: clica no botão de play dentro dos frames. */
-async function tryPlay(page) {
+async function tryPlay(page, onlyPlayers = false) {
   for (const frame of page.frames()) {
+    if (onlyPlayers) {
+      try { if (!(await frame.evaluate(() => !!document.querySelector("video")))) continue; } catch { continue; }
+    }
     for (const selector of ["button[aria-label*='play' i]", ".plyr__control--overlaid", ".vjs-big-play-button", "video"]) {
       try {
         const loc = frame.locator(selector).first();
@@ -437,8 +475,9 @@ async function tryPlay(page) {
   }
 }
 
-async function heading(page, timeout = 1000) {
-  try { return (await page.locator("h1").first().innerText({ timeout })).trim(); } catch { return ""; }
+/** Título (h1) na tela agora; não espera por ele em páginas que não têm. */
+async function heading(page) {
+  try { return await page.evaluate(() => (document.querySelector("h1")?.innerText || "").trim()); } catch { return ""; }
 }
 
 /** Lê a lista inteira da página: abre cada seção recolhível (sanfona que abre uma de cada vez) e junta as aulas. */
@@ -448,7 +487,7 @@ async function readPage(page, opts) {
   let base = null;
   const aulas = [], seen = new Set();
   for (const section of sections) {
-    if (await evaluateList(page, opts, "expand", { label: section.label })) await sleep(1200);
+    if ((await evaluateList(page, opts, "expand", { label: section.label })) === "aberta") await sleep(1200);
     const listing = await evaluateList(page, opts);
     base = base || listing;
     for (const a of listing.aulas || []) {
@@ -546,26 +585,29 @@ async function readCourse(page, opts, first) {
   return readPages(page, opts, urls.map((url, i) => (i === 0 && start && url === start.key ? firstUrl : url)));
 }
 
-async function openLesson(page, opts, lesson, index) {
+/** Abre a aula e volta quando a página mudou, ou antes, se arrived() já viu a playlist dela. */
+async function openLesson(page, opts, lesson, index, arrived = () => false) {
   const beforeUrl = page.url();
   const beforeH1 = await heading(page);
   if (lesson.link) { await page.goto(lesson.link, { waitUntil: "domcontentloaded" }); return; }
-  if (lesson.secao && (await evaluateList(page, opts, "expand", { label: lesson.secao }))) await sleep(800);
+  if (lesson.secao && (await evaluateList(page, opts, "expand", { label: lesson.secao })) === "aberta") await sleep(800);
   if (!(await evaluateList(page, opts, "click", { title: lesson.titulo, index })))
     throw new Error("não encontrei a linha da aula na lista para clicar");
   const deadline = now() + 10;
   while (now() < deadline) {
-    await sleep(300);
-    const h1 = await heading(page, 500);
+    await sleep(100);
+    if (arrived()) return;
+    const h1 = await heading(page);
     if (page.url() !== beforeUrl || (h1 && h1 !== beforeH1)) return;
   }
 }
 
 async function waitForPlaylist(page, capture, opts, taken) {
   const deadline = now() + opts.tempo;
-  let played = false, firstSeen = null;
+  const start = now();
+  let played = false, nudged = false, firstSeen = null, lockCheck = 4;
   while (now() < deadline) {
-    await sleep(250);
+    await sleep(100);
     const fresh = capture.fresh(taken);
     if (fresh.length && firstSeen === null) firstSeen = now();
     if (firstSeen !== null) {
@@ -573,6 +615,16 @@ async function waitForPlaylist(page, capture, opts, taken) {
       if (now() - firstSeen > 2) return true;
       for (const c of fresh) if (isMasterPlaylist(await readBody(c))) return true;
     }
+    // Aula bloqueada, sem player nenhum: não adianta esperar o tempo todo.
+    if (firstSeen === null && now() - start > lockCheck) {
+      lockCheck += 4;
+      try {
+        const listing = await evaluateList(page, opts);
+        if (listing.locked && !(await hasPlayer(page, listing))) return false;
+      } catch { /* página trocando */ }
+    }
+    // Player que só pede o vídeo depois do play (sem reprodução automática): não espera a metade do tempo.
+    if (firstSeen === null && !nudged && now() - start > 3) { nudged = true; await tryPlay(page, true); }
     if (!played && now() > deadline - opts.tempo / 2) { await tryPlay(page); played = true; }
   }
   return capture.fresh(taken).length > 0;
@@ -582,30 +634,63 @@ async function isLocked(page, opts) {
   try { return !!(await evaluateList(page, opts)).locked; } catch { return false; }
 }
 
-async function captureLesson(page, capture, opts, lesson, index, taken) {
+/**
+ * Abre a página de um módulo e espera o player da aula que ela mostra sozinha pedir o vídeo. Sem isso, um pedido
+ * atrasado dessa aula poderia ser confundido com o da próxima que a captura abrir.
+ */
+async function openPage(tab, opts, url) {
+  const { page, capture } = tab;
   capture.reset();
-  await openLesson(page, opts, lesson, index);
-  for (let attempt = 0; attempt < 2; attempt++) {
+  await page.goto(url, { waitUntil: "domcontentloaded" });
+  if (opts.expandirModulos && (await expandModules(page))) await sleep(1500);
+  const listing = await waitForList(page, { ...opts, login: false }, 30);
+  if (!(listing.aulas || []).length) throw new Error("a lista de aulas não apareceu");
+  const limit = now() + 5;
+  while (now() < limit && !capture.candidates.length && (await hasPlayer(page, listing))) await sleep(100);
+  tab.titles = listing.aulas.map((a) => normalizeTitle(a.titulo));
+  tab.fresh = true;
+}
+
+/** tab.taken: playlists que esta aba já viu em outras aulas. */
+async function captureLesson(tab, opts, lesson, index) {
+  const { page, capture, taken } = tab;
+  const onScreen = !lesson.link && normalizeTitle(await heading(page)) === normalizeTitle(lesson.titulo);
+  const unique = (tab.titles || []).filter((t) => t === normalizeTitle(lesson.titulo)).length === 1;
+  const before = page.url();
+  let attempt = 0, shown = [], avoid = taken;
+  if (onScreen && unique && tab.fresh && capture.candidates.length) tab.fresh = false; // a página já abriu nesta aula
+  else if (onScreen && unique && !tab.fresh) attempt = 1; // já aberta há mais tempo: clicar nela não muda nada, só a recarga
+  else {
+    if (tab.fresh) shown = capture.candidates.map((c) => c.url);
+    tab.fresh = false;
+    capture.reset(shown);
+    if (!lesson.link) capture.markFrames();
+    await openLesson(page, opts, lesson, index, () => capture.fresh(taken).length > 0);
+  }
+  for (; attempt < 2; attempt++) {
     if (attempt) {
       if (await isLocked(page, opts)) break;
       // A aula já estava aberta (ou o player não recarregou): recarrega a página uma vez.
+      // Sem endereço próprio por aula, a recarga volta à aula que a página mostra sozinha: a playlist dela não serve.
+      if (!lesson.link && !onScreen && page.url() === before) avoid = [...taken, ...shown];
+      capture.reset();
       await page.reload({ waitUntil: "domcontentloaded" });
     }
-    if (await waitForPlaylist(page, capture, opts, taken)) break;
+    if (await waitForPlaylist(page, capture, opts, avoid)) break;
   }
   capture.stop();
   const result = { ...lesson };
   const h1 = await heading(page);
   if (opts.tituloDaPagina && h1) result.titulo = h1.slice(0, 250);
-  const fresh = capture.fresh(taken);
+  const fresh = capture.fresh(avoid);
   const chosen = await choose(fresh);
   if (!chosen) {
-    result.erro = (await isLocked(page, opts)) ? "aula bloqueada (sem acesso)" : "nenhuma playlist HLS/DASH apareceu na rede";
+    result.erro = (await isLocked(page, opts)) ? LOCKED : "nenhuma playlist HLS/DASH apareceu na rede";
     return result;
   }
   let headers = {};
   try { headers = await chosen.request.allHeaders(); } catch { headers = chosen.request.headers(); }
-  const cookies = cookieHeader(await capture.context.cookies([chosen.url]));
+  const cookies = cookieHeader(await page.context().cookies([chosen.url]));
   Object.assign(result, { url: chosen.url, tipo: chosen.kind, cabecalhos: pickHeaders(headers, cookies) });
   if (hasDrm(await readBody(chosen))) result.aviso = "a playlist indica DRM; o download provavelmente não vai funcionar";
   const expiry = tokenExpiry(chosen.url);
@@ -613,6 +698,101 @@ async function captureLesson(page, capture, opts, lesson, index, taken) {
   // Todas as playlists desta aula (mestre e qualidades) ficam reservadas para não irem para a próxima.
   taken.push(...fresh.map((c) => c.url));
   return result;
+}
+
+/** Aulas diferentes que ficaram com a mesma playlist: em alguma delas o link é da aula errada. */
+function repeatedMedia(results) {
+  return results.flatMap((r, i) => (r && r.url && results.some((o, j) => j !== i && o && o.url && sameMediaPath(o.url, r.url)) ? [i] : []));
+}
+
+/**
+ * Captura as aulas em várias abas ao mesmo tempo, cada uma pegando a próxima da fila. No fim, a aba principal refaz
+ * sozinha as que falharam ou ficaram com o mesmo vídeo de outra. Devolve os resultados na ordem de lessons.
+ */
+async function captureAll(main, newTab, opts, pages, lessons) {
+  const results = new Array(lessons.length);
+  const queue = lessons.map((_, i) => i);
+  let done = 0, strikes = 0, single = false;
+
+  const captureOne = async (tab, i) => {
+    const lesson = lessons[i], started = now();
+    let result;
+    try {
+      // Aula com endereço próprio abre direto, sem passar pela página do módulo.
+      if (!lesson.link && lesson.pagina !== tab.current) {
+        tab.current = -1;
+        await openPage(tab, opts, pages[lesson.pagina].url);
+        tab.current = lesson.pagina;
+      }
+      result = await captureLesson(tab, opts, lesson, lesson.linha);
+      if (lesson.link) tab.current = -1;
+    } catch (error) {
+      result = { ...lesson, erro: String(error.message || error).split("\n")[0].slice(0, 200) };
+    }
+    result.segundos = now() - started;
+    return result;
+  };
+  const report = (i, result, n) => {
+    const status = result.url ? `OK ${result.tipo.toUpperCase()}` : `FALHOU: ${result.erro}`;
+    log(`[${n}/${lessons.length}] ${String(result.ordem).padStart(3, "0")} ${lessons[i].titulo.slice(0, 70)} -> ${status}${result.aviso ? ` (${result.aviso})` : ""} (${result.segundos.toFixed(1)} s)`);
+    emit({ tipo: "aula", atual: n, total: lessons.length, ordem: result.ordem, titulo: lessons[i].titulo, ok: !!result.url, erro: result.erro || "", aviso: result.aviso || "" });
+  };
+
+  const work = async (tab) => {
+    while (queue.length && !main.page.isClosed() && (tab === main || !single)) {
+      const i = queue.shift();
+      const result = await captureOne(tab, i);
+      // Aba extra que não conseguiu abrir a lista ou foi fechada: outra aba faz esta aula.
+      if (tab !== main && !result.url && (tab.page.isClosed() || (!lessons[i].link && tab.current < 0))) { queue.unshift(i); return; }
+      results[i] = result;
+      strikes = result.url || result.erro === LOCKED ? 0 : strikes + 1;
+      if (strikes >= STRIKES && !single && opts.abas > 1) { single = true; log("Várias aulas seguidas sem link: continuando com uma aba só."); }
+      report(i, result, ++done);
+      await sleep(opts.pausa * 1000);
+    }
+  };
+  const extra = async () => {
+    let page;
+    try {
+      page = await newTab();
+      await work({ page, capture: new NetworkCapture(page), taken: [], fresh: false, current: -1, titles: [] });
+    } catch (error) {
+      log(`Uma aba extra não abriu: ${String(error.message || error).split("\n")[0]}`);
+    } finally {
+      if (page) await page.close().catch(() => {});
+    }
+  };
+  const extras = Math.min(opts.abas, lessons.length) - 1;
+  if (extras > 0) log(`Capturando em ${extras + 1} abas ao mesmo tempo.`);
+  await Promise.all([work(main), ...Array.from({ length: Math.max(0, extras) }, extra)]);
+  // Uma aba extra pode ter devolvido a aula dela depois que a principal já tinha terminado.
+  await work(main);
+
+  if (main.page.isClosed()) {
+    log("A aba da captura foi fechada; as aulas restantes ficaram sem link.");
+    return lessons.map((lesson, i) => results[i] || { ...lesson, erro: "a aba da captura foi fechada" });
+  }
+  if (extras > 0) {
+    const repeated = repeatedMedia(results);
+    const again = results.flatMap((r, i) => (repeated.includes(i) || (!r.url && r.erro !== LOCKED) ? [i] : []));
+    if (again.length) log(`Conferindo ${again.length} aula(s) de novo, uma por vez.`);
+    let failures = 0;
+    main.current = -1;
+    for (const [n, i] of again.entries()) {
+      // Três seguidas sem link de novo: não são falhas passageiras (aulas em texto, por exemplo).
+      if (failures >= 3 && !repeated.includes(i)) continue;
+      if (main.page.isClosed()) break;
+      main.taken = results.filter((r, j) => r.url && !again.slice(n).includes(j)).map((r) => r.url);
+      const result = await captureOne(main, i);
+      failures = result.url ? 0 : failures + 1;
+      // Só troca um link por uma falha se outra aula já ficou com esse vídeo.
+      const unique = results[i].url && !results.some((r, j) => j !== i && r.url && sameMediaPath(r.url, results[i].url));
+      if (!result.url && unique) continue;
+      results[i] = result;
+      report(i, result, lessons.length);
+    }
+  }
+  return results;
 }
 
 function loadPlaywright() {
@@ -777,8 +957,22 @@ async function ensureFirefox(playwright) {
   if (!fs.existsSync(playwright.firefox.executablePath())) throw new Error("Firefox do Playwright não encontrado depois da instalação.");
 }
 
+/** Aba nova no navegador do dia a dia sem tirar da frente a que você está usando. */
+async function openInBackground(browser, context) {
+  const session = await browser.newBrowserCDPSession();
+  try {
+    const marker = `about:blank#studio-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const opened = context.waitForEvent("page", { predicate: (p) => p.url() === marker, timeout: 10_000 });
+    opened.catch(() => {});
+    await session.send("Target.createTarget", { url: marker, background: true });
+    return await opened;
+  } finally { await session.detach().catch(() => {}); }
+}
+
 async function launch(playwright, opts) {
   const passThrough = (route) => route.continue();
+  const block = (route) => route.abort();
+  const extras = new Set();
   let shared = null;
   if (opts.cdp) {
     const browser = await playwright.chromium.connectOverCDP(opts.cdp, { noDefaults: true });
@@ -792,10 +986,21 @@ async function launch(playwright, opts) {
     const page = yours || (await shared.context.newPage());
     const context = page.context();
     const before = page.url();
-    await page.route(MEDIA_URL, passThrough);
-    const silence = await page.addInitScript(silenceMedia);
+    const prepare = async (tab) => {
+      await tab.route(MEDIA_URL, passThrough);
+      await tab.route(SEGMENT_URL, block);
+      return tab.addInitScript(silenceMedia);
+    };
+    const silence = await prepare(page);
     if (yours) await page.bringToFront(); // numa aba escondida o navegador adia o vídeo
-    return { context, page, source: page, close: async () => {
+    const newTab = async () => {
+      const tab = await openInBackground(browser, context);
+      extras.add(tab);
+      await prepare(tab);
+      return tab;
+    };
+    return { page, source: page, extras, newTab, close: async () => {
+      const closing = Promise.all([...extras].map((tab) => tab.close().catch(() => {})));
       try {
         if (yours && !page.isClosed()) {
           // Ao parar no meio, a captura ainda pode estar trocando de aula: daqui em diante só vale a volta.
@@ -803,9 +1008,11 @@ async function launch(playwright, opts) {
           page.goto = page.reload = page.evaluate = async () => { throw new Error("captura encerrada"); };
           await silence.dispose();
           await page.unroute(MEDIA_URL, passThrough);
+          await page.unroute(SEGMENT_URL, block);
           await goto(before, { waitUntil: "commit", timeout: 3500 }); // o Studio espera 5 s antes de encerrar o processo
         } else if (!page.isClosed()) await page.close();
       } catch { /* navegador já fechou, ou a página demorou */ }
+      await closing;
       await browser.close(); // numa conexão CDP só desconecta; o navegador continua aberto
     } };
   }
@@ -834,8 +1041,10 @@ async function launch(playwright, opts) {
   }
   // Interceptação limitada às playlists; não desabilita os controles de acesso.
   await context.route(MEDIA_URL, passThrough);
+  await context.route(SEGMENT_URL, block);
   const page = context.pages()[0] || (await context.newPage());
-  return { context, page, source: context, close: () => context.close() };
+  const newTab = async () => { const tab = await context.newPage(); extras.add(tab); return tab; };
+  return { page, source: context, extras, newTab, close: () => context.close() };
 }
 
 /** Fecha a aba nova ou a janela própria da captura em andamento, ou devolve a sua aba para onde estava; usado ao parar pelo Studio. */
@@ -847,10 +1056,10 @@ async function run(opts) {
     log("Playwright não está instalado. Rode  npm install  nesta pasta (tools/course-scraper).");
     return 2;
   }
-  const { context, page, source, close } = await launch(playwright, opts);
+  const { page, source, extras, newTab, close } = await launch(playwright, opts);
   closeCapture = close;
   try {
-    const capture = new NetworkCapture(context, source);
+    const capture = new NetworkCapture(page, source, extras);
     log(`Abrindo ${opts.url}`);
     await page.goto(opts.url, { waitUntil: "domcontentloaded" });
     let listTimeout = opts.tempoLista ?? 30;
@@ -891,33 +1100,17 @@ async function run(opts) {
 
     const picked = parseRange(opts.aulas, lessons.length);
     emit({ tipo: "inicio", total: picked.length });
-    const results = [];
-    const taken = [];
-    // A leitura costuma terminar na última página; um módulo sem lista no fim (como um certificado) muda isso.
-    let current = page.url() === pages[pages.length - 1].url ? pages.length - 1 : -1;
     // Números escritos em --aulas além do fim da lista (faixas abertas como "10-" não contam).
     const missing = [...String(opts.aulas || "").matchAll(/\d+/g)].map((m) => +m[0]).filter((n) => n > lessons.length);
     if (missing.length) log(`Aviso: a lista tem ${lessons.length} aulas; estas posições não existem: ${[...new Set(missing)].join(", ")}`);
-    for (const [n, idx] of picked.entries()) {
-      if (page.isClosed()) { log("A aba da captura foi fechada; as aulas restantes ficaram sem link."); results.push(...picked.slice(n).map((i) => ({ ...lessons[i], erro: "a aba da captura foi fechada" }))); break; }
-      const lesson = lessons[idx];
-      let result;
-      try {
-        if (lesson.pagina !== current) {
-          await page.goto(pages[lesson.pagina].url, { waitUntil: "domcontentloaded" });
-          await waitForList(page, { ...opts, login: false }, 30);
-          current = lesson.pagina;
-        }
-        result = await captureLesson(page, capture, opts, lesson, lesson.linha, taken);
-      } catch (error) {
-        result = { ...lesson, erro: String(error.message || error).split("\n")[0].slice(0, 200) };
-      }
-      results.push(result);
-      const status = result.url ? `OK ${result.tipo.toUpperCase()}` : `FALHOU: ${result.erro}`;
-      log(`[${n + 1}/${picked.length}] ${pad(lesson.ordem)} ${lesson.titulo.slice(0, 70)} -> ${status}${result.aviso ? ` (${result.aviso})` : ""}`);
-      emit({ tipo: "aula", atual: n + 1, total: picked.length, ordem: lesson.ordem, titulo: lesson.titulo, ok: !!result.url, erro: result.erro || "", aviso: result.aviso || "" });
-      await sleep(opts.pausa * 1000);
+    const main = { page, capture, taken: [], fresh: false, current: -1, titles: [] };
+    // A leitura costuma terminar na última página; um módulo sem lista no fim (como um certificado) muda isso.
+    if (page.url() === pages[pages.length - 1].url) {
+      main.current = pages.length - 1;
+      main.titles = pages[main.current].listing.aulas.map((a) => normalizeTitle(a.titulo));
     }
+    const started = now();
+    const results = await captureAll(main, newTab, opts, pages, picked.map((i) => lessons[i]));
 
     const manifest = buildManifest(course, results, opts.formato);
     const ok = manifest.aulas.length;
@@ -927,7 +1120,8 @@ async function run(opts) {
     }
     const out = opts.saida ? path.resolve(opts.saida) : path.join(process.cwd(), `${safeFileName(course)}.json`);
     fs.writeFileSync(out, JSON.stringify(manifest, null, 2), "utf8");
-    log(`\n${ok} de ${picked.length} aulas com link. JSON salvo em: ${out}`);
+    log(`\nCaptura das aulas: ${Math.round(now() - started)} s, ${((now() - started) / picked.length).toFixed(1)} s por aula.`);
+    log(`${ok} de ${picked.length} aulas com link. JSON salvo em: ${out}`);
     const failed = results.filter((r) => !r.url);
     if (failed.length) log(`Sem link: ${failed.map((r) => pad(r.ordem)).join(", ")}  (rode de novo com --aulas para tentar só essas)`);
     const expiries = results.map((r) => r.expira).filter(Boolean).sort();
@@ -961,7 +1155,8 @@ Captura a lista de aulas e os links HLS/DASH de um curso e gera o JSON do Video 
   --headless               Sem janela (só depois que o login estiver salvo no perfil)
   --tempo S                Segundos de espera pela playlist de cada aula (padrão: 25)
   --tempo-lista S          Segundos de espera pela lista de aulas (padrão: 30; com --login, 900)
-  --pausa S                Pausa entre aulas, em segundos (padrão: 1)
+  --abas N                 Quantas aulas capturar ao mesmo tempo, cada uma numa aba (padrão: ${DEFAULT_TABS}, de 1 a ${MAX_TABS})
+  --pausa S                Pausa entre aulas em cada aba, em segundos (padrão: 0.3)
   --seletor-aulas CSS      Seletor CSS das aulas, se a lista não for detectada sozinha
   --seletor-modulos CSS    Seletor CSS dos títulos de módulo
   --expandir-modulos       Abre módulos recolhidos antes de ler a lista
@@ -980,7 +1175,7 @@ function parseCli(argv) {
     options: {
       curso: { type: "string" }, saida: { type: "string" }, aulas: { type: "string" }, login: { type: "boolean" },
       perfil: { type: "string" }, navegador: { type: "string" }, executavel: { type: "string" }, cdp: { type: "string" },
-      headless: { type: "boolean" }, tempo: { type: "string" }, "tempo-lista": { type: "string" }, pausa: { type: "string" },
+      headless: { type: "boolean" }, tempo: { type: "string" }, "tempo-lista": { type: "string" }, pausa: { type: "string" }, abas: { type: "string" },
       "seletor-aulas": { type: "string" }, "seletor-modulos": { type: "string" }, "expandir-modulos": { type: "boolean" },
       "titulo-da-pagina": { type: "boolean" }, "sem-modulos": { type: "boolean" }, formato: { type: "string" }, "somente-lista": { type: "boolean" },
       "navegador-aberto": { type: "boolean" }, "parar-pela-entrada": { type: "boolean" }, eventos: { type: "boolean" }, "so-esta-pagina": { type: "boolean" }, help: { type: "boolean", short: "h" },
@@ -994,6 +1189,8 @@ function parseCli(argv) {
     if (!Number.isFinite(n) || n < 0) throw new Error(`--${name} precisa ser um número.`);
     return n;
   };
+  const abas = number("abas", DEFAULT_TABS);
+  if (!Number.isInteger(abas) || abas < 1 || abas > MAX_TABS) throw new Error(`--abas: use um número inteiro de 1 a ${MAX_TABS}.`);
   const navegador = values.navegador || "chrome";
   if (!BROWSERS.includes(navegador)) throw new Error(`--navegador: use ${BROWSERS.join(", ")}.`);
   if (navegador === "firefox" && (values.cdp || values.executavel)) throw new Error("O Firefox usa a versão do Playwright; não aceita CDP nem o executável do Firefox comum.");
@@ -1001,7 +1198,7 @@ function parseCli(argv) {
   return {
     url: positionals[0], curso: values.curso, saida: values.saida, aulas: values.aulas, login: !!values.login,
     perfil: path.resolve(values.perfil || defaultProfile(navegador)), navegador, executavel: values.executavel, cdp: values.cdp,
-    headless: !!values.headless, tempo: number("tempo", 25), tempoLista: number("tempo-lista", undefined), pausa: number("pausa", 1),
+    headless: !!values.headless, tempo: number("tempo", 25), tempoLista: number("tempo-lista", undefined), pausa: number("pausa", 0.3), abas,
     seletorAulas: values["seletor-aulas"], seletorModulos: values["seletor-modulos"], expandirModulos: !!values["expandir-modulos"],
     tituloDaPagina: !!values["titulo-da-pagina"], formato: values.formato, somenteLista: !!values["somente-lista"], semModulos: !!values["sem-modulos"],
     eventos: !!values.eventos, soEstaPagina: !!values["so-esta-pagina"],
@@ -1032,7 +1229,7 @@ async function main(argv = process.argv.slice(2)) {
 module.exports = {
   mediaKind, sameMediaPath, isMasterPlaylist, hasDrm, pickHeaders, cookieHeader, tokenExpiry, normalizeTitle,
   courseFromTitle, parseRange, buildManifest, cleanModules, safeFileName, parseCli, main, EVENT_PREFIX, pageModule, sameCourse, moduleKey, orderModules,
-  userDataDir, activePort, openBrowsers, sameSite, tabRank, courseModules, browserExecutable, defaultProfile, supportsOpenBrowser,
+  userDataDir, activePort, openBrowsers, sameSite, tabRank, courseModules, repeatedMedia, browserExecutable, defaultProfile, supportsOpenBrowser,
 };
 
 if (require.main === module) {
