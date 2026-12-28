@@ -41,7 +41,7 @@ A edição Linux tem as mesmas abas. As capturas das duas interfaces são gerada
 
 ## Instalação rápida
 
-A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.71 em 28/12/2026<!-- versao:fim -->). Cada release traz:
+A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.72 em 28/12/2026<!-- versao:fim -->). Cada release traz:
 
 | Asset | Para quem |
 | --- | --- |
@@ -65,6 +65,12 @@ Os motores externos FFmpeg e N_m3u8DL-RE (e o yt-dlp para YouTube e outros sites
 As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGELOG.md).
 
 <!-- novidades:inicio -->
+### 1.1.72 - 28/12/2026
+
+- Adiciona o botão "Montar JSON com vídeos baixados", que monta a lista do curso com os MP4 da pasta e os nomes do catálogo do site, mesmo com as aulas bloqueadas. ([#92](https://github.com/victoralecrim11/video-downloader-studio/pull/92))
+- Adiciona a escolha de várias trilhas e da sequência entre elas, para unir tudo em um arquivo só ou em um por trilha. ([#92](https://github.com/victoralecrim11/video-downloader-studio/pull/92))
+- Adiciona ao JSON do curso o caminho dos vídeos já baixados, para reabrir a lista sem os links. ([#92](https://github.com/victoralecrim11/video-downloader-studio/pull/92))
+
 ### 1.1.71 - 28/12/2026
 
 - Adiciona a mudança da ordem das aulas direto na tabela: selecione uma ou várias e arraste pela alça ≡, use Alt+setas, Subir e Descer ou Mover para o nº. Os downloads e a união seguem a nova ordem. ([#91](https://github.com/victoralecrim11/video-downloader-studio/pull/91))
@@ -84,10 +90,6 @@ As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGE
 ### 1.1.68 - 26/12/2026
 
 - Corrige a instalação de atualizações no Linux quando o sistema usa o MATE Terminal ou outro terminal padrão, como em algumas instalações do Linux Mint ([#88](https://github.com/victoralecrim11/video-downloader-studio/pull/88))
-
-### 1.1.67 - 26/12/2026
-
-- fix: detectar Node.js do NVM na captura aberta pelo menu ([#86](https://github.com/victoralecrim11/video-downloader-studio/pull/86))
 <!-- novidades:fim -->
 
 ## Visualização das tabelas
