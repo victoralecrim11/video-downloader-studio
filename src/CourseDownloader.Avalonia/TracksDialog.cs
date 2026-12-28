@@ -66,7 +66,7 @@ internal sealed class TracksDialog : Window
             Field("Endereço do catálogo ou da trilha",url,0),Field("Ler só trilhas com",filter,1),Field("Navegador",browser,2),read}};
         var header=new StackPanel{Spacing=8,Children={new TextBlock{Text=CourseTracks.ReadIntro,TextWrapping=TextWrapping.Wrap},source,progress,readStatus}};
 
-        trackGrid.Columns.Add(new DataGridTemplateColumn{Header="Usar",Width=new DataGridLength(66),CellTemplate=new FuncDataTemplate<TrackChoice>((_,_)=>
+        trackGrid.Columns.Add(new DataGridTemplateColumn{Header="Usar",Width=new DataGridLength(76),CellTemplate=new FuncDataTemplate<TrackChoice>((_,_)=>
             new CheckBox{HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center,[!CheckBox.IsCheckedProperty]=new Binding(nameof(TrackChoice.Marcada),BindingMode.TwoWay)})});
         trackGrid.Columns.Add(Text("Ordem",nameof(TrackChoice.PosicaoTexto),new DataGridLength(82)));
         trackGrid.Columns.Add(Text("Trilha",nameof(TrackChoice.Nome),Star(1)));
