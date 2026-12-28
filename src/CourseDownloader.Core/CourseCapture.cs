@@ -19,6 +19,7 @@ public sealed record CaptureEvent(string Kind, int Current = 0, int Total = 0, s
     public string Text => Kind switch
     {
         "login" => "Procurando as aulas do curso. Se a plataforma pedir login, entre na janela do navegador.",
+        "espera" => $"A plataforma pediu {Title}: resolva na janela do navegador. A leitura continua sozinha.",
         "permissao" => $"Procurando seu login no {Title} já aberto. Se ele perguntar \"Permitir a depuração remota?\" (Allow remote debugging?), clique em Permitir (Allow).",
         "navegador" => Ok ? $"Usando o {Title} que já estava aberto, " + (ExistingTab ? "na sua aba do curso. Não use nem feche essa aba até o fim; depois ela volta para a página em que estava. Outras duas abas abrem em segundo plano para acelerar e fecham sozinhas."
                 : "numa aba nova, porque não havia aba da plataforma aberta. Não feche essa aba até o fim. Outras duas abrem em segundo plano para acelerar e fecham sozinhas.")
@@ -142,6 +143,7 @@ public static class CourseCapture
             return kind switch
             {
                 "login" => new(kind),
+                "espera" => new(kind, Title: Str("nome")),
                 "permissao" => new(kind, Title: Str("nome")),
                 "navegador" => new(kind, Title: Str("nome"), Ok: root.TryGetProperty("aberto", out var open) && open.ValueKind == JsonValueKind.True, Error: Str("motivo")) {
                     ExistingTab = root.TryGetProperty("abaExistente", out var tab) && tab.ValueKind == JsonValueKind.True },

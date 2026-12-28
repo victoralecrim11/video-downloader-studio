@@ -20,7 +20,7 @@ internal static class CourseTracksTests
                 File("001 - Criando as funcionalidades com o JavaScript.mp4", 3733.4), File("002 - Criando o projeto com Spring Boot.mp4", 3000),
                 File("005 - Estilizando a aplicação com CSS.mp4", 3803), File("006 - Os 3 pilares do React.mp4", 2400),
                 File("009 - Finalizando e subindo o código_.mp4", 2672), File("010 - Aula 1.mp4", 600), File("011 - Consumo de API.mp4", 100), File("012 - Consumo de API (2).mp4", 200)];
-            var list = CourseManifest.Validate(new("Eventos", null, [
+            var list = CourseManifest.Validate(new("Catálogo", null, [
                 new(1, "Criando as funcionalidades…", "", "01:02:13", "NLW #15 Unite - HTML+CSS+JS"), new(2, "Estilizando a aplicacao com CSS", "", "01:03:23", "NLW #15 Unite - HTML+CSS+JS"),
                 new(3, "Finalizando e subindo o código?", "", "00:44:32", "NLW #15 Unite - HTML+CSS+JS"),
                 new(4, "Os 3 pilares do React", "", "00:40:01", "NLW #15 Unite - React"), new(5, "Aula 1", "", "00:10:00", "NLW #15 Unite - React"), new(6, "Aula que não tenho", "", "00:05:00", "NLW #15 Unite - React"),
@@ -38,8 +38,19 @@ internal static class CourseTracksTests
             check(java.Lessons.All(l => l.Match == TrackMatch.Doubt && l.Selected == null), "Same title with another duration is left for the user to decide");
             check(tracks.Visible("", false).Count == 3 && tracks.Visible("", true).Count == 4 && tracks.Visible("nlw react", false).Single() == react && tracks.Visible("spring", false).Single() == java, "Tracks are filtered by files and search");
 
-            var minutes = new CourseTracks(new TrackCatalog("https://exemplo/curso", DateTimeOffset.Now, [new("Módulo 1", [new("Consumo de API", "00:01:00"), new("Os 3 pilares do React", "00:40:00"), new("Criando o projeto com Spring Boot", "00:45:00")])]), files, folder);
-            check(minutes.Tracks[0].Lessons.Select(l => l.Match).SequenceEqual([TrackMatch.Found, TrackMatch.Found, TrackMatch.Doubt]), "Sites that show only minutes still match by title and rounded duration");
+            var minutes = new CourseTracks(new TrackCatalog("https://exemplo/curso", DateTimeOffset.Now, [new("Módulo 1", [new("1. Consumo de API", "00:01:00"), new("Aula 2 - Os 3 pilares do React", "00:40:00"), new("Criando o projeto com Spring Boot", "00:45:00")])]), files, folder);
+            check(minutes.Tracks[0].Lessons.Select(l => l.Match).SequenceEqual([TrackMatch.Found, TrackMatch.Found, TrackMatch.Doubt]), "Sites that number lessons and show only minutes still match by title and rounded duration");
+            check(CourseCapture.ParseEvent("::studio::{\"tipo\":\"espera\",\"nome\":\"verificação\"}")!.Text.Contains("pediu verificação"), "A login or human check is explained while reading");
+
+            var course = TrackCatalog.From("https://exemplo/curso", CourseManifest.Validate(new("Web completo", null, [
+                new(1, "Consumo de API", "", "00:01:40", "Extra"), new(2, "Os 3 pilares do React", "", "00:40:00", "React"), new(3, "Não baixada", "", null, "Vazio")]), allowMissingUrls: true));
+            course.Save(saved);
+            var modules = new CourseTracks(TrackCatalog.Load(saved)!, files, folder); var shown = modules.Visible("", false);
+            modules.Tracks[1].Marcada = true;
+            check(modules.SuggestedName == "Web completo - React" && !CourseTracks.AllMarked(shown), "Modules of one course keep the course name");
+            modules.ToggleAll(shown);
+            check(modules.SuggestedName == "Web completo" && CourseTracks.AllMarked(shown) && modules.Tracks.Select(t => t.Posicao).SequenceEqual([2, 1, 0]), "All modules with videos are marked at once in the site order");
+            modules.ToggleAll(shown); check(modules.Lessons.Count == 0, "Marking all again clears the sequence");
 
             check(tracks.Blocker != null, "Nothing to build without a track");
             react.Marcada = true; html.Marcada = true; tracks.Move(html, -1);

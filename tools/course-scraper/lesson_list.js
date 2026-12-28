@@ -272,7 +272,7 @@
   const COUNT = /(?<![\d.,])(\d+)\s+(aulas?|li[cç][oõ]es|li[cç][aã]o|lessons?|lectures?|v[ií]deos?|clases?|lecciones|epis[oó]dios?|episodes?|cap[ií]tulos?|t[oó]picos?|atividades?|itens|items)(?![a-zà-ÿ])/i;
   const COURSE_WORDS = /m[oó]dulo|module|se[cç][aã]o|section|cap[ií]tulo|chapter|unidade|unit|semana|week|aulas?\b|lesson|conte[uú]do|content|curr[ií]cul|ementa|grade|syllabus|programa|temario|playlist|vai estudar|estructura|lecciones/i;
   // Rótulos ao lado do título: tipo de conteúdo, número da aula, selo e botão.
-  const LABEL = /^(v[ií]deos?|aula|lesson|lecture|leitura|reading|artigo|article|texto|text|quiz|exerc[ií]cios?|preview|pr[eé]via|visualizar|assistir|play|gr[aá]tis|gratuit[oa]|free|novo|new|bloquead[oa]|locked|conclu[ií]d[oa]|completed?|dura[cç][aã]o:?|duration:?|mostrar|ver|expandir|recolher|abrir|fechar|expand|collapse|show|hide|more|less|mais|menos|tudo|all)(\s+(mais|more|tudo|all|m[oó]dulo|aulas?))?$/i;
+  const LABEL = /^(h|hrs?|horas?|hours?|mins?|minutos?|minutes?|segs?|segundos?|seconds?|v[ií]deos?|aula|lesson|lecture|leitura|reading|artigo|article|texto|text|quiz|exerc[ií]cios?|preview|pr[eé]via|visualizar|assistir|play|gr[aá]tis|gratuit[oa]|free|novo|new|bloquead[oa]|locked|conclu[ií]d[oa]|completed?|dura[cç][aã]o:?|duration:?|mostrar|ver|expandir|recolher|abrir|fechar|expand|collapse|show|hide|more|less|mais|menos|tudo|all)(\s+(mais|more|tudo|all|m[oó]dulo|aulas?))?$/i;
   const PAGE_CHROME = "header,nav,footer,[role=navigation],[role=menu],[role=menubar],[role=dialog]";
 
   /** "12min", "1h 5m" ou "7:05" em HH:MM:SS; vazio se não for uma duração. */
@@ -295,7 +295,13 @@
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
       if (n.parentElement.closest("script,style,template,noscript,svg")) continue;
       const text = clean(n.nodeValue);
-      if (text) out.push({ text, el: n.parentElement });
+      if (!text) continue;
+      // O React parte "00:35 min" em vários textos seguidos do mesmo elemento.
+      let before = n.previousSibling;
+      while (before && (before.nodeType === Node.COMMENT_NODE || (before.nodeType === Node.TEXT_NODE && !before.nodeValue.trim()))) before = before.previousSibling;
+      const last = out[out.length - 1];
+      if (before && before.nodeType === Node.TEXT_NODE && last && last.el === n.parentElement) last.text = clean(last.text + " " + text);
+      else out.push({ text, el: n.parentElement });
     }
     return out;
   }
@@ -398,10 +404,17 @@
     if (!box && head === bar && next && !others.some((o) => next.contains(o))) box = next;
     if (!box) box = head;
     let nome = titleOf(toggle.el);
+    // "Mostrar informações sobre o conteúdo": o nome está no título de fora, de preferência no que também abre e fecha.
+    if (/^(mostrar|ver|exibir|ocultar|esconder|show|view|see|hide)\s.*(informa|detalhe|detail|conte[uú]do|content|m[oó]dulo|module|mais|more)/i.test(nome)) {
+      const above = [...document.querySelectorAll("h1,h2,h3,h4,h5,h6,[role=heading]")].filter((h) => inOrder(h, toggle.el) < 0 && isTitle(titleOf(h)));
+      const outer = above.filter((h) => h.closest("[aria-expanded],summary") || h.querySelector("[aria-expanded]")).pop() || above.pop();
+      if (outer) nome = titleOf(outer);
+    }
     if (!nome || !isTitle(nome)) nome = titleOf([...head.querySelectorAll("h1,h2,h3,h4,h5,h6,[role=heading]")][0] || head);
     const text = lines(head.contains(box) ? toggle.el : head).map((l) => l.text).join(" ") || "";
     return {
       id, nome, aulas: lessonsIn(box, [toggle.el, ...others]), anunciadas: Number((text.match(COUNT) || [0, 0])[1]),
+      details: toggle.el.tagName === "SUMMARY",
       aberta: toggle.el.tagName === "SUMMARY" ? !!toggle.el.parentElement.open : toggle.el.getAttribute("aria-expanded") === "true",
     };
   }
@@ -435,7 +448,7 @@
     const buttons = [...document.querySelectorAll("button,[role=button],summary")].filter((el) => {
       const t = clean(el.innerText);
       return t && t.length <= 45 && el.offsetParent && !el.closest("a[href]") && !el.hasAttribute("aria-expanded") && !skipped(el) && !globalThis.__studioRevealed?.has(el) &&
-        /^(mostrar|ver|exibir|expandir|abrir|carregar|show|view|see|expand|load|\+?\s*\d+\s+(mais|more|se[cç][oõ]es|sections))\b/i.test(t) &&
+        /^(mostrar|ver|exibir|expandir|abrir|carregar|show|view|see|expand|load|(mais|more)\s+\d+|\+?\s*\d+\s+(mais|more|se[cç][oõ]es|sections))\b/i.test(t) &&
         /\b(mais|more|tud[oa]s?|tod[oa]s|all|restantes)\b/i.test(t) && /se[cç][oõ]es|sections|m[oó]dulos|modules|aulas|lessons|lectures|conte[uú]do|curr[ií]cul|tudo|all\b/i.test(t);
     });
     if (!buttons.length) return false;
@@ -487,7 +500,10 @@
     const headings = [...document.querySelectorAll("h2,h3,h4,h5,h6,[role=heading],summary")].filter((h) => !skipped(h) && !rows.some((r) => r.contains(h) || h.contains(r)) && titleOf(h));
     const above = (el) => { const h = headings.filter((x) => inOrder(x, el) < 0).pop(); return h ? titleOf(h).slice(0, 150) : moduleOf(el, set); };
     const aulas = rows.map((el) => ({ titulo: titleOf(el), duracao: timeOf(el), modulo: modules ? modules.get(el) : above(el) })).filter((l) => l.titulo && isTitle(l.titulo));
-    return { links, aulas, nome: clean(document.querySelector("h1")?.textContent) || clean(document.title) };
+    // "Curso X - YouTube": o nome do site sai do título da página.
+    const [, page, site] = clean(document.title).match(/^(.*\S)\s+[-|–—•·]\s+([^-|–—•·]+)$/) || [];
+    const title = page && norm(location.hostname).replace(/ /g, "").includes(norm(site).replace(/ /g, "")) ? page : clean(document.title);
+    return { links: links && !modules, certa: !!modules, aulas, nome: clean(document.querySelector("h1")?.textContent) || title };
   }
 
   switch (request.mode) {

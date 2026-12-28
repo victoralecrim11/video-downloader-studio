@@ -824,14 +824,13 @@ function filterCards(cards, filter) {
 
 /** Módulos recolhíveis de uma página de curso de qualquer plataforma, abrindo um por um os que só mostram as aulas ao abrir. */
 async function readOutline(page, opts) {
-  for (let i = 0; i < 4 && (await evaluateList(page, opts, "reveal")); i++) await sleep(700);
   let sections = await evaluateList(page, opts, "outline");
   if (!sections.some((s) => s.curso)) return []; // só perguntas frequentes, filtros ou menus: nada a abrir
   let empty = 0;
   for (const s of sections.filter((s) => s.curso && !s.aulas.length)) {
     if (empty >= 4) break;
     if (!s.aberta && !(await evaluateList(page, opts, "open", { id: s.id }))) continue;
-    const limit = now() + 2.5;
+    const limit = now() + (s.details ? 0.8 : 2.5); // <details> já costuma ter o conteúdo na página
     for (let same = -1; now() < limit;) {
       await sleep(250);
       const opened = await evaluateList(page, opts, "opened", { id: s.id });
@@ -872,9 +871,10 @@ function groupByModule(aulas) {
 /** Trilhas da página aberta: cada seção da visão geral, aberta se estiver recolhida, ou a lista de aulas comum. */
 async function readTracks(page, opts, name, timeoutSeconds, cardsFirst = false) {
   const deadline = now() + timeoutSeconds;
-  let sections = [];
+  let sections = [], course = name;
   while (now() < deadline) {
     try {
+      for (let i = 0; i < 4 && (await evaluateList(page, opts, "reveal")); i++) await sleep(700); // "Mostrar mais 12 seções"
       sections = await evaluateList(page, opts, "tracks");
       for (const s of sections.filter((s) => !s.aulas.length)) {
         if ((await evaluateList(page, opts, "expand", { label: s.rotulo })) !== "aberta") continue;
@@ -883,14 +883,16 @@ async function readTracks(page, opts, name, timeoutSeconds, cardsFirst = false) 
         const opened = (await evaluateList(page, opts, "tracks")).find((o) => o.rotulo === s.rotulo);
         if (opened) s.aulas = opened.aulas;
       }
+      const complete = sections.every((s) => s.aulas.length || !s.anunciadas);
       sections = sections.filter((s) => s.aulas.length);
-      const strict = sections.reduce((n, s) => n + s.aulas.length, 0);
-      if (strict && strict === sections.reduce((n, s) => n + (s.anunciadas || s.aulas.length), 0)) break;
-      const list = await evaluateList(page, opts);
       const plain = await evaluateList(page, opts, "flat");
+      course = name || plain.nome;
+      const strict = sections.reduce((n, s) => n + s.aulas.length, 0);
+      if (complete && strict && strict === sections.reduce((n, s) => n + (s.anunciadas || s.aulas.length), 0)) break;
+      const list = await evaluateList(page, opts);
       const outline = await readOutline(page, opts);
       const total = outline.reduce((n, s) => n + s.aulas.length, 0);
-      const course = name || plain.nome || list.heading || courseFromTitle(list.title);
+      course = course || list.heading || courseFromTitle(list.title);
       // O que leu mais aulas vale: a página pode ter uma parte recolhível e a lista de verdade sempre à vista.
       const flatLessons = list.source === "lista" && list.aulas.length >= plain.aulas.length ? list.aulas : plain.aulas;
       const links = flatLessons === plain.aulas && plain.links;
@@ -900,7 +902,8 @@ async function readTracks(page, opts, name, timeoutSeconds, cardsFirst = false) 
       const sure = outline.some((s) => s.anunciadas || s.aulas.some((a) => a.duracao));
       if (total && total * (sure ? 2 : 1) >= (links ? 1 : flatLessons.length)) { sections = outline; name = course; break; }
       // Cartões de cursos também mostram um tempo ("45min"): na página inicial, quem manda são os cartões.
-      const exact = flatLessons.some((a) => a.duracao && !a.duracao.endsWith(":00"));
+      const exact = (plain.certa && flatLessons === plain.aulas) || flatLessons.some((a) => a.duracao && !a.duracao.endsWith(":00"))
+        || (!links && flatLessons.length > 2 * (await evaluateList(page, opts, "cards")).length);
       if (flatLessons.length >= 2 && (exact || !cardsFirst)) {
         // Listas longas (playlists) carregam o resto ao rolar.
         const whole = links || flatLessons.length < 20 ? [] : await loadWholeList(page, opts);
@@ -911,7 +914,7 @@ async function readTracks(page, opts, name, timeoutSeconds, cardsFirst = false) 
     } catch (error) { if (page.isClosed()) throw error; /* página trocando */ }
     await sleep(500);
   }
-  return sections.filter((s) => s.aulas.length || s.anunciadas).map((s) => ({ nome: trackName(name, s.nome, sections.length > 1), aulas: s.aulas, anunciadas: s.anunciadas || 0, curso: name }));
+  return sections.filter((s) => s.aulas.length || s.anunciadas).map((s) => ({ nome: trackName(name, s.nome, sections.length > 1), aulas: s.aulas, anunciadas: s.anunciadas || 0, curso: course, secao: s.nome }));
 }
 
 /**
@@ -947,6 +950,8 @@ async function runCatalog(opts, page, newTab, timeoutSeconds) {
     } catch (error) { if (page.isClosed()) throw error; }
   }
   if (tracks.length) {
+    // Página de um curso só: o módulo não precisa repetir o nome do curso.
+    if (tracks.length > 1) for (const t of tracks) t.nome = t.secao || t.nome;
     const erro = shortfall(tracks), nome = opts.curso || tracks[0].curso || tracks[0].nome;
     emit({ tipo: "trilhas", total: 1 });
     if (erro) { log(`${nome}: ${erro}`); emit({ tipo: "trilha", atual: 1, total: 1, nome, aulas: tracks.reduce((n, t) => n + t.aulas.length, 0), erro }); }
