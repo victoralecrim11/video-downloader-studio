@@ -271,6 +271,7 @@ public partial class MainWindow : Window
         DirectDestination.IsChecked=saved?.Direct??false;
         CourseName.Text=saved?.Course??"";
         RemoveDuplicateUrls.IsChecked=saved?.RemoveDuplicateUrls??true;
+        KeepLessons.IsChecked=saved?.KeepLessons??false;KeepLessons.IsEnabled=SelectedCompilation!=CompilationMode.Separate;
         LessonGrid.ItemsSource = rows;
         DownloadFormat.ItemsSource = OutputFormats.Labels; DownloadFormat.SelectedIndex = 0;
         if(primary==null)
@@ -329,7 +330,7 @@ public partial class MainWindow : Window
         UpdatesHeader.Visibility=ThemeToggle.Visibility=Visibility.Collapsed;
         HeaderVersion.Text=$"Janela {windowNumber} • lista, pasta e downloads independentes";
         Destination.Text=ExtraWindows.InitialRoot(source.Destination.Text,source.Direct);
-        RemoveDuplicateUrls.IsChecked=source.RemoveDuplicateUrls.IsChecked;ModuleFolders.IsChecked=source.ModuleFolders.IsChecked;
+        RemoveDuplicateUrls.IsChecked=source.RemoveDuplicateUrls.IsChecked;ModuleFolders.IsChecked=source.ModuleFolders.IsChecked;KeepLessons.IsChecked=source.KeepLessons.IsChecked;
         Concurrency.Text=source.Concurrency.Text;SpeedLimit.Text=source.SpeedLimit.Text;RetryCount.SelectedIndex=source.RetryCount.SelectedIndex;
         UpdateWindowTitle();
     }
@@ -466,6 +467,7 @@ public partial class MainWindow : Window
                 folders.Add(manifest.Destination(root, null, Direct));
                 foreach (var lesson in manifest.Aulas) folders.Add(Path.GetDirectoryName(ExistingVideos.Locate(root, manifest, lesson, Direct, DownloadExtension))!);
             }
+            var united = string.IsNullOrWhiteSpace(manifest.Curso) ? [] : UnitedDownloads.FindAny(manifest, root, Direct);
             int files = folders.Sum(ExistingVideos.Count), exact = 0, possible = 0;
             foreach (var row in rows)
             {
@@ -484,6 +486,7 @@ public partial class MainWindow : Window
                     if (!DownloadStatus.IsCompleted(row.Status)) row.Status = "Já existe (ignorado)";
                     row.ResetTelemetry(completed: true);
                 }
+                else if (united.ContainsKey(row.Ordem)) { row.Status = UnitedDownloads.UnitedStatus; row.ResetTelemetry(completed: true); }
                 else if (match != null)
                 {
                     possible++;
@@ -509,7 +512,7 @@ public partial class MainWindow : Window
     private void SaveDestination()
     {
         if(!themeReady||verifyImport||primary!=null)return;
-        try{LibraryPreferences.Save(new(Root(),Direct,CourseName.Text,RemoveDuplicates,ModuleFolders.IsChecked==true));}catch(FormatException){}
+        try{LibraryPreferences.Save(new(Root(),Direct,CourseName.Text,RemoveDuplicates,ModuleFolders.IsChecked==true,KeepLessons.IsChecked==true));}catch(FormatException){}
     }
     private void LoadLocalRows(string root)
     {
@@ -1083,8 +1086,47 @@ public partial class MainWindow : Window
             if (rows[0].Url != sourceUrl) throw new InvalidOperationException("History lost on reload.");
             File.AppendAllText(finalPath, "changed");
             if (history.Read(finalPath) != null) throw new InvalidOperationException("Stale cache accepted.");
+            VerifyUnitedDownloads();
         }
         finally { if (Directory.Exists(testRoot)) Directory.Delete(testRoot, true); }
+    }
+    // Baixa e une um curso sintético: as aulas ficam em .aulas até a união e só elas são apagadas.
+    private void VerifyUnitedDownloads()
+    {
+        void Require(bool ok, string message) { if (!ok) throw new InvalidOperationException($"United downloads: {message} [{Summary.Text}] [{string.Join(" | ", rows.Select(r => r.Status))}]"); }
+        void Start()
+        {
+            StartClick(this, new RoutedEventArgs());
+            var frame = new System.Windows.Threading.DispatcherFrame();
+            var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
+            timer.Tick += (_, _) => { if (cancellation == null) { timer.Stop(); frame.Continue = false; } };
+            timer.Start();
+            System.Windows.Threading.Dispatcher.PushFrame(frame);
+        }
+        string ffmpeg;
+        try { ffmpeg = EnginePaths.ResolveFFmpeg(); }
+        catch (FileNotFoundException) { return; }
+        using var fixture = Task.Run(() => UnitedDownloadsFixture.CreateAsync(ffmpeg)).GetAwaiter().GetResult();
+        Require(!KeepLessons.IsEnabled && KeepLessons.IsChecked == false, "option should start off and disabled.");
+        rows.Clear(); Destination.Text = fixture.Root; DirectDestination.IsChecked = false; CourseName.Text = ModuleName.Text = "";
+        ModuleFolders.IsChecked = false; Authorized.IsChecked = true;
+        LoadManifest(fixture.Manifest);
+        OutputMode.SelectedIndex = 1;
+        Require(KeepLessons.IsEnabled, "option disabled with a single MP4.");
+        Start();
+        Require(Summary.Text.Contains(UnitedDownloads.PendingNotice) && File.Exists(fixture.Temporary(2)) && !File.Exists(fixture.Lesson(2)) && !Directory.Exists(Path.GetDirectoryName(fixture.United("x"))), "failed queue must keep the lessons and unite nothing.");
+        fixture.LastAvailable = true; var before = fixture.Requests;
+        Start();
+        Require(File.Exists(fixture.United("001 - Um")) && File.Exists(fixture.United("002 - Dois")) && File.Exists(fixture.Lesson(1)) && !File.Exists(fixture.Lesson(2)) && !Directory.Exists(Path.GetDirectoryName(fixture.Temporary(2))), "only the union and the user's own video should remain.");
+        Require(fixture.Requests > before && rows[1].Status == UnitedDownloads.UnitedStatus && rows[1].LocalPath == null, "row state after the union.");
+        before = fixture.Requests; ScanExisting();
+        Require(rows[2].Status == UnitedDownloads.UnitedStatus && GetUploadRows().Single().Path == fixture.Lesson(1), "scan after the union.");
+        Start();
+        Require(Summary.Text == UnitedDownloads.AlreadyUnited && fixture.Requests == before, "united course downloaded again.");
+        OutputMode.SelectedIndex = 2; KeepLessons.IsChecked = true;
+        Start();
+        Require(File.Exists(fixture.United("Curso - Curso completo")) && Enumerable.Range(1, 3).All(i => File.Exists(fixture.Lesson(i))), "lessons should stay when asked.");
+        OutputMode.SelectedIndex = 0; KeepLessons.IsChecked = false; rows.Clear();
     }
     // Fechar e reabrir (é o que a atualização faz) precisa trazer de volta aulas pendentes, edições e links.
     private void VerifySavedTable(string folder)
@@ -1321,6 +1363,17 @@ public partial class MainWindow : Window
     }
     private CompilationMode SelectedCompilation => (CompilationMode)OutputMode.SelectedIndex;
     private int CompilationHeight => CompilationQuality.SelectedIndex == 1 ? 720 : 1080;
+    private void OutputModeChanged(object sender, RoutedEventArgs e) { if (KeepLessons != null) KeepLessons.IsEnabled = SelectedCompilation != CompilationMode.Separate; }
+    /// <summary>As aulas guardadas para uma união passam para a pasta do curso, com o histórico de links.</summary>
+    private void ReleaseLessons(CourseManifest manifest, string root, bool direct)
+    {
+        foreach (var (from, to) in UnitedDownloads.Release(manifest, root, direct))
+        {
+            foreach (var row in rows.Where(r => string.Equals(r.LocalPath, from, StringComparison.OrdinalIgnoreCase))) row.LocalPath = to;
+            if (rows.FirstOrDefault(r => CourseManifest.FileStem(r.ToLesson()) == Path.GetFileNameWithoutExtension(to)) is { } lesson) history.Save(to, lesson.Url);
+            history.Forget(from);
+        }
+    }
     /// <summary>"Por módulo" numa lista sem módulos: pergunta quais são, em vez de juntar o curso inteiro. Null se o usuário desistir.</summary>
     private CourseManifest? WithCompilationModules(CourseManifest manifest, CompilationMode mode)
     {
@@ -1335,21 +1388,24 @@ public partial class MainWindow : Window
         SetModules(dialog.Result);
         return manifest with { Aulas = dialog.Result };
     }
-    private async Task CompileFiles(CourseManifest manifest, string root, bool direct, CompilationMode mode, int height, CancellationToken token)
+    /// <param name="wholeList">A lista inteira, e não uma seleção: pula o que já foi unido e trata as aulas de .aulas como temporárias.</param>
+    private async Task CompileFiles(CourseManifest manifest, string root, bool direct, CompilationMode mode, int height, CancellationToken token, bool wholeList = true)
     {
-        var inputs = manifest.Aulas.Select(lesson =>
+        var jobs = UnitedDownloads.Pending(manifest, root, direct, mode, lesson =>
         {
             var row = rows.Single(r => r.Ordem == lesson.Ordem);
             var path = row.LocalPath ?? ExistingVideos.Locate(root, manifest, lesson, direct, DownloadExtension);
             if (!LocalLibrary.IsInside(root,path) || !ExistingVideos.IsUsable(path))
                 throw new IOException($"Aula {lesson.Ordem}: MP4 ausente. Conclua os downloads antes de unir.");
-            return new CompilationInput(lesson,path);
-        }).ToList();
-        var jobs = VideoCompiler.Plan(manifest,root,direct,mode,inputs);
-        if (jobs.Any(job => File.Exists(job.Output) || Directory.Exists(job.Output)))
+            return path;
+        });
+        if (wholeList && jobs.Count == 0) { Summary.Text = UnitedDownloads.AlreadyUnited; return; }
+        if (!wholeList && UnitedDownloads.Find(manifest, root, direct, mode).Count > 0)
             throw new IOException("Já existe um compilado com o nome previsto. Renomeie ou mova o arquivo existente antes de gerar outro.");
         var ffmpeg = EnginePaths.ResolveFFmpeg();
         PauseButton.IsEnabled = ResumeButton.IsEnabled = StopLiveButton.IsEnabled = false;
+        var clean = wholeList && KeepLessons.IsChecked != true;
+        int removed = 0, left = 0, unverified = 0;
         var (maximum, value, compiling) = (Progress.Maximum, Progress.Value, true);
         Progress.IsIndeterminate = true;
         try
@@ -1366,8 +1422,22 @@ public partial class MainWindow : Window
                     if (s.Percent is { } percent) { Progress.Maximum = 100; Progress.Value = percent; }
                 });
                 await VideoCompiler.CompileAsync(ffmpeg,jobs[i],height,token,progress);
+                if (!clean) continue;
+                // Módulo a módulo: libera espaço e, se a operação parar aqui, o que já foi unido não volta a ser baixado.
+                var gone = await UnitedDownloads.RemoveLessonsAsync(ffmpeg,jobs[i],manifest,root,direct);
+                if (gone == null) unverified++;
+                removed += gone?.Count ?? 0;
+                left += jobs[i].Inputs.Count(input => UnitedDownloads.IsTemporary(input.Path) && File.Exists(input.Path));
+                foreach (var path in gone ?? []) history.Forget(path);
+                foreach (var input in jobs[i].Inputs.Where(input => !File.Exists(input.Path)))
+                {
+                    var row = rows.Single(r => r.Ordem == input.Lesson.Ordem);
+                    row.LocalPath = null; row.Status = UnitedDownloads.UnitedStatus; row.ResetTelemetry(completed: true);
+                }
+                ScheduleTableSave();
             }
-            Summary.Text = $"{jobs.Count} compilado(s) gerado(s) em .compilados. Aulas individuais preservadas.";
+            compiling = false;
+            Summary.Text = UnitedDownloads.Summary(jobs.Count, removed, left, unverified);
         }
         finally
         {
@@ -1385,10 +1455,14 @@ public partial class MainWindow : Window
             if (mode == CompilationMode.Separate) throw new FormatException("Selecione MP4 único por módulo ou MP4 único do curso.");
             if (WithCompilationModules(BatchManifest(), mode) is not { } manifest) return;
             var root = Root(); var direct = Direct; var height = CompilationHeight;
-            if (MessageBox.Show(this, $"Unir {manifest.Aulas.Count} vídeos locais em {height}p?\n\nSerá gerado: {VideoCompiler.Describe(manifest, mode)}.\n\nOs MP4 originais serão preservados. A conversão pode consumir espaço e CPU.", "Compilar vídeos", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+            var wholeList = manifest.Aulas.Count == rows.Count;
+            var originals = wholeList && KeepLessons.IsChecked != true && Directory.Exists(UnitedDownloads.Folder(manifest, root, direct))
+                ? "As aulas baixadas só para esta união saem depois que o MP4 unido for conferido. Os outros MP4 serão preservados." : "Os MP4 originais serão preservados.";
+            if (MessageBox.Show(this, $"Unir {manifest.Aulas.Count} vídeos locais em {height}p?\n\nSerá gerado: {VideoCompiler.Describe(manifest, mode)}.\n\n{originals} A conversão pode consumir espaço e CPU.", "Compilar vídeos", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
             using var claim = DestinationClaims.Claim(manifest, root, direct);
             cancellation = new(); SetBusy(true);
-            await CompileFiles(manifest,root,direct,mode,height,cancellation.Token);
+            if (wholeList && KeepLessons.IsChecked == true) ReleaseLessons(manifest, root, direct);
+            await CompileFiles(manifest,root,direct,mode,height,cancellation.Token,wholeList);
         }
         catch (OperationCanceledException) { Summary.Text = "Compilação cancelada. Aulas individuais preservadas."; }
         catch (Exception ex) { MessageBox.Show(ex.Message,"Video Downloader Studio",MessageBoxButton.OK,MessageBoxImage.Warning); }
@@ -1398,10 +1472,11 @@ public partial class MainWindow : Window
     private async void StartClick(object sender, RoutedEventArgs e)
     {
         if (cancellation != null) return;
-        if (rows.Count > 0 && rows.All(r => r.LocalPath != null) && SelectedCompilation != CompilationMode.Separate) { CompileExistingClick(sender,e); return; }
+        var local = rows.Count > 0 && rows.All(r => r.LocalPath != null && !UnitedDownloads.IsTemporary(r.LocalPath));
+        if (local && SelectedCompilation != CompilationMode.Separate) { CompileExistingClick(sender,e); return; }
         try
         {
-            if (rows.Count > 0 && rows.All(r => r.LocalPath != null)) { ScanExisting(); Summary.Text = "Lista de vídeos locais. Use os botões de organização; não é necessário baixar novamente."; return; }
+            if (local) { ScanExisting(); Summary.Text = "Lista de vídeos locais. Use os botões de organização; não é necessário baixar novamente."; return; }
             if (Authorized.IsChecked != true) throw new InvalidOperationException("Confirme as autorizações antes de iniciar.");
             if (string.IsNullOrWhiteSpace(Destination.Text)) throw new FormatException("Informe a pasta de destino.");
             var mode = SelectedCompilation;
@@ -1411,11 +1486,16 @@ public partial class MainWindow : Window
             var height = CompilationHeight; var format = SelectedFormat;
             using var claim = DestinationClaims.Claim(manifest, root, direct);
             OutputFormats.EnsureCompatible(format, mode, manifest.Aulas.Select(a => a.Url));
+            // Com MP4 único, as aulas são temporárias, a não ser que o usuário peça para ficar com elas.
+            var temporary = mode != CompilationMode.Separate && KeepLessons.IsChecked != true;
+            if (!temporary) ReleaseLessons(manifest, root, direct);
+            var united = temporary ? UnitedDownloads.Find(manifest, root, direct, mode) : [];
             var existing = manifest.Aulas.ToDictionary(a => a.Ordem, a => ExistingVideos.Find(root, manifest, a, direct, OutputFormats.Extension(format)));
-            var ambiguous = existing.Values.Count(m => m is { Exact: false });
+            bool Done(int order) => existing[order]?.Exact == true || united.ContainsKey(order);
+            var ambiguous = existing.Count(m => m.Value is { Exact: false } && !united.ContainsKey(m.Key));
             if (ambiguous > 0 && MessageBox.Show(this, $"{ambiguous} aulas têm um possível vídeo existente com nome diferente. Deseja baixar mesmo assim? Escolha Não para associar por ordem ou conferir os arquivos.",
                 "Vídeos existentes", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) { ScanExisting(); return; }
-            if (existing.Values.All(m => m?.Exact == true))
+            if (existing.Keys.All(Done))
             {
                 var remaining = PruneWorkspaces(manifest, root, direct); ScanExisting();
                 Summary.Text = "Todas as aulas já existem no destino. Nenhum download necessário." + WorkspaceNotice(remaining);
@@ -1454,7 +1534,7 @@ public partial class MainWindow : Window
             }
             int retries = Math.Max(0, RetryCount.SelectedIndex);
             historyFailures = 0;
-            var connections = DownloadConnections.PerDownload(limit, manifest.Aulas.Count(a => existing[a.Ordem]?.Exact != true));
+            var connections = DownloadConnections.PerDownload(limit, manifest.Aulas.Count(a => !Done(a.Ordem)));
             cancellation = new();
             var token = cancellation.Token;
             foreach (var lesson in manifest.Aulas) gates.Add(lesson.Ordem, new());
@@ -1462,9 +1542,9 @@ public partial class MainWindow : Window
             ShowDetails.IsChecked = true;
             Progress.Maximum = manifest.Aulas.Count;
             Progress.Value = 0;
-            foreach (var row in rows) { var found = existing[row.Ordem]?.Exact == true; row.Status = found ? "Já existe (ignorado)" : "Na fila"; row.ResetTelemetry(completed: found); }
+            foreach (var row in rows) { var found = Done(row.Ordem); row.Status = !found ? "Na fila" : existing[row.Ordem]?.Exact == true ? "Já existe (ignorado)" : UnitedDownloads.UnitedStatus; row.ResetTelemetry(completed: found); }
             RefreshMetrics();
-            await DownloadQueue.RunAsync(manifest.Aulas.Where(a => existing[a.Ordem]?.Exact != true), limit.HasValue ? Math.Min(limit.Value, manifest.Aulas.Count) : null, async (lesson, slots, global) =>
+            await DownloadQueue.RunAsync(manifest.Aulas.Where(a => !Done(a.Ordem)), limit.HasValue ? Math.Min(limit.Value, manifest.Aulas.Count) : null, async (lesson, slots, global) =>
             {
                 var row = selected[lesson.Ordem];
                 var gate = gates[lesson.Ordem];
@@ -1487,6 +1567,7 @@ public partial class MainWindow : Window
                             var attempt = gate.Begin(global);
                             var currentGeneration = ++generation;
                             row.ResetTelemetry();
+                            var folder = UnitedDownloads.Destination(manifest, root, lesson, direct, temporary);
                             row.Status = "Baixando..."; RefreshMetrics();
                             if(FollowDownload.IsChecked==true&&LessonGrid.IsVisible)LessonGrid.ScrollIntoView(row);
                             var progress = new Progress<DownloadTelemetry>(sample =>
@@ -1497,8 +1578,8 @@ public partial class MainWindow : Window
                                     row.UpdateTelemetry(sample); RefreshMetrics();
                                 }
                             });
-                            row.Status = await engine.DownloadAsync(lesson, manifest.Destination(root, lesson, direct), attempt, progress, maxSpeed, format, gate.Live, connections);
-                            var output = Path.Combine(manifest.Destination(root, lesson, direct), CourseManifest.FileStem(lesson) + OutputFormats.Extension(format));
+                            row.Status = await engine.DownloadAsync(lesson, folder, attempt, progress, maxSpeed, format, gate.Live, connections);
+                            var output = Path.Combine(folder, CourseManifest.FileStem(lesson) + OutputFormats.Extension(format));
                             // MP4 keeps the historical behavior; other formats track the real file for renames and compilation.
                             if (format != OutputFormat.Mp4 && ExistingVideos.IsUsable(output)) row.LocalPath = output;
                             if (DownloadStatus.IsCompleted(row.Status) && !history.Save(output, lesson.Url)) historyFailures++;
@@ -1543,7 +1624,7 @@ public partial class MainWindow : Window
             {
                 if (rows.All(r => DownloadStatus.IsCompleted(r.Status) || r.Status.StartsWith("Já existe")))
                     await CompileFiles(manifest,root,direct,mode,height,token);
-                else Summary.Text += " | Compilação não iniciada: há aulas pendentes.";
+                else Summary.Text += " | " + UnitedDownloads.PendingNotice;
             }
         }
         catch (OperationCanceledException) { Summary.Text = "Operação cancelada. MP4 concluídos preservados."; }
@@ -1555,7 +1636,7 @@ public partial class MainWindow : Window
         }
     }
     private static int PruneWorkspaces(CourseManifest manifest, string root, bool direct) =>
-        manifest.Aulas.Select(a => manifest.Destination(root, a, direct))
+        manifest.Aulas.Select(a => manifest.Destination(root, a, direct)).Append(UnitedDownloads.Folder(manifest, root, direct))
             .Distinct(StringComparer.OrdinalIgnoreCase).Count(path => !DownloadWorkspace.Prune(path));
 
     private static string WorkspaceNotice(int remaining) => remaining == 0 ? "" :
@@ -1613,6 +1694,13 @@ public partial class MainWindow : Window
         if (cancellation != null) throw new InvalidOperationException("Aguarde o término dos downloads.");
         var manifest = Current(organize: true);
         var root = Root();
+        // Curso guardado só como MP4 unido: são eles que vão para o YouTube.
+        if (rows.All(r => !ExistingVideos.IsUsable(r.LocalPath ?? ExistingVideos.Locate(root, manifest, r.ToLesson(), Direct))))
+        {
+            foreach (var (path, index) in UnitedDownloads.FindAny(manifest, root, Direct).Values.Distinct().Order(StringComparer.OrdinalIgnoreCase).Select((p, i) => (p, i)))
+                yield return new UploadRow(index + 1, Path.GetFileNameWithoutExtension(path), "", path);
+            yield break;
+        }
         foreach (var row in rows.OrderBy(r => r.Ordem))
         {
             var lesson = row.ToLesson();

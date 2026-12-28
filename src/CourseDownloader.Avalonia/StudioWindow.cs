@@ -61,6 +61,7 @@ public sealed class StudioWindow : Window
     private readonly TextBox editModule = new() { Watermark = "Módulo da aula selecionada" };
     private readonly CheckBox direct = new() { Content = "Pasta escolhida já é a pasta do curso" };
     private readonly CheckBox moduleFolders = new() { Content = LibraryPreferences.ModuleFoldersLabel };
+    private readonly CheckBox keepLessons = new() { Content = UnitedDownloads.KeepLessonsLabel, IsEnabled = false, Margin = new Thickness(0,0,10,8), VerticalAlignment = VerticalAlignment.Center };
     private LibraryDestination? savedDestination;
     private readonly CheckBox authorized = new() { Content = "Tenho autorização para baixar este conteúdo, sem contornar proteção." };
     private readonly ComboBox concurrency = new() { ItemsSource = new[] { "1", "2", "3", "4", "6", "8", "16", "Ilimitado", "Personalizado" }, SelectedIndex = 1 };
@@ -103,7 +104,7 @@ public sealed class StudioWindow : Window
     private readonly CheckBox followDownload=new(){Content="Acompanhar aula ativa",IsChecked=true};
     private readonly CheckBox showUrl=new(){Content="Mostrar URL",IsChecked=false};
     private readonly CheckBox showTelemetry=new(){Content="Mostrar velocidade e restante",IsChecked=true};
-    private readonly DownloadHistory history=new();
+    private DownloadHistory history=new();
     // Tabela guardada no perfil do usuário: volta ao reabrir, inclusive depois de atualizar. Só na janela principal.
     private SavedTableStore? tableStore;
     private bool tableUnreadable,tableLoading,closeWithoutTable;
@@ -350,10 +351,11 @@ public sealed class StudioWindow : Window
         savedDestination=saved;moduleFolders.IsChecked=saved?.ModuleFolders??false;
         course.Text=saved?.Course??"";
         removeDuplicateUrls.IsChecked=saved?.RemoveDuplicateUrls??true;
+        keepLessons.IsChecked=saved?.KeepLessons??false;
         if(source!=null)
         {
             root.Text=ExtraWindows.InitialRoot(source.root.Text??"",source.direct.IsChecked==true);
-            removeDuplicateUrls.IsChecked=source.removeDuplicateUrls.IsChecked;moduleFolders.IsChecked=source.moduleFolders.IsChecked;
+            removeDuplicateUrls.IsChecked=source.removeDuplicateUrls.IsChecked;moduleFolders.IsChecked=source.moduleFolders.IsChecked;keepLessons.IsChecked=source.keepLessons.IsChecked;
             downloader.Text=source.downloader.Text;ffmpeg.Text=source.ffmpeg.Text;
             concurrency.SelectedIndex=source.concurrency.SelectedIndex;customConcurrency.Value=source.customConcurrency.Value;customConcurrency.IsVisible=source.customConcurrency.IsVisible;
             speedLimit.Text=source.speedLimit.Text;retries.SelectedIndex=source.retries.SelectedIndex;
@@ -361,6 +363,8 @@ public sealed class StudioWindow : Window
         }
         ToolTip.SetTip(removeDuplicateUrls,"Ao importar TXT, CSV, JSON ou colar links, mantém só a primeira aula de cada URL repetida e renumera as demais, em vez de recusar a lista.");
         removeDuplicateUrls.IsCheckedChanged+=(_,_)=>SaveDestination();
+        keepLessons.IsCheckedChanged+=(_,_)=>SaveDestination();
+        compilation.SelectionChanged+=(_,_)=>keepLessons.IsEnabled=OutputMode!=CompilationMode.Separate&&operation==null;
         if(primary==null&&!Program.VerifyUi&&OperatingSystem.IsLinux())
         {
             tableStore=OpenTableStore(LinuxSecrets.StateDirectory);
@@ -411,7 +415,10 @@ public sealed class StudioWindow : Window
                 catch(Exception ex){e.Cancel=true;updateStatus.Text="Não foi possível iniciar o instalador: "+ex.Message;}
             }
         };
-        youtube.Library=()=>rows.Where(r=>r.LocalPath!=null&&ExistingVideos.IsUsable(r.LocalPath)&&!OutputFormats.IsAudioFile(r.LocalPath)&&LocalLibrary.IsInside(Root(),r.LocalPath)).Select(r=>new UploadRow(r.Lesson.Ordem,r.Lesson.Titulo,r.Lesson.Modulo??"",r.LocalPath!));
+        youtube.Library=()=>rows.All(r=>!ExistingVideos.IsUsable(r.LocalPath??""))
+            // Curso guardado só como MP4 unido: são eles que vão para o YouTube.
+            ?rows.Count==0?[]:UnitedDownloads.FindAny(Snapshot(true),Root(),direct.IsChecked==true).Values.Distinct().Order(StringComparer.Ordinal).Select((p,i)=>new UploadRow(i+1,Path.GetFileNameWithoutExtension(p),"",p))
+            :rows.Where(r=>r.LocalPath!=null&&ExistingVideos.IsUsable(r.LocalPath)&&!OutputFormats.IsAudioFile(r.LocalPath)&&LocalLibrary.IsInside(Root(),r.LocalPath)).Select(r=>new UploadRow(r.Lesson.Ordem,r.Lesson.Titulo,r.Lesson.Modulo??"",r.LocalPath!));
         youtube.Course=CourseName;youtube.Ffmpeg=()=>ffmpeg.Text;
         if(!Program.VerifyUi&&primary==null)Opened+=(_,_)=>{youtube.InitializePersistence();_=CheckUpdatesAsync();};
         var folderRow=new Grid{ColumnDefinitions=new ColumnDefinitions("*,Auto")};
@@ -490,6 +497,7 @@ public sealed class StudioWindow : Window
         ToolTip.SetTip(showTelemetry,"Exibe velocidade e tempo restante estimado.");
         ToolTip.SetTip(direct,"Marque se a pasta de destino já corresponde ao curso; evita criar outra pasta com o nome do curso.");
         ToolTip.SetTip(moduleFolders,LibraryPreferences.ModuleFoldersTip);
+        ToolTip.SetTip(keepLessons,UnitedDownloads.KeepLessonsTip);
         ToolTip.SetTip(selectedOnly,"Restringe a edição em lote às aulas selecionadas.");
         ToolTip.SetTip(renameLocal,"Renomeia ou move também os MP4 existentes sem sobrescrever.");
         ToolTip.SetTip(authorized,"Confirme que você tem autorização antes de iniciar downloads.");
@@ -497,7 +505,7 @@ public sealed class StudioWindow : Window
         ToolTip.SetTip(cancel,StudioHelp.Describe("Cancelar operação"));
         ToolTip.SetTip(focusLibrary,StudioHelp.Describe("Expandir tabela"));ToolTip.SetTip(hideLibrary,StudioHelp.Describe("Ocultar tabela"));
         ToolTip.SetTip(followDownload,"Rola até a próxima aula iniciada. Desmarque para navegar livremente pela tabela durante os downloads.");
-        var compileRow=new WrapPanel{Children={new TextBlock{Text="Formato de saída",VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,10,8)},compilation,compilationQuality,ActionButton("Unir vídeos existentes",CompileLocal),
+        var compileRow=new WrapPanel{Children={new TextBlock{Text="Formato de saída",VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,10,8)},compilation,compilationQuality,ActionButton("Unir vídeos existentes",CompileLocal),keepLessons,
             new TextBlock{Text="Arquivo de cada aula",VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(6,0,10,8)},downloadFormat}};
         compilation.Margin=compilationQuality.Margin=downloadFormat.Margin=new Thickness(0,0,10,8);
         ToolTip.SetTip(downloadFormat,"Formato do arquivo baixado por aula. MP4 é o padrão da biblioteca; MKV e WebM mantêm vídeo; MP3, M4A e Opus salvam só o áudio.");
@@ -797,7 +805,7 @@ public sealed class StudioWindow : Window
         if(Program.VerifyUi||primary!=null)return;
         try
         {
-            if(!LibraryPreferences.Save(new(Root(),direct.IsChecked==true,course.Text,RemoveDuplicates,moduleFolders.IsChecked==true)))
+            if(!LibraryPreferences.Save(new(Root(),direct.IsChecked==true,course.Text,RemoveDuplicates,moduleFolders.IsChecked==true,keepLessons.IsChecked==true)))
                 status.Text="Não foi possível salvar a pasta de destino.";
         }
         catch(FormatException){}
@@ -835,11 +843,13 @@ public sealed class StudioWindow : Window
             else if(rows.Count>0)
             {
                 var manifest=Snapshot(true);
+                var united=UnitedDownloads.FindAny(manifest,selected,direct.IsChecked==true);
                 foreach(var row in rows)
                 {
                     if(row.LocalPath!=null&&LocalLibrary.IsInside(selected,row.LocalPath)&&ExistingVideos.IsUsable(row.LocalPath)){row.Update("Local",100);continue;}
                     var match=ExistingVideos.Find(selected,manifest,row.Lesson,direct.IsChecked==true,DownloadExtension);
                     row.LocalPath=match?.Exact==true?match.Path:null;
+                    if(row.LocalPath==null&&united.ContainsKey(row.Order)){row.Update(UnitedDownloads.UnitedStatus,100);continue;}
                     row.Update(row.LocalPath!=null?"Local":match!=null?"Possível existente":"Aguardando",row.LocalPath!=null?100:0);
                 }
                 status.Text=$"{rows.Count} aulas na lista; {rows.Count(r=>r.LocalPath!=null)} MP4 correspondentes. Lista importada preservada.";
@@ -1057,6 +1067,7 @@ public sealed class StudioWindow : Window
     private void Busy(bool value)
     {
         foreach(var control in locked)control.IsEnabled=!value;
+        keepLessons.IsEnabled=!value&&OutputMode!=CompilationMode.Separate;
         if(inboxAccept!=null)inboxAccept.IsEnabled=!value&&inboxPending!=null;
         if(inboxRemove!=null)inboxRemove.IsEnabled=!value&&inboxMessage!=null;
         cancel.IsEnabled=value;pause.IsEnabled=value&&gates.Count>0;resume.IsEnabled=value&&gates.Count>0;stopLive.IsEnabled=value&&gates.Count>0;
@@ -1097,7 +1108,7 @@ public sealed class StudioWindow : Window
 
     private async Task StartDownloads()
     {
-        if(rows.Count>0&&rows.All(r=>r.LocalPath!=null&&ExistingVideos.IsUsable(r.LocalPath)))
+        if(rows.Count>0&&rows.All(r=>r.LocalPath!=null&&!UnitedDownloads.IsTemporary(r.LocalPath)&&ExistingVideos.IsUsable(r.LocalPath)))
         {
             if(OutputMode!=CompilationMode.Separate){await CompileLocal();return;}
             status.Text="Todos os vídeos já estão disponíveis localmente.";return;
@@ -1128,10 +1139,14 @@ public sealed class StudioWindow : Window
             if(kinds.Any(k=>k!=MediaKind.Hls))throw new FormatException("Limite de velocidade disponível apenas para HLS.");
             maxSpeed=mbps.ToString(System.Globalization.CultureInfo.InvariantCulture)+"M";
         }
+        // Com MP4 único, as aulas são temporárias, a não ser que o usuário peça para ficar com elas.
+        var temporary=mode!=CompilationMode.Separate&&keepLessons.IsChecked!=true;
+        if(!temporary)ReleaseLessons(manifest,destination,isDirect);
+        var united=temporary?UnitedDownloads.Find(manifest,destination,isDirect,mode):[];
         var retryCount=Math.Max(0,retries.SelectedIndex);
-        var ambiguous=manifest.Aulas.Count(a=>ExistingVideos.Find(destination,manifest,a,isDirect,OutputFormats.Extension(format)) is {Exact:false});
+        var ambiguous=manifest.Aulas.Count(a=>!united.ContainsKey(a.Ordem)&&ExistingVideos.Find(destination,manifest,a,isDirect,OutputFormats.Extension(format)) is {Exact:false});
         if(ambiguous>0&&!await ConfirmAction("Vídeos existentes",$"{ambiguous} aula(s) têm possíveis correspondências. Deseja baixar mesmo assim?"))return;
-        var pending=rows.Where(r=>r.LocalPath==null||!LocalLibrary.IsInside(destination,r.LocalPath)||!ExistingVideos.IsUsable(r.LocalPath)).ToArray();
+        var pending=rows.Where(r=>!united.ContainsKey(r.Order)&&!Available(r,destination)).ToArray();
         foreach(var row in pending)gates[row]=new DownloadJobGate();
         int historyFailures=0;var connections=DownloadConnections.PerDownload(limit,pending.Length);
         operation=new();Busy(true);var token=operation.Token;
@@ -1158,7 +1173,7 @@ public sealed class StudioWindow : Window
                                 if(currentGeneration!=generation||attempt.IsCancellationRequested||!(row.State.StartsWith("Baixando",StringComparison.Ordinal)||LiveStreams.IsRecordingStatus(row.State)))return;
                                 row.Telemetry(p);Refresh();
                             });
-                            var folder=manifest.Destination(destination,row.Lesson,isDirect);
+                            var folder=UnitedDownloads.Destination(manifest,destination,row.Lesson,isDirect,temporary);
                             var result=await engine.DownloadAsync(row.Lesson,folder,attempt,progress,maxSpeed,format,gate.Live,connections);
                             row.LocalPath=Path.Combine(folder,CourseManifest.FileStem(row.Lesson)+OutputFormats.Extension(format));row.Update(result,100);
                             if(DownloadStatus.IsCompleted(result)&&!history.Save(row.LocalPath,row.Lesson.Url))historyFailures++;
@@ -1179,9 +1194,10 @@ public sealed class StudioWindow : Window
                 finally{gates.Remove(row);gate.Dispose();Refresh();}
             }
             await DownloadQueue.RunAsync(pending,limit,Work,token);
-            if(!token.IsCancellationRequested&&mode!=CompilationMode.Separate&&rows.All(r=>r.LocalPath!=null))
-                await Compile(manifest,destination,isDirect,mode,height,token);
-            status.Text=token.IsCancellationRequested?"Operação cancelada.":"Fila concluída; confira os estados individuais.";
+            var result=pending.Length==0&&mode==CompilationMode.Separate?"Todos os vídeos já estão disponíveis localmente.":"Fila concluída; confira os estados individuais.";
+            if(!token.IsCancellationRequested&&mode!=CompilationMode.Separate)
+                result=rows.All(r=>united.ContainsKey(r.Order)||Available(r,destination))?await Compile(manifest,destination,isDirect,mode,height,token):UnitedDownloads.PendingNotice;
+            status.Text=token.IsCancellationRequested?"Operação cancelada.":result;
             if(historyFailures>0)status.Text+=$" Histórico protegido indisponível para {historyFailures} aula(s).";
         }
         finally{foreach(var gate in gates.Values)gate.Dispose();gates.Clear();operation.Dispose();operation=null;Busy(false);Refresh();ScheduleTableSave();}
@@ -1192,11 +1208,17 @@ public sealed class StudioWindow : Window
         if(mode==CompilationMode.Separate){status.Text="Selecione MP4 único por módulo ou MP4 único do curso.";return;}
         if(await WithCompilationModules(BatchSnapshot(),mode) is not {} manifest)return;
         var destination=Root();var height=CompilationHeight;
-        var inputs=CompilationInputs(manifest,destination);
-        if(!await ConfirmAction("Compilar vídeos",$"Unir {inputs.Count} vídeo(s) em {height}p?\n\nSerá gerado: {VideoCompiler.Describe(manifest,mode)}.\n\nOs MP4 individuais serão preservados."))return;
-        using var claim=DestinationClaims.Claim(manifest,destination,direct.IsChecked==true);
+        var isDirect=direct.IsChecked==true;var wholeList=manifest.Aulas.Count==rows.Count;var keep=keepLessons.IsChecked==true;
+        var originals=wholeList&&!keep&&Directory.Exists(UnitedDownloads.Folder(manifest,destination,isDirect))
+            ?"As aulas baixadas só para esta união saem depois que o MP4 unido for conferido. Os outros MP4 serão preservados.":"Os MP4 individuais serão preservados.";
+        if(!await ConfirmAction("Compilar vídeos",$"Unir {manifest.Aulas.Count} vídeo(s) em {height}p?\n\nSerá gerado: {VideoCompiler.Describe(manifest,mode)}.\n\n{originals}"))return;
+        using var claim=DestinationClaims.Claim(manifest,destination,isDirect);
         operation=new();Busy(true);
-        try{await Compile(manifest,destination,direct.IsChecked==true,mode,height,operation.Token);status.Text="Compilação concluída em .compilados.";}
+        try
+        {
+            if(wholeList&&keep)ReleaseLessons(manifest,destination,isDirect);
+            status.Text=await Compile(manifest,destination,isDirect,mode,height,operation.Token,wholeList);
+        }
         finally{operation.Dispose();operation=null;Busy(false);}
     }
     /// <summary>"Por módulo" numa lista sem módulos: pergunta quais são, em vez de juntar o curso inteiro. Null se o usuário desistir.</summary>
@@ -1220,27 +1242,55 @@ public sealed class StudioWindow : Window
         foreach(var row in rows.Where(r=>modules.ContainsKey(r.Order)))row.Edit(row.Lesson with {Modulo=modules[row.Order]});
         Refresh();ScheduleTableSave();
     }
-    private List<CompilationInput> CompilationInputs(CourseManifest manifest,string destination)
+    private static bool Available(LessonRow row,string destination)=>row.LocalPath!=null&&LocalLibrary.IsInside(destination,row.LocalPath)&&ExistingVideos.IsUsable(row.LocalPath);
+    /// <summary>As aulas guardadas para uma união passam para a pasta do curso, com o histórico de links.</summary>
+    private void ReleaseLessons(CourseManifest manifest,string destination,bool isDirect)
     {
-        return manifest.Aulas.Select(a=>{
-            var path=rows.Single(r=>r.Order==a.Ordem).LocalPath;
-            if(path==null||!LocalLibrary.IsInside(destination,path)||!ExistingVideos.IsUsable(path))
-                throw new FormatException($"Aula {a.Ordem}: MP4 ausente. Confira os vídeos locais.");
-            return new CompilationInput(a,path);
-        }).ToList();
+        foreach(var (from,to) in UnitedDownloads.Release(manifest,destination,isDirect))
+        {
+            foreach(var row in rows.Where(r=>r.LocalPath==from)){row.LocalPath=to;history.Save(to,row.Lesson.Url);}
+            history.Forget(from);
+        }
     }
-    private async Task Compile(CourseManifest manifest,string destination,bool isDirect,CompilationMode mode,int height,CancellationToken token)
+    private string LocalVideo(Lesson lesson,string destination)
+    {
+        var row=rows.Single(r=>r.Order==lesson.Ordem);
+        return Available(row,destination)?row.LocalPath!:throw new FormatException($"Aula {lesson.Ordem}: MP4 ausente. Confira os vídeos locais.");
+    }
+    /// <param name="wholeList">A lista inteira, e não uma seleção: pula o que já foi unido e trata as aulas de .aulas como temporárias.</param>
+    private async Task<string> Compile(CourseManifest manifest,string destination,bool isDirect,CompilationMode mode,int height,CancellationToken token,bool wholeList=true)
     {
         var executable=ToolPaths.Resolve(ffmpeg.Text,"ffmpeg");
-        var jobs=VideoCompiler.Plan(manifest,destination,isDirect,mode,CompilationInputs(manifest,destination));
-        if(jobs.Any(j=>File.Exists(j.Output)||Directory.Exists(j.Output)))throw new FormatException("Já existe um compilado com o nome previsto. Os originais não serão alterados.");
-        var compiling=true;
+        var jobs=UnitedDownloads.Pending(manifest,destination,isDirect,mode,a=>LocalVideo(a,destination));
+        if(wholeList&&jobs.Count==0)return UnitedDownloads.AlreadyUnited;
+        if(!wholeList&&UnitedDownloads.Find(manifest,destination,isDirect,mode).Count>0)throw new FormatException("Já existe um compilado com o nome previsto. Os originais não serão alterados.");
+        var compiling=true;var clean=wholeList&&keepLessons.IsChecked!=true;
+        int removed=0,left=0,unverified=0;
         var progress=new Progress<CompilationProgress>(s=>
         {
             if(!compiling||token.IsCancellationRequested)return;
             status.Text=s.Message;StudioCounters.Render(counters,s.Metrics);totalProgress.Value=s.Percent??0;
         });
-        try{foreach(var job in jobs)await VideoCompiler.CompileAsync(executable,job,height,token,progress);}
+        try
+        {
+            foreach(var job in jobs)
+            {
+                await VideoCompiler.CompileAsync(executable,job,height,token,progress);
+                if(!clean)continue;
+                // Módulo a módulo: libera espaço e, se a operação parar aqui, o que já foi unido não volta a ser baixado.
+                var gone=await UnitedDownloads.RemoveLessonsAsync(executable,job,manifest,destination,isDirect);
+                if(gone==null)unverified++;
+                removed+=gone?.Count??0;
+                left+=job.Inputs.Count(i=>UnitedDownloads.IsTemporary(i.Path)&&File.Exists(i.Path));
+                foreach(var path in gone??[])history.Forget(path);
+                foreach(var input in job.Inputs.Where(i=>!File.Exists(i.Path)))
+                {
+                    var row=rows.Single(r=>r.Order==input.Lesson.Ordem);row.LocalPath=null;row.Update(UnitedDownloads.UnitedStatus,100);
+                }
+                ScheduleTableSave();
+            }
+            return UnitedDownloads.Summary(jobs.Count,removed,left,unverified);
+        }
         finally{compiling=false;Refresh();}
     }
     // Fechar e reabrir (é o que a atualização faz) precisa trazer de volta aulas pendentes, edições e links.
@@ -1340,9 +1390,56 @@ public sealed class StudioWindow : Window
         finally{root.Text=savedRoot;direct.IsChecked=savedDirect;Directory.Delete(folder,true);}
         Console.WriteLine("PASS: extra windows with independent lists, folders and folder reservation");
     }
+    // Baixa e une um curso sintético: as aulas ficam em .aulas até a união e só elas são apagadas.
+    private void VerifyUnitedDownloads()
+    {
+        static void Require(bool ok,string message){if(!ok)throw new InvalidOperationException("United downloads: "+message);}
+        void Wait(Func<Task> action)
+        {
+            using var done=new CancellationTokenSource();
+            var task=action();task.ContinueWith(_=>done.Cancel(),TaskScheduler.Default);
+            if(!task.IsCompleted)Avalonia.Threading.Dispatcher.UIThread.MainLoop(done.Token);
+            task.GetAwaiter().GetResult();
+        }
+        string executable;
+        try{executable=ToolPaths.Resolve(null,"ffmpeg");}
+        catch(IOException){Console.WriteLine("SKIP: united downloads need FFmpeg");return;}
+        using var fixture=Task.Run(()=>UnitedDownloadsFixture.CreateAsync(executable)).GetAwaiter().GetResult();
+        var (savedRoot,savedCourse,savedDirect,savedAuthorized)=(root.Text,course.Text,direct.IsChecked,authorized.IsChecked);
+        // A verificação usa uma chave descartável: o histórico real do usuário não pode receber estes registros.
+        var savedHistory=history;history=new(Path.Combine(fixture.Root,"history"));
+        try
+        {
+            Require(!keepLessons.IsEnabled&&keepLessons.IsChecked==false,"option should start off and disabled.");
+            root.Text=fixture.Root;direct.IsChecked=false;course.Text="";authorized.IsChecked=true;
+            SetManifest(fixture.Manifest);ScanDestination();
+            compilation.SelectedIndex=1;
+            Require(keepLessons.IsEnabled,"option disabled with a single MP4.");
+            Wait(StartDownloads);
+            Require(status.Text==UnitedDownloads.PendingNotice&&File.Exists(fixture.Temporary(2))&&!File.Exists(fixture.Lesson(2))&&!Directory.Exists(Path.GetDirectoryName(fixture.United("x"))),"failed queue must keep the lessons and unite nothing: "+status.Text);
+            fixture.LastAvailable=true;var before=fixture.Requests;
+            Wait(StartDownloads);
+            Require(File.Exists(fixture.United("001 - Um"))&&File.Exists(fixture.United("002 - Dois"))&&File.Exists(fixture.Lesson(1))&&!File.Exists(fixture.Lesson(2))&&!Directory.Exists(Path.GetDirectoryName(fixture.Temporary(2))),"only the union and the user's own video should remain: "+status.Text);
+            Require(fixture.Requests>before&&rows[1].State==UnitedDownloads.UnitedStatus&&rows[1].LocalPath==null&&rows[0].LocalPath==fixture.Lesson(1),"row state after the union.");
+            before=fixture.Requests;ScanDestination();
+            Require(rows[2].State==UnitedDownloads.UnitedStatus&&youtube.Library!().Single().Path==fixture.Lesson(1),"scan after the union.");
+            Wait(StartDownloads);
+            Require(status.Text==UnitedDownloads.AlreadyUnited&&fixture.Requests==before,"united course downloaded again: "+status.Text);
+            compilation.SelectedIndex=2;keepLessons.IsChecked=true;
+            Wait(StartDownloads);
+            Require(File.Exists(fixture.United("Curso - Curso completo"))&&Enumerable.Range(1,3).All(i=>File.Exists(fixture.Lesson(i))),"lessons should stay when asked: "+status.Text);
+        }
+        finally
+        {
+            compilation.SelectedIndex=0;keepLessons.IsChecked=false;rows.Clear();history=savedHistory;
+            (root.Text,course.Text,direct.IsChecked,authorized.IsChecked)=(savedRoot,savedCourse,savedDirect,savedAuthorized);
+        }
+        Console.WriteLine("PASS: single MP4 removes only the temporary lessons, resumes and is not downloaded again");
+    }
     internal void VerifyUi()
     {
         ToolPaths.Verify();
+        VerifyUnitedDownloads();
         if(concurrency.SelectedItem as string!="2"||DownloadLimit()!=2)
             throw new InvalidOperationException("Default concurrency regression.");
         concurrency.SelectedItem="Ilimitado";
@@ -1372,7 +1469,7 @@ public sealed class StudioWindow : Window
             if(rows.Count!=1||rows[0].Percent!=100||direct.IsChecked!=true||course.Text!=Path.GetFileName(localTest))
                 throw new InvalidOperationException("Automatic local library discovery failed.");
             compilation.SelectedIndex=1;compilationQuality.SelectedIndex=1;
-            if(OutputMode!=CompilationMode.PerModule||CompilationHeight!=720||CompilationInputs(Snapshot(true),Root()).Count!=1)throw new InvalidOperationException("Compilation control regression.");
+            if(OutputMode!=CompilationMode.PerModule||CompilationHeight!=720||!File.Exists(LocalVideo(Snapshot(true).Aulas.Single(),Root())))throw new InvalidOperationException("Compilation control regression.");
             var union=new ModulesDialog(Snapshot(true).Aulas,"Módulo",1,1,false,forUnion:true);
             union.Show(this);union.UpdateLayout();var blocked=!union.CanApply;union.UseAutomatic();
             if(!blocked||!union.CanApply||!union.CanFetch||union.Result is not [{Modulo:"Módulo 1"}])throw new InvalidOperationException("Union modules dialog failed.");

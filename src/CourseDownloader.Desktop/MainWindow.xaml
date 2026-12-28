@@ -108,12 +108,12 @@
     <ScrollViewer Grid.Row="2" x:Name="LibraryToolsScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel x:Name="LibraryTools" Margin="0,0,0,5">
             <WrapPanel Margin="0,0,0,8" x:Name="CompilationOptions">
         <TextBlock Text="Formato de saída" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource StudioText}"/>
-        <ComboBox x:Name="OutputMode" SelectedIndex="0" Width="245" Margin="0,0,8,4">
+        <ComboBox x:Name="OutputMode" SelectionChanged="OutputModeChanged" SelectedIndex="0" Width="245" Margin="0,0,8,4">
           <ComboBoxItem Content="MP4 por aula (original)"/><ComboBoxItem Content="MP4 único por módulo"/><ComboBoxItem Content="MP4 único do curso"/>
         </ComboBox>
         <ComboBox x:Name="CompilationQuality" SelectedIndex="0" Width="100" Margin="0,0,8,4" ToolTip="Resolução máxima do compilado; os arquivos originais não serão alterados"><ComboBoxItem Content="1080p"/><ComboBoxItem Content="720p"/></ComboBox>
         <Button Content="Unir vídeos existentes" Click="CompileExistingClick" ToolTip="Gera um compilado sem novos downloads" Background="{DynamicResource StudioActionPurple}" Foreground="White"/>
-        <TextBlock Text="Os MP4 individuais serão preservados." VerticalAlignment="Center" Foreground="{DynamicResource StudioMuted}" Margin="4,0,12,0" TextWrapping="Wrap"/>
+        <CheckBox x:Name="KeepLessons" Content="{x:Static core:UnitedDownloads.KeepLessonsLabel}" ToolTip="{x:Static core:UnitedDownloads.KeepLessonsTip}" ToolTipService.ShowOnDisabled="True" VerticalAlignment="Center" Margin="4,0,12,0" Checked="SaveDestinationClick" Unchecked="SaveDestinationClick"/>
         <TextBlock Text="Arquivo de cada aula" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource StudioText}"/>
         <ComboBox x:Name="DownloadFormat" Width="220" Margin="0,0,8,4" ToolTip="Formato do arquivo baixado por aula. MP4 é o padrão da biblioteca; MKV e WebM mantêm vídeo; MP3, M4A e Opus salvam só o áudio."/>
       </WrapPanel>

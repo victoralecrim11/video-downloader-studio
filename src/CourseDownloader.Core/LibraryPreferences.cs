@@ -4,7 +4,8 @@ namespace CourseDownloader.Core;
 
 /// <param name="RemoveDuplicateUrls">Ao importar listas, descarta links repetidos em vez de recusar o arquivo. Ausente = ligado.</param>
 /// <param name="ModuleFolders">Baixar em subpastas por módulo. Ausente = versão antiga, em que ter módulo já significava ter subpasta.</param>
-public sealed record LibraryDestination(string Path,bool Direct,string? Course,bool RemoveDuplicateUrls=true,bool? ModuleFolders=null);
+/// <param name="KeepLessons">Com MP4 único, guardar também as aulas separadas. Ausente = as aulas são temporárias.</param>
+public sealed record LibraryDestination(string Path,bool Direct,string? Course,bool RemoveDuplicateUrls=true,bool? ModuleFolders=null,bool KeepLessons=false);
 public static class LibraryPreferences
 {
     public const string ModuleFoldersLabel="Separar os downloads em subpastas por módulo";
