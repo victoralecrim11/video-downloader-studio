@@ -2,6 +2,10 @@
 
 Versões publicadas do Video Downloader Studio, da mais nova para a mais antiga. Depois de cada release, o workflow **Changelog e README** acrescenta a versão aqui e atualiza o README. Números que faltam na sequência não tiveram release própria: as mudanças saíram na versão seguinte.
 
+## 1.1.75 - 28/12/2026
+
+- Corrige os campos sem explicação na janela de montar JSON: a busca, o filtro de catálogo e o nome da lista agora dizem para que servem
+
 ## 1.1.74 - 28/12/2026
 
 - Adiciona a leitura dos nomes de módulos e aulas de outras plataformas (Alura, Udemy, DIO, Coursera, Domestika, balta.io, Platzi, Hotmart, YouTube e parecidas) em "Montar JSON com vídeos baixados". ([#94](https://github.com/victoralecrim11/video-downloader-studio/pull/94))
