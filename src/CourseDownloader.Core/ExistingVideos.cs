@@ -16,7 +16,10 @@ public static class ExistingVideos
         var expected = Path.Combine(manifest.Destination(root, lesson, direct), name);
         if (IsUsable(expected)) return expected;
         var other = Path.Combine((manifest with { SemSubpastas = !manifest.SemSubpastas }).Destination(root, lesson, direct), name);
-        return IsUsable(other) ? other : expected;
+        if (IsUsable(other)) return other;
+        // Baixada para uma união que ainda não terminou.
+        var temporary = Path.Combine(UnitedDownloads.Folder(manifest, root, direct), name);
+        return IsUsable(temporary) ? temporary : expected;
     }
 
     public static VideoMatch? Find(string root, CourseManifest manifest, Lesson lesson, bool direct = false, string extension = ".mp4")

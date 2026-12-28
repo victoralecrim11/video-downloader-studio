@@ -81,6 +81,32 @@ public static class VideoCompiler
     }
 
     /// <summary>
+    /// Confere um MP4 unido antes de as aulas serem apagadas: a duração bate com a soma das aulas e o fim do vídeo abre.
+    /// </summary>
+    public static async Task<bool> VerifyAsync(string ffmpeg, CompilationJob job, CancellationToken token)
+    {
+        try
+        {
+            if (!ExistingVideos.IsUsable(job.Output)) return false;
+            double video = 0, longest = 0;
+            foreach (var input in job.Inputs)
+            {
+                var tracks = Mp4Tracks.Read(input.Path);
+                var seconds = await SecondsAsync(ffmpeg, input.Path, token);
+                // A união normalizada segue a duração do vídeo; a copiada, a da faixa mais longa.
+                video += tracks?.VideoSeconds ?? seconds;
+                longest += seconds;
+            }
+            var actual = await SecondsAsync(ffmpeg, job.Output, token);
+            var tolerance = 1 + 0.1 * job.Inputs.Count;
+            if (actual < video - tolerance || actual > longest + tolerance) return false;
+            return await Run(ffmpeg, ["-v","error","-nostdin","-xerror","-sseof","-3","-i",job.Output,"-map","0:v:0","-map","0:a:0",
+                "-abort_on","empty_output","-f","null","-"], token, false) == 0;
+        }
+        catch (IOException) when (!token.IsCancellationRequested) { return false; }
+    }
+
+    /// <summary>
     /// União que copia o vídeo das aulas com o mesmo quadro e converte só as outras para esse quadro.
     /// <paramref name="Convert"/> e <paramref name="Seconds"/> seguem a ordem das aulas; com <paramref name="SameAudio"/>
     /// falso, o áudio de todas é refeito para ter o mesmo formato e a duração do vídeo.
