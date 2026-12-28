@@ -35,17 +35,37 @@ public static class UnitedDownloads
     private static List<CompilationJob> Jobs(CourseManifest manifest, string root, bool direct, CompilationMode mode) =>
         VideoCompiler.Plan(manifest, root, direct, mode, manifest.Aulas.Select(a => new CompilationInput(a, "")).ToList());
 
+    /// <summary>
+    /// Mudar a ordem das aulas pode mudar o número de um módulo já unido ("002 - B.mp4" passa a ser o primeiro). O arquivo
+    /// continua valendo: sem isto, as aulas dele, que já saíram da pasta, seriam baixadas de novo.
+    /// </summary>
+    private static List<CompilationJob> Renumbered(List<CompilationJob> jobs)
+    {
+        static string Name(string path) => System.Text.RegularExpressions.Regex.Replace(Path.GetFileName(path), @"^\d{3,} - ", "");
+        if (jobs.Count == 0 || Path.GetDirectoryName(jobs[0].Output) is not { } folder || !Directory.Exists(folder)) return jobs;
+        var files = Directory.EnumerateFiles(folder, "*.mp4").Where(ExistingVideos.IsUsable).ToLookup(Name, StringComparer.OrdinalIgnoreCase);
+        var names = jobs.ToLookup(j => Name(j.Output), StringComparer.OrdinalIgnoreCase);
+        return jobs.Select(j => !Exists(j.Output) && names[Name(j.Output)].Count() == 1 && files[Name(j.Output)].ToList() is [var file] ? j with { Output = file } : j).ToList();
+    }
+
     /// <summary>Uniões que ainda faltam: as que já têm arquivo em .compilados ficam como estão.</summary>
-    public static List<CompilationJob> Pending(CourseManifest manifest, string root, bool direct, CompilationMode mode, Func<Lesson, string> locate) =>
-        Jobs(manifest, root, direct, mode).Where(j => !Exists(j.Output))
+    /// <param name="wholeList">Falso para uma seleção: só conta o arquivo com o nome exato.</param>
+    public static List<CompilationJob> Pending(CourseManifest manifest, string root, bool direct, CompilationMode mode, Func<Lesson, string> locate, bool wholeList = true) =>
+        Plan(manifest, root, direct, mode, wholeList).Where(j => !Exists(j.Output))
             .Select(j => j with { Inputs = j.Inputs.Select(i => i with { Path = locate(i.Lesson) }).ToList() }).ToList();
 
+    private static List<CompilationJob> Plan(CourseManifest manifest, string root, bool direct, CompilationMode mode, bool wholeList)
+    {
+        var jobs = Jobs(manifest, root, direct, mode);
+        return wholeList && mode == CompilationMode.PerModule ? Renumbered(jobs) : jobs;
+    }
+
     /// <summary>MP4 unido de cada aula (pela ordem) no modo escolhido, quando ele já existe.</summary>
-    public static Dictionary<int, string> Find(CourseManifest manifest, string root, bool direct, CompilationMode mode)
+    public static Dictionary<int, string> Find(CourseManifest manifest, string root, bool direct, CompilationMode mode, bool wholeList = true)
     {
         if (mode == CompilationMode.Separate || manifest.Aulas.Count == 0 || VideoCompiler.NeedsModules(manifest, mode)
             || manifest.Aulas.Select(a => a.Ordem).Distinct().Count() != manifest.Aulas.Count) return [];
-        return Jobs(manifest, root, direct, mode).Where(j => ExistingVideos.IsUsable(j.Output))
+        return Plan(manifest, root, direct, mode, wholeList).Where(j => ExistingVideos.IsUsable(j.Output))
             .SelectMany(j => j.Inputs.Select(i => (i.Lesson.Ordem, j.Output))).ToDictionary(p => p.Ordem, p => p.Output);
     }
 
@@ -61,8 +81,10 @@ public static class UnitedDownloads
     /// Leva para a pasta normal as aulas temporárias da lista, quando o usuário passa a querer as aulas separadas.
     /// Não sobrescreve. Devolve os arquivos movidos.
     /// </summary>
-    public static List<(string From, string To)> Release(CourseManifest manifest, string root, bool direct)
+    /// <param name="linked">Arquivo já ligado a cada aula (pela ordem): depois de mudar a ordem, o nome dele tem o número antigo.</param>
+    public static List<(string From, string To)> Release(CourseManifest manifest, string root, bool direct, IReadOnlyDictionary<int, string>? linked = null)
     {
+        var owned = ExistingVideos.Owned(linked?.Values ?? []);
         var folder = Folder(manifest, root, direct);
         var moved = new List<(string, string)>();
         if (!Directory.Exists(folder) || IsLink(folder)) return moved;
@@ -71,6 +93,8 @@ public static class UnitedDownloads
             {
                 var name = CourseManifest.FileStem(lesson) + extension;
                 var from = Path.Combine(folder, name);
+                if (linked?.GetValueOrDefault(lesson.Ordem) is { } path && IsTemporary(path) && string.Equals(Path.GetExtension(path), extension, StringComparison.OrdinalIgnoreCase)) from = path;
+                else if (owned.Contains(from)) continue;
                 var target = manifest.Destination(root, lesson, direct);
                 var to = Path.Combine(target, name);
                 if (!ExistingVideos.IsUsable(from) || Exists(to)) continue;

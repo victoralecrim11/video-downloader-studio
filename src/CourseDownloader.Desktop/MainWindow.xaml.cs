@@ -14,7 +14,8 @@ public sealed class LessonRow(Lesson lesson) : INotifyPropertyChanged
 {
     // Keeps the type hint and captured headers that the grid does not show.
     private readonly Lesson source = lesson;
-    public int Ordem { get; set; } = lesson.Ordem;
+    private int order = lesson.Ordem;
+    public int Ordem { get => order; set { order = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Ordem))); } }
     public string Titulo { get; set; } = lesson.Titulo;
     public string Url { get; set; } = lesson.Url;
     public string? Duracao { get; set; } = lesson.Duracao;
@@ -299,6 +300,7 @@ public partial class MainWindow : Window
             ShowReceivedLists(NativeInbox.Count()); inboxTimer.Start();
         }
         TabKeys.Enable(this, StudioTabs);
+        SetUpLessonOrder();
         FileDrop.Enable(this, ReadDrop, files => Try(() => DropFiles(files)), ShowDropHint);
         themeReady = true;
         ScanExisting(loadWhenEmpty: saved!=null);
@@ -400,7 +402,7 @@ public partial class MainWindow : Window
     private void UpdateSelectionLabel()
     {
         if (LibraryLabel == null || LessonGrid == null) return;
-        LibraryLabel.Text = $"Aulas: {rows.Count} | Selecionadas: {SelectedRows().Count} • Ctrl/Shift para selecionar";
+        LibraryLabel.Text = $"Aulas: {rows.Count} | Selecionadas: {SelectedRows().Count} • Ctrl/Shift para selecionar • arraste pelo {LessonOrder.HandleText} para mudar a ordem";
     }
     private void SelectAllClick(object sender, RoutedEventArgs e) => LessonGrid.SelectAllCells();
     private CourseManifest BatchManifest()
@@ -473,6 +475,7 @@ public partial class MainWindow : Window
                 folders.Add(manifest.Destination(root, null, Direct));
                 foreach (var lesson in manifest.Aulas) folders.Add(Path.GetDirectoryName(ExistingVideos.Locate(root, manifest, lesson, Direct, DownloadExtension))!);
             }
+            var owned = OwnedFiles();
             var united = string.IsNullOrWhiteSpace(manifest.Curso) ? [] : UnitedDownloads.FindAny(manifest, root, Direct);
             int files = folders.Sum(ExistingVideos.Count), exact = 0, possible = 0;
             foreach (var row in rows)
@@ -485,7 +488,7 @@ public partial class MainWindow : Window
                     if (present) exact++;
                     continue;
                 }
-                var match = string.IsNullOrWhiteSpace(manifest.Curso) ? null : ExistingVideos.Find(root, manifest, row.ToLesson(), Direct, DownloadExtension);
+                var match = string.IsNullOrWhiteSpace(manifest.Curso) ? null : ExistingVideos.Find(root, manifest, row.ToLesson(), Direct, DownloadExtension, owned);
                 if (match?.Exact == true)
                 {
                     exact++;
@@ -581,7 +584,8 @@ public partial class MainWindow : Window
     {
         var manifest = Current(organize: true);
         var root = Root();
-        var matches = manifest.Aulas.Select(a => (Lesson: a, Match: ExistingVideos.Find(root, manifest, a, Direct)))
+        var owned = OwnedFiles();
+        var matches = manifest.Aulas.Select(a => (Lesson: a, Match: ExistingVideos.Find(root, manifest, a, Direct, owned: owned)))
             .Where(x => x.Match is { Exact: false }).ToList();
         if (matches.Count == 0) { ScanExisting(); MessageBox.Show(this, "Nenhum vídeo com nome diferente e ordem única foi encontrado nas pastas previstas."); return; }
         var preview = string.Join("\n", matches.Take(12).Select(x => $"{x.Lesson.Ordem:D3}: {x.Lesson.Titulo} -> {x.Match!.Title}"));
@@ -995,10 +999,10 @@ public partial class MainWindow : Window
         if (rows.Count != 0 || !File.Exists(path)) throw new InvalidOperationException("Clear table regression.");
         ImportFile(path);
         if (rows.Count != 2) throw new InvalidOperationException("Import after clear table failed.");
-        LessonGrid.ScrollIntoView(rows[0], LessonGrid.Columns[5]);
+        LessonGrid.ScrollIntoView(rows[0], LessonGrid.Columns[6]);
         UpdateLayout();
         Dispatcher.Invoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, new Action(() => { }));
-        var cell = LessonGrid.Columns[5].GetCellContent(rows[0])
+        var cell = LessonGrid.Columns[6].GetCellContent(rows[0])
             ?? throw new InvalidOperationException("Progress cell was not rendered.");
         var bar = FindProgressBar(cell) ?? throw new InvalidOperationException("ProgressBar missing.");
         rows[0].UpdateTelemetry(new DownloadTelemetry(42, 1048576, TimeSpan.FromSeconds(10)));
@@ -1010,6 +1014,7 @@ public partial class MainWindow : Window
         {
             VerifyExtraWindow(testRoot);
             VerifySavedTable(testRoot);
+            VerifyLessonOrder(testRoot);
             Destination.Text = testRoot;
             CourseName.Text = "Curso de teste";
             ModuleName.Text = "Padrao";
@@ -1426,7 +1431,7 @@ public partial class MainWindow : Window
     /// <summary>As aulas guardadas para uma união passam para a pasta do curso, com o histórico de links.</summary>
     private void ReleaseLessons(CourseManifest manifest, string root, bool direct)
     {
-        foreach (var (from, to) in UnitedDownloads.Release(manifest, root, direct))
+        foreach (var (from, to) in UnitedDownloads.Release(manifest, root, direct, rows.Where(r => r.LocalPath != null).ToDictionary(r => r.Ordem, r => r.LocalPath!)))
         {
             foreach (var row in rows.Where(r => string.Equals(r.LocalPath, from, StringComparison.OrdinalIgnoreCase))) row.LocalPath = to;
             if (rows.FirstOrDefault(r => CourseManifest.FileStem(r.ToLesson()) == Path.GetFileNameWithoutExtension(to)) is { } lesson) history.Save(to, lesson.Url);
@@ -1457,9 +1462,9 @@ public partial class MainWindow : Window
             if (!LocalLibrary.IsInside(root,path) || !ExistingVideos.IsUsable(path))
                 throw new IOException($"Aula {lesson.Ordem}: MP4 ausente. Conclua os downloads antes de unir.");
             return path;
-        });
+        }, wholeList);
         if (wholeList && jobs.Count == 0) { Summary.Text = UnitedDownloads.AlreadyUnited; return; }
-        if (!wholeList && UnitedDownloads.Find(manifest, root, direct, mode).Count > 0)
+        if (!wholeList && UnitedDownloads.Find(manifest, root, direct, mode, wholeList: false).Count > 0)
             throw new IOException("Já existe um compilado com o nome previsto. Renomeie ou mova o arquivo existente antes de gerar outro.");
         var ffmpeg = EnginePaths.ResolveFFmpeg();
         PauseButton.IsEnabled = ResumeButton.IsEnabled = StopLiveButton.IsEnabled = false;
@@ -1531,7 +1536,7 @@ public partial class MainWindow : Window
     private async void StartClick(object sender, RoutedEventArgs e)
     {
         if (cancellation != null) return;
-        var local = rows.Count > 0 && rows.All(r => r.LocalPath != null && !UnitedDownloads.IsTemporary(r.LocalPath));
+        var local = rows.Count > 0 && rows.All(r => r.LocalPath != null && !UnitedDownloads.IsTemporary(r.LocalPath) && (string.IsNullOrWhiteSpace(r.Url) || HasFile(r)));
         if (local && SelectedCompilation != CompilationMode.Separate) { CompileExistingClick(sender,e); return; }
         try
         {
@@ -1550,7 +1555,11 @@ public partial class MainWindow : Window
             var temporary = mode != CompilationMode.Separate && KeepLessons.IsChecked != true;
             if (!temporary) ReleaseLessons(manifest, root, direct);
             var united = temporary ? UnitedDownloads.Find(manifest, root, direct, mode) : [];
-            var existing = manifest.Aulas.ToDictionary(a => a.Ordem, a => ExistingVideos.Find(root, manifest, a, direct, OutputFormats.Extension(format)));
+            var owned = OwnedFiles();
+            // Depois de mudar a ordem, o arquivo da aula continua com o número antigo no nome: vale o caminho guardado.
+            var linked = rows.Where(r => HasFile(r, root) && string.Equals(Path.GetExtension(r.LocalPath), OutputFormats.Extension(format), StringComparison.OrdinalIgnoreCase)).ToDictionary(r => r.Ordem, r => r.LocalPath!);
+            var existing = manifest.Aulas.ToDictionary(a => a.Ordem, a => linked.TryGetValue(a.Ordem, out var path) ? new VideoMatch(path, true, a.Titulo)
+                : ExistingVideos.Find(root, manifest, a, direct, OutputFormats.Extension(format), owned));
             bool Done(int order) => existing[order]?.Exact == true || united.ContainsKey(order);
             var ambiguous = existing.Count(m => m.Value is { Exact: false } && !united.ContainsKey(m.Key));
             if (ambiguous > 0 && MessageBox.Show(this, $"{ambiguous} aulas têm um possível vídeo existente com nome diferente. Deseja baixar mesmo assim? Escolha Não para associar por ordem ou conferir os arquivos.",
@@ -1566,6 +1575,8 @@ public partial class MainWindow : Window
                 }
                 return;
             }
+            foreach (var lesson in manifest.Aulas.Where(a => !Done(a.Ordem)))
+                ExistingVideos.EnsureNotOwned(UnitedDownloads.Destination(manifest, root, lesson, direct, temporary), lesson, owned, OutputFormats.Extension(format));
             var kinds=manifest.Aulas.Select(a=>MediaSources.Classify(a.Url,a.Tipo)).ToHashSet();
             // DASH só precisa do N_m3u8DL-RE se for ao vivo: sem ele, o VOD continua pelo FFmpeg.
             var downloaderPath=kinds.Contains(MediaKind.Hls)||kinds.Contains(MediaKind.Unknown)?EnginePaths.ResolveDownloader():
@@ -1641,7 +1652,7 @@ public partial class MainWindow : Window
                             row.Status = await engine.DownloadAsync(lesson, folder, attempt, progress, maxSpeed, format, gate.Live, connections);
                             var output = Path.Combine(folder, CourseManifest.FileStem(lesson) + OutputFormats.Extension(format));
                             // MP4 keeps the historical behavior; other formats track the real file for renames and compilation.
-                            if (format != OutputFormat.Mp4 && ExistingVideos.IsUsable(output)) row.LocalPath = output;
+                            if ((format != OutputFormat.Mp4 || row.LocalPath != null) && ExistingVideos.IsUsable(output)) row.LocalPath = output;
                             if (DownloadStatus.IsCompleted(row.Status) && !history.Save(output, lesson.Url)) historyFailures++;
                             row.ResetTelemetry(completed: true);
                             break;
@@ -1745,7 +1756,7 @@ public partial class MainWindow : Window
     }
     private void SetBusy(bool busy)
     {
-        Options.IsEnabled = !busy; ImportActions.IsEnabled = !busy; CompilationOptions.IsEnabled = !busy; LessonGrid.IsReadOnly = busy;
+        Options.IsEnabled = !busy; ImportActions.IsEnabled = !busy; CompilationOptions.IsEnabled = !busy; MoveActions.IsEnabled = !busy; LessonGrid.IsReadOnly = busy;
         Authorized.IsEnabled = !busy; StartButton.IsEnabled = !busy; CancelButton.IsEnabled = busy; PauseButton.IsEnabled = busy; ResumeButton.IsEnabled = busy; StopLiveButton.IsEnabled = busy;
     }
     private void CancelClick(object sender, RoutedEventArgs e) => cancellation?.Cancel();

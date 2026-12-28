@@ -75,7 +75,13 @@ public static class CourseJson
                 var course = JsonSerializer.Deserialize<CourseManifest>(File.ReadAllText(path), new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
                 var modules = (course?.Aulas ?? []).Where(a => a is { Titulo: not null }).Select(a => a.WithModule()).Where(a => !string.IsNullOrWhiteSpace(a.Modulo))
                     .GroupBy(CourseManifest.FileStem, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First().Modulo!.Trim(), StringComparer.OrdinalIgnoreCase);
-                if (!videos.Any(v => modules.ContainsKey(Path.GetFileNameWithoutExtension(v.Path)))) continue;
+                if (!videos.Any(v => modules.ContainsKey(Path.GetFileNameWithoutExtension(v.Path))))
+                {
+                    // Aulas baixadas depois de mudar a ordem têm outro número no nome: casa pelo título.
+                    var (filled, matched) = CourseManifest.FillModules(videos.Select(v => v.Lesson).ToList(), (course?.Aulas ?? []).Where(a => a is { Titulo: not null }).ToList());
+                    if (matched * 2 <= videos.Count) continue;
+                    return videos.Select((v, i) => v with { Lesson = filled[i] }).ToList();
+                }
                 return videos.Select(v => modules.TryGetValue(Path.GetFileNameWithoutExtension(v.Path), out var module) ? v with { Lesson = v.Lesson with { Modulo = module } } : v).ToList();
             }
             catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException) { }
