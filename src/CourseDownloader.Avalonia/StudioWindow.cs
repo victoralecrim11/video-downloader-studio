@@ -477,6 +477,7 @@ public sealed partial class StudioWindow : Window
         }
         var actionRow = new WrapPanel { Children = {
             ActionButton("Capturar curso pelo navegador", CaptureCourse),
+            ActionButton(CourseTracks.ButtonLabel, BuildFromTracks),
             ActionButton("Importar TXT / CSV / JSON", ImportFile),
             receivedLists,
             ActionButton("Colar links e títulos",()=>RunSync(()=>OpenSection(pasteSettings))),
@@ -732,7 +733,13 @@ public sealed partial class StudioWindow : Window
         localLibraryLoaded=false;lastLocalFolder=null;suppressAutoDiscovery=false;tableUnreadable=false;
         course.Text=manifest.Curso;module.Text=manifest.Modulo;rows.Clear();
         if(manifest.Formato!=null)downloadFormat.SelectedIndex=OutputFormats.All.ToList().IndexOf(OutputFormats.Parse(manifest.Formato));
-        foreach(var lesson in manifest.Aulas)rows.Add(new(lesson));
+        if(manifest.PastaLocal is {} local)
+        {
+            // Vídeos já baixados: a pasta deles é a do curso.
+            scanningDestination=true;
+            try{root.Text=local;direct.IsChecked=true;}finally{scanningDestination=false;}
+        }
+        foreach(var lesson in manifest.Aulas)rows.Add(new(lesson,lesson.ArquivoLocal));
         Refresh();status.Text=$"{rows.Count} aulas importadas{CourseManifestText.DuplicatesRemoved(manifest)}.";if(!Program.VerifyUi)ScanDestination();
     }
     private async Task PickFolder()
@@ -785,6 +792,25 @@ public sealed partial class StudioWindow : Window
         SetManifest(result.Manifest);
         status.Text=result.Summary+CourseJson.SaveAndDescribe(()=>Snapshot(),Root,direct.IsChecked==true);
     }
+    private async Task BuildFromTracks()
+    {
+        if(captureDialog!=null){WindowFocus.BringToFront(captureDialog);return;}
+        var (folder,_,videos)=LocalLibrary.Discover(Root(),course.Text,direct.IsChecked==true);
+        if(videos.Count==0){status.Text=CourseTracks.NoVideos;return;}
+        videos=videos.Select(v=>v with{Lesson=v.Lesson with{Url=history.Read(v.Path)??""}}).ToList();
+        var dialog=new TracksDialog(InstalledVersion,folder,videos);
+        WindowFocus.Track(this);
+        if(!await dialog.ShowDialog<bool>(this)||dialog.Result is not {} list)return;
+        var pending=rows.Count(r=>r.LocalPath==null);
+        if(pending>0&&!await ConfirmAction(CourseTracks.WindowTitle,$"Substituir a lista atual ({pending} aulas para baixar) por {list.Aulas.Count} aulas de {list.Curso}? Nenhum vídeo será excluído.","Substituir"))
+        {status.Text="A lista atual foi mantida.";return;}
+        LoadTracks(list);
+    }
+    private void LoadTracks(CourseManifest list)
+    {
+        SetManifest(list);
+        status.Text=CourseTracks.BuiltSummary(list)+CourseJson.SaveAndDescribe(()=>Snapshot(),Root,direct.IsChecked==true);
+    }
     private async Task ImportTextFile()
     {
         var selected=await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions{Title="Abrir lista TXT",AllowMultiple=false,
@@ -796,9 +822,14 @@ public sealed partial class StudioWindow : Window
     private void ImportPaste() => SetManifest(CourseManifest.FromText(paste.Text??"",CourseName(),RemoveDuplicates) with {Modulo=module.Text});
     private async Task ExportFile()
     {
-        var manifest=Snapshot();
-        var file=await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions { Title="Exportar manifesto", SuggestedFileName="curso.json", DefaultExtension="json", FileTypeChoices=[new FilePickerFileType("JSON"){Patterns=["*.json"]}] });
+        var manifest=Snapshot(true);
+        var paths=rows.Where(r=>r.LocalPath!=null).ToDictionary(r=>r.Order,r=>r.LocalPath);
+        IStorageFolder? start=null;
+        if(paths.Count>0&&Directory.Exists(Root()))start=await StorageProvider.TryGetFolderFromPathAsync(Root());
+        var file=await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions { Title="Exportar manifesto", SuggestedStartLocation=start, SuggestedFileName="curso.json", DefaultExtension="json", FileTypeChoices=[new FilePickerFileType("JSON"){Patterns=["*.json"]}] });
         if(file==null)return;
+        // Sem caminho local (ex.: pasta remota), só servem as aulas com link.
+        manifest=file.TryGetLocalPath() is {} saved?LocalFiles.ForExport(manifest,Path.GetDirectoryName(saved)!,a=>paths.GetValueOrDefault(a.Ordem)):CourseManifest.Validate(manifest);
         await using var stream=await file.OpenWriteAsync();stream.SetLength(0);
         await JsonSerializer.SerializeAsync(stream,manifest.WithoutCapturedHeaders(),new JsonSerializerOptions{WriteIndented=true});
         status.Text="JSON exportado. Pode conter URLs privadas; guarde com cuidado.";
@@ -1331,6 +1362,52 @@ public sealed partial class StudioWindow : Window
         }
         Console.WriteLine("PASS: library table restored after reopening");
     }
+    /// <summary>Trilhas do catálogo + MP4 da pasta: a tabela e o JSON saem na sequência escolhida e reabrem com os vídeos.</summary>
+    private void VerifyTracks()
+    {
+        void Require(bool ok,string message){if(!ok)throw new InvalidOperationException("Tracks: "+message);}
+        var (oldRoot,oldDirect,oldCourse,oldModule,oldFormat,before)=(root.Text,direct.IsChecked,course.Text,module.Text,downloadFormat.SelectedIndex,rows.Select(r=>r.Lesson).ToList());
+        var folder=Directory.CreateTempSubdirectory("studio-tracks-").FullName;
+        try
+        {
+            var (videos,cache)=CourseTracksFixture.Create(folder);
+            var dialog=new TracksDialog(InstalledVersion,folder,videos,cache);
+            void Pump(Func<bool> done){for(var i=0;i<100&&!done();i++){Avalonia.Threading.Dispatcher.UIThread.RunJobs();Thread.Sleep(20);}}
+            dialog.Show(this);Pump(()=>dialog.Tracks!=null);
+            Require(dialog.Tracks!=null&&!dialog.CanBuild,"last catalog not loaded");
+            CourseTracksFixture.Choose(dialog.Tracks!);dialog.UpdateLayout();
+            var pass=0;Pump(()=>pass++>10);dialog.UpdateLayout();
+            Require(dialog.CanBuild&&dialog.LessonGrid.GetVisualDescendants().OfType<ComboBox>().Count(c=>c.SelectedItem is TrackOption)==5,"file of each lesson not shown");
+            var shots=Environment.GetEnvironmentVariable("COURSE_STUDIO_TEST_SCREENSHOTS");
+            if(!string.IsNullOrWhiteSpace(shots))
+            {
+                Directory.CreateDirectory(shots);
+                using var bitmap=new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize((int)dialog.Bounds.Width,(int)dialog.Bounds.Height),new Vector(96,96));
+                bitmap.Render(dialog);bitmap.Save(Path.Combine(shots,"linux-tracks.png"));
+            }
+            dialog.Build();
+            Require(dialog.Result!=null,"nothing built");
+            LoadTracks(dialog.Result!);
+            void CheckRows(string step)
+            {
+                Require(rows.Select(r=>r.Title).SequenceEqual(CourseTracksFixture.Titles)&&rows.Select(r=>r.Module).SequenceEqual(CourseTracksFixture.Modules)&&rows.Select(r=>r.Order).SequenceEqual([1,2,3,4]),step+": wrong sequence");
+                Require(rows.All(r=>Available(r,Root()))&&direct.IsChecked==true,step+": videos not found");
+            }
+            CheckRows("built");
+            Require(status.Text!.Contains("JSON salvo em",StringComparison.Ordinal),"JSON not saved: "+status.Text);
+            ScanDestination();CheckRows("scan");
+            var json=Path.Combine(folder,CourseTracksFixture.Name+".json");
+            rows.Clear();root.Text=Path.GetTempPath();direct.IsChecked=false;
+            SetManifest(CourseManifest.Import(json));CheckRows("JSON");
+        }
+        finally
+        {
+            root.Text=oldRoot;direct.IsChecked=oldDirect;
+            SetManifest(new CourseManifest(oldCourse??"Curso",oldModule,before));downloadFormat.SelectedIndex=oldFormat;
+            Directory.Delete(folder,true);
+        }
+        Console.WriteLine("PASS: downloaded videos listed in the chosen track sequence, with a JSON that reopens them");
+    }
     /// <summary>Sem lista o botão some; com lista ele abre a prévia, e importar leva as aulas para a tabela.</summary>
     private void VerifyReceivedLists()
     {
@@ -1599,6 +1676,7 @@ public sealed partial class StudioWindow : Window
             UpdateLayout();
         }
         VerifySavedTable();
+        VerifyTracks();
         VerifyExtraWindow();
         Console.WriteLine("PASS: rounded selected tabs without underline in light/dark themes, spaced controls");
         youtube.VerifyPersistence();youtube.VerifyCleanupUi();youtube.VerifyPlaylistUi();youtube.VerifyUploadUi();

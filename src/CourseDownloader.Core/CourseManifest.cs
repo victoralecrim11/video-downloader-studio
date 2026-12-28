@@ -17,6 +17,12 @@ public sealed record Lesson(int Ordem, string Titulo, string Url, string? Duraca
     public Lesson WithModule() => Nivel == null ? this : this with { Modulo = string.IsNullOrWhiteSpace(Modulo) ? Nivel.Trim() : Modulo, Nivel = null };
     /// <summary>Referer, Origin, User-Agent e Cookie capturados no navegador. Nunca saem em arquivos exportados.</summary>
     public IReadOnlyDictionary<string, string>? Cabecalhos { get; init; }
+    /// <summary>Vídeo já baixado, relativo à pasta do JSON ("Aulas/001 - Introdução.mp4"). Dispensa a URL. Opcional.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Arquivo { get; init; }
+    /// <summary>Caminho completo do <see cref="Arquivo"/> que foi encontrado neste computador. Não é salvo.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? ArquivoLocal { get; init; }
 }
 public sealed record CourseManifest(string Curso, string? Modulo, List<Lesson> Aulas)
 {
@@ -27,6 +33,10 @@ public sealed record CourseManifest(string Curso, string? Modulo, List<Lesson> A
     /// É uma escolha feita na hora de baixar, por isso não é salva na lista.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public bool SemSubpastas { get; init; }
+
+    /// <summary>Pasta dos vídeos de uma lista com <see cref="Lesson.ArquivoLocal"/>. Não é salvo.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? PastaLocal { get; init; }
 
     /// <summary>A consulta ao yt-dlp parou no limite de vídeos por playlist; só os primeiros foram listados. Não é salvo.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
@@ -52,7 +62,8 @@ public sealed record CourseManifest(string Curso, string? Modulo, List<Lesson> A
             ".txt" => FromText(File.ReadAllText(path), course, removeDuplicateUrls),
             _ => throw new FormatException("Selecione TXT, CSV ou JSON.")
         };
-        return PreserveMetadata(imported, currentCourse, currentModule, name, removeDuplicateUrls);
+        var manifest = PreserveMetadata(imported, currentCourse, currentModule, name, removeDuplicateUrls);
+        return LocalFiles.Attach(manifest, Path.GetDirectoryName(Path.GetFullPath(path))!);
     }
 
     public static CourseManifest PreserveMetadata(CourseManifest imported, string? currentCourse, string? currentModule, string fallback = "Curso", bool removeDuplicateUrls = false)
@@ -143,7 +154,7 @@ public sealed record CourseManifest(string Curso, string? Modulo, List<Lesson> A
             var url = (lesson.Url ?? "").Trim().TrimStart('\uFEFF').Trim();
             if (url.Length >= 2 && ((url[0] == '"' && url[^1] == '"') || (url[0] == '\'' && url[^1] == '\'')))
                 url = url[1..^1].Trim();
-            if (allowMissingUrls && string.IsNullOrWhiteSpace(url)) { normalized.Add(lesson with { Url = "" }); continue; }
+            if ((allowMissingUrls || !string.IsNullOrWhiteSpace(lesson.Arquivo)) && string.IsNullOrWhiteSpace(url)) { normalized.Add(lesson with { Url = "" }); continue; }
             var tipo = MediaSources.NormalizeHint(lesson.Tipo);
             IReadOnlyDictionary<string, string>? headers;
             try

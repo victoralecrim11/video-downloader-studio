@@ -1,0 +1,191 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Templates;
+using Avalonia.Data;
+using Avalonia.Layout;
+using Avalonia.Media;
+using CourseDownloader.Core;
+
+namespace CourseDownloader.AvaloniaDesktop;
+
+/// <summary>"Montar JSON com vídeos baixados": lê os nomes das trilhas no site, casa com os MP4 da pasta e monta a lista.</summary>
+internal sealed class TracksDialog : Window
+{
+    private readonly Version version;
+    private readonly string folder;
+    private readonly IReadOnlyList<LocalVideo> videos;
+    private readonly string cache;
+    private List<TrackFile> files=[];
+    private CourseTracks? tracks;
+    private CancellationTokenSource? running;
+    private bool closing,ready;
+    private string suggested="";
+    private readonly TextBox url=new();
+    private readonly TextBox filter=new();
+    private readonly ComboBox browser=new(){ItemsSource=CourseCapture.BrowserLabels,SelectedIndex=0,MinWidth=150};
+    private readonly Button read=Action("Ler nomes do site","blue");
+    private readonly ProgressBar progress=new(){Minimum=0,Maximum=1,Height=6};
+    private readonly TextBlock readStatus=new(){TextWrapping=TextWrapping.Wrap};
+    private readonly TextBox search=new(){Watermark="Buscar trilha ou aula"};
+    private readonly CheckBox showAll=new(){Content="Mostrar as sem vídeo",Margin=new Thickness(10,0,0,0)};
+    private readonly DataGrid trackGrid=Grid();
+    private readonly DataGrid lessonGrid=Grid();
+    private readonly Button up=new(){Content="Subir na sequência"};
+    private readonly Button down=new(){Content="Descer na sequência"};
+    private readonly TextBox listName=new();
+    private readonly TextBlock message=new(){TextWrapping=TextWrapping.Wrap};
+    private readonly Button build=Action("Montar JSON","green");
+    public CourseManifest? Result{get;private set;}
+    internal bool CanBuild=>build.IsEnabled;
+    internal CourseTracks? Tracks=>tracks;
+    internal DataGrid LessonGrid=>lessonGrid;
+
+    private static Button Action(string text,string color)
+    {
+        var b=new Button{Content=text,MinHeight=40,Padding=new Thickness(16,8),FontWeight=FontWeight.SemiBold,Margin=new Thickness(0)};
+        b.Classes.Add(color);return b;
+    }
+    private static new DataGrid Grid()=>new(){AutoGenerateColumns=false,SelectionMode=DataGridSelectionMode.Single,CanUserSortColumns=false,CanUserReorderColumns=false,CanUserResizeColumns=true};
+    private static Control Field(string label,Control input,int column)
+    {
+        var field=new StackPanel{Spacing=4,Children={new TextBlock{Text=label,FontWeight=FontWeight.SemiBold},input}};
+        Avalonia.Controls.Grid.SetColumn(field,column);return field;
+    }
+    private static DataGridTextColumn Text(string header,string property,DataGridLength width)=>new(){Header=header,Binding=new Binding(property),IsReadOnly=true,Width=width};
+    private static DataGridLength Star(double weight)=>new(weight,DataGridLengthUnitType.Star);
+
+    public TracksDialog(Version version,string folder,IReadOnlyList<LocalVideo> videos,string? cache=null)
+    {
+        this.version=version;this.folder=folder;this.videos=videos;this.cache=cache??TrackCatalog.DefaultPath;
+        Title=CourseTracks.WindowTitle;Width=1280;Height=760;MinWidth=860;MinHeight=600;WindowStartupLocation=WindowStartupLocation.CenterOwner;
+        ToolTip.SetTip(filter,CourseTracks.FilterTip);ToolTip.SetTip(listName,CourseTracks.NameTip);
+        message.Text=CourseTracks.FolderSummary(folder,videos.Count);
+        read.IsEnabled=up.IsEnabled=down.IsEnabled=build.IsEnabled=false;read.VerticalAlignment=VerticalAlignment.Bottom;
+        Avalonia.Controls.Grid.SetColumn(read,3);
+        var source=new Grid{ColumnDefinitions=new ColumnDefinitions("*,190,Auto,Auto"),ColumnSpacing=10,Children={
+            Field("Endereço do catálogo ou da trilha",url,0),Field("Ler só trilhas com",filter,1),Field("Navegador",browser,2),read}};
+        var header=new StackPanel{Spacing=8,Children={new TextBlock{Text=CourseTracks.ReadIntro,TextWrapping=TextWrapping.Wrap},source,progress,readStatus}};
+
+        trackGrid.Columns.Add(new DataGridTemplateColumn{Header="Usar",Width=new DataGridLength(76),CellTemplate=new FuncDataTemplate<TrackChoice>((_,_)=>
+            new CheckBox{HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center,[!CheckBox.IsCheckedProperty]=new Binding(nameof(TrackChoice.Marcada),BindingMode.TwoWay)})});
+        trackGrid.Columns.Add(Text("Ordem",nameof(TrackChoice.PosicaoTexto),new DataGridLength(82)));
+        trackGrid.Columns.Add(Text("Trilha",nameof(TrackChoice.Nome),Star(1)));
+        trackGrid.Columns.Add(Text("Vídeos",nameof(TrackChoice.Resumo),new DataGridLength(140)));
+        lessonGrid.Columns.Add(Text("Trilha",nameof(TrackLesson.Trilha),Star(1)));
+        lessonGrid.Columns.Add(Text("Aula no site",nameof(TrackLesson.Titulo),Star(1.4)));
+        lessonGrid.Columns.Add(Text("Duração",nameof(TrackLesson.Duracao),new DataGridLength(96)));
+        lessonGrid.Columns.Add(new DataGridTemplateColumn{Header="Arquivo",Width=Star(1.6),CellTemplate=new FuncDataTemplate<TrackLesson>((_,_)=>
+            new ComboBox{HorizontalAlignment=HorizontalAlignment.Stretch,MinHeight=28,Padding=new Thickness(8,3),PlaceholderText="Escolha o arquivo",
+                ItemTemplate=new FuncDataTemplate<TrackOption>((option,_)=>new TextBlock{Text=option?.Text}),
+                [!ItemsControl.ItemsSourceProperty]=new Binding(nameof(TrackLesson.Options)),
+                [!Avalonia.Controls.Primitives.SelectingItemsControl.SelectedItemProperty]=new Binding(nameof(TrackLesson.Selected),BindingMode.TwoWay)})});
+        lessonGrid.Columns.Add(Text("Situação",nameof(TrackLesson.Situacao),Star(1.6)));
+
+        var tools=new DockPanel{Margin=new Thickness(0,6),Children={showAll,search}};DockPanel.SetDock(showAll,Dock.Right);
+        var moves=new WrapPanel{Margin=new Thickness(0,8,0,0),Children={up,down}};up.Margin=new Thickness(0,0,8,0);down.Margin=new Thickness(0);
+        var leftTitle=new TextBlock{Text="1. Marque as trilhas na sequência desejada",FontWeight=FontWeight.SemiBold};
+        var left=new DockPanel{Children={leftTitle,tools,moves,trackGrid}};
+        DockPanel.SetDock(leftTitle,Dock.Top);DockPanel.SetDock(tools,Dock.Top);DockPanel.SetDock(moves,Dock.Bottom);
+        var rightTitle=new TextBlock{Text="2. Confira o arquivo de cada aula",FontWeight=FontWeight.SemiBold,Margin=new Thickness(0,0,0,6)};
+        var right=new DockPanel{Children={rightTitle,lessonGrid}};DockPanel.SetDock(rightTitle,Dock.Top);
+        Avalonia.Controls.Grid.SetColumn(right,1);
+        var body=new Grid{ColumnDefinitions=new ColumnDefinitions("5*,10*"),ColumnSpacing=12,Children={left,right}};
+
+        var cancel=Action("Cancelar","red");cancel.IsCancel=true;cancel.Click+=(_,_)=>Close(false);
+        var nameLabel=new TextBlock{Text="Nome da lista",FontWeight=FontWeight.SemiBold,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,8,0)};
+        DockPanel.SetDock(nameLabel,Dock.Left);
+        var buttons=new StackPanel{Orientation=Orientation.Horizontal,Spacing=10,VerticalAlignment=VerticalAlignment.Bottom,Children={cancel,build}};
+        Avalonia.Controls.Grid.SetColumn(buttons,1);
+        var footer=new Grid{ColumnDefinitions=new ColumnDefinitions("*,Auto"),ColumnSpacing=16,Children={
+            new StackPanel{Spacing=6,Children={new DockPanel{Children={nameLabel,listName}},message}},buttons}};
+        var layout=new Grid{Margin=new Thickness(20),RowDefinitions=new RowDefinitions("Auto,*,Auto"),RowSpacing=10,Children={header,body,footer}};
+        Avalonia.Controls.Grid.SetRow(body,1);Avalonia.Controls.Grid.SetRow(footer,2);Content=layout;
+
+        read.Click+=async(_,_)=>await ReadSite();
+        search.TextChanged+=(_,_)=>Filtered();showAll.IsCheckedChanged+=(_,_)=>Filtered();
+        trackGrid.SelectionChanged+=(_,_)=>EnableMoves();
+        up.Click+=(_,_)=>{if(Current is {} track)tracks?.Move(track,-1);};
+        down.Click+=(_,_)=>{if(Current is {} track)tracks?.Move(track,1);};
+        build.Click+=(_,_)=>Build();
+        Opened+=async(_,_)=>await Prepare();
+        // Espera o navegador da leitura fechar; depois a janela fecha sozinha.
+        Closing+=(_,e)=>{if(running!=null){e.Cancel=closing=true;running.Cancel();readStatus.Text="Parando a leitura...";}};
+    }
+
+    internal async Task Prepare()
+    {
+        if(ready)return;ready=true;
+        readStatus.Text=$"Conferindo a duração de {videos.Count} vídeos...";progress.IsIndeterminate=true;
+        files=await Task.Run(()=>TrackFile.Read(videos));
+        progress.IsIndeterminate=false;read.IsEnabled=true;readStatus.Text="";
+        if(await Task.Run(()=>TrackCatalog.Load(cache)) is {} last)
+        {
+            if(string.IsNullOrEmpty(url.Text))url.Text=last.Url;
+            Show(last);
+        }
+        url.Focus();
+    }
+
+    internal void Show(TrackCatalog catalog)
+    {
+        tracks=new(catalog,files,folder);
+        tracks.Changed+=Refresh;
+        lessonGrid.ItemsSource=tracks.Lessons;
+        readStatus.Text=tracks.Summary(catalog);
+        listName.Text=suggested="";
+        showAll.IsChecked=tracks.Tracks.All(t=>!t.HasFiles);
+        Filtered();Refresh();
+    }
+
+    private void Filtered(){if(tracks!=null)trackGrid.ItemsSource=tracks.Visible(search.Text,showAll.IsChecked==true);}
+
+    private void Refresh()
+    {
+        if(tracks==null)return;
+        // O nome acompanha as trilhas até o usuário escrever o dele.
+        if((listName.Text??"")==suggested)listName.Text=suggested=tracks.SuggestedName;
+        message.Text=tracks.Message;
+        build.IsEnabled=running==null&&tracks.Blocker==null;
+        EnableMoves();
+    }
+
+    private TrackChoice? Current=>trackGrid.SelectedItem as TrackChoice;
+    private void EnableMoves()
+    {
+        up.IsEnabled=Current?.Posicao>1;
+        down.IsEnabled=Current is {Posicao:>0} track&&tracks!.Tracks.Any(t=>t.Posicao>track.Posicao);
+    }
+
+    internal void Build()
+    {
+        try{Result=tracks!.Build(listName.Text);Close(true);}
+        catch(FormatException ex){message.Text=ex.Message;}
+    }
+
+    private async Task ReadSite()
+    {
+        if(running!=null){running.Cancel();readStatus.Text="Parando a leitura...";return;}
+        if(!CourseCapture.IsValidUrl(url.Text,out _)){readStatus.Text="Cole o endereço (https://...) do catálogo ou da trilha.";return;}
+        running=new CancellationTokenSource();
+        url.IsEnabled=filter.IsEnabled=browser.IsEnabled=build.IsEnabled=false;read.Content="Parar";progress.IsIndeterminate=true;
+        TrackCatalog? catalog=null;string status;
+        try
+        {
+            var options=new CaptureOptions(url.Text!.Trim(),CourseCapture.Browsers[Math.Max(0,browser.SelectedIndex)],false,false,Catalog:true,Filter:filter.Text??"");
+            var result=await CourseCapture.RunAsync(options,version,false,new Progress<string>(line=>{if(running!=null)readStatus.Text=line;}),new Progress<CaptureEvent>(e=>{
+                if(running==null)return;
+                readStatus.Text=e.Text;
+                if(e.Kind=="trilha"&&e.Total>0){progress.IsIndeterminate=false;progress.Maximum=e.Total;progress.Value=e.Current;}
+            }),running.Token);
+            catalog=TrackCatalog.From(options.Url,result.Manifest);status="";
+        }
+        catch(OperationCanceledException){status="Leitura cancelada.";}
+        catch(Exception ex) when(ex is NodeMissingException or IOException or FormatException or HttpRequestException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or System.Text.Json.JsonException)
+        {status=ex.Message;}
+        running=null;progress.IsIndeterminate=false;progress.Value=0;read.Content="Ler nomes do site";
+        url.IsEnabled=filter.IsEnabled=browser.IsEnabled=true;readStatus.Text=status;
+        if(closing){Close(false);return;}
+        if(catalog!=null){catalog.Save(cache);Show(catalog);}else Refresh();
+        WindowFocus.BringToFront(this);
+    }
+}

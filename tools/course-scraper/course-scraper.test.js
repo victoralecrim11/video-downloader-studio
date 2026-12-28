@@ -570,3 +570,65 @@ test("navegador já aberto: arquivo de porta que sobrou não conta", async (t) =
   fs.writeFileSync(path.join(dir, "DevToolsActivePort"), `${live.address().port}\n/devtools/browser/x`);
   assert.deepEqual((await cs.openBrowsers("msedge", (name) => cs.userDataDir(name, process.platform, { LOCALAPPDATA: tmp, XDG_CONFIG_HOME: tmp }, tmp))).map((b) => b.name), ["chrome"]);
 });
+
+test("catálogo: nome e filtro das trilhas", () => {
+  assert.equal(cs.trackName("NLW #15 - React", "NLW #15 - React", false), "NLW #15 - React");
+  assert.equal(cs.trackName("NLW #15 - React", "Aulas", false), "NLW #15 - React");
+  assert.equal(cs.trackName("NLW #1", "Bônus", true), "NLW #1 - Bônus");
+  assert.equal(cs.trackName("", "Aulas", true), "Aulas");
+  const cards = ["NLW #15 Unite - React", "NLW #1 React", "Café 2015"].map((nome) => ({ nome }));
+  assert.deepEqual(cs.filterCards(cards, "nlw 15").map((c) => c.nome), ["NLW #15 Unite - React"]);
+  assert.equal(cs.filterCards(cards, "").length, 3);
+});
+
+test("catálogo com rolagem infinita e aulas bloqueadas", { skip: !hasPlaywright() && "playwright-core não instalado" }, async (t) => {
+  const names = Array.from({ length: 30 }, (_, i) => `NLW #${i + 1} - Trilha`);
+  const lesson = (title, time) => `<button class="row"><div><svg></svg><span class="cut" title="${title}">${title}</span></div><span>${time}</span></button>`;
+  const section = (id, title, rows, open) => `<div><button aria-controls="${id}" aria-expanded="${open}" onclick="const o=this.getAttribute('aria-expanded')!=='true';this.setAttribute('aria-expanded',o);document.getElementById('${id}').innerHTML=o?this.nextElementSibling.innerHTML:''">
+    <strong>${title}</strong><div><span>${rows.length} aulas</span><i></i><span>02:50:08</span></div></button><template>${rows.join("")}</template><div id="${id}">${open ? rows.join("") : ""}</div></div>`;
+  const opened = [];
+  const site = http.createServer((req, res) => {
+    const url = new URL(req.url, "http://x");
+    res.setHeader("content-type", "text/html; charset=utf-8");
+    if (url.pathname === "/catalogo") {
+      // Carrega 12 por vez, só quando o fim volta a aparecer na tela; quem rola é o main, não a janela, como na Rocketseat.
+      return res.end(`<style>body{margin:0;height:100vh;overflow:hidden}main{height:100vh;overflow-y:auto}</style><nav><a href="/catalogo/a"><h3>Menu</h3></a></nav><main><h1>Eventos</h1><div id="l"></div><div style="height:80px"></div><div id="end" style="height:10px"></div></main><script>
+        const names=${JSON.stringify(names)};let n=0;
+        const more=()=>{for(const x of names.slice(n,n+12)){n++;l.insertAdjacentHTML("beforeend",'<a style="display:block;height:300px" href="/jornada/j'+n+'/sala/s'+n+'/visao-geral"><span>EVENTO</span><h3>'+x+'</h3></a>')}};
+        setTimeout(more,200);new IntersectionObserver((e)=>{if(e[0].isIntersecting&&n)setTimeout(more,100)}).observe(end);</script>`);
+    }
+    opened.push(url.pathname);
+    const id = +url.pathname.match(/sala\/s(\d+)/)[1];
+    if (id === 2) return res.end("<main><h1>Em breve</h1></main>");
+    // Aulas sem duração, como no Talent Space.
+    if (id === 6) return res.end(`<main>${section("a", names[5], [lesson("Com duração", "10:00"), '<button><div><svg></svg><span title="Sem duração">Sem duração</span></div></button>'], true)}</main>`);
+    const rows = [lesson("Criando as funcionalidades com o JavaScript", "01:02:13"), lesson("Finalizando ", "00:44:32")];
+    res.end(`<style>.cut{display:inline-block;width:40px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}</style><main><h1>x</h1>${id === 3
+      ? section("a", "Aulas", rows, true) + section("b", "Bônus", [lesson("Extra", "10:00")], false) : section("a", names[id - 1], id === 4 ? rows.slice(0, 1) : rows, true)}</main>`);
+  });
+  await new Promise((r) => site.listen(0, "127.0.0.1", r));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "catalogo-"));
+  t.after(() => { site.close(); fs.rmSync(tmp, { recursive: true, force: true }); });
+  const origin = `http://127.0.0.1:${site.address().port}`, out = path.join(tmp, "c.json");
+  const rest = ["--headless", "--catalogo", "--perfil", path.join(tmp, "perfil"), "--saida", out];
+  if (chromium) rest.push("--navegador", "chromium", "--executavel", chromium);
+  const read = () => JSON.parse(fs.readFileSync(out, "utf8")).aulas;
+
+  assert.equal(await cs.main([`${origin}/catalogo`, ...rest]), 0);
+  const aulas = read();
+  assert.equal(new Set(opened).size, 30); // a página inteira, e só as visões gerais
+  assert.equal(new Set(aulas.map((a) => a.modulo)).size, 30); // 30 cartões, um sem aulas e um com duas seções
+  assert.deepEqual(aulas.slice(0, 2).map((a) => [a.ordem, a.titulo, a.duracao, a.modulo]), [
+    [1, "Criando as funcionalidades com o JavaScript", "01:02:13", "NLW #1 - Trilha"], [2, "Finalizando", "00:44:32", "NLW #1 - Trilha"]]);
+  assert.deepEqual(aulas.filter((a) => a.modulo.startsWith("NLW #3 ")).map((a) => [a.titulo, a.modulo]).at(-1), ["Extra", "NLW #3 - Trilha - Bônus"]);
+  assert.equal(aulas.filter((a) => a.modulo.startsWith("NLW #4 ")).length, 1);
+  assert.ok(aulas.every((a) => !("url" in a)));
+  assert.deepEqual(aulas.filter((a) => a.modulo.startsWith("NLW #6 ")).map((a) => [a.titulo, a.duracao]), [["Com duração", "10:00"], ["Sem duração", undefined]]);
+
+  opened.length = 0;
+  assert.equal(await cs.main([`${origin}/catalogo`, ...rest, "--filtro", "nlw 5"]), 0);
+  assert.deepEqual([...new Set(read().map((a) => a.modulo))], ["NLW #5 - Trilha"]);
+  assert.equal(opened.length, 1);
+  assert.equal(await cs.main([`${origin}/jornada/j7/sala/s7/visao-geral`, ...rest]), 0); // direto na trilha
+  assert.deepEqual(read().map((a) => a.modulo), ["NLW #7 - Trilha", "NLW #7 - Trilha"]);
+});

@@ -34,7 +34,7 @@ public static class StudioHelp
         "Número inicial" => "Número do primeiro módulo gerado.",
         "Aulas por módulo" => "Quantidade de aulas em cada módulo gerado.",
         "Distribuir módulos" => "Selecione aulas e atribua módulos manualmente ou distribua automaticamente por quantidade fixa.",
-        "Exportar JSON" => "Salva a lista de aulas e URLs em JSON; guarde o arquivo com cuidado.",
+        "Exportar JSON" => "Salva a lista de aulas em JSON, com as URLs e os vídeos já baixados da pasta; guarde o arquivo com cuidado.",
         LessonOrder.UpLabel => LessonOrder.UpTip,
         LessonOrder.DownLabel => LessonOrder.DownTip,
         LessonOrder.MoveToLabel => LessonOrder.MoveToTip,

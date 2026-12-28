@@ -4,6 +4,9 @@
 // request.mode = "sections" / "expand" -> collapsible sections ("API Gateway 24 aulas") and opening one by label.
 // request.mode = "sectionHrefs" -> same-site links inside the section with that label (course contents page).
 // request.mode = "next" -> same-site link "Próximo conteúdo - módulo" (courses split into several pages).
+// request.mode = "cards"  -> course/track cards of a catalog page ({ nome, link }).
+// request.mode = "scroll" -> scrolls a catalog that loads more cards near the end.
+// request.mode = "tracks" -> lessons of a track overview page, one list per section, including locked lessons.
 // It reads only titles, durations, modules and same-site page links; never video URLs, tokens or cookies.
 (request) => {
   const MAX = 3000;
@@ -154,7 +157,7 @@
   }
 
   // Seções recolhíveis da lista ("2 API Gateway 24 aulas"), que às vezes abrem uma de cada vez (sanfona).
-  const SECTION = /\b\d+\s+(aulas?|li[cç][oõ]es|lessons?|v[ií]deos?)\b/i;
+  const SECTION = /\b\d+\s+(aulas?|li[cç][oõ]es|lessons?|v[ií]deos?)(?![a-zà-ÿ])/i;
   function sectionToggles() {
     return [...document.querySelectorAll("[aria-expanded]")].filter((el) => SECTION.test(el.innerText || "") &&
       !el.closest("header,nav") && !el.querySelector("[aria-expanded]"));
@@ -192,7 +195,66 @@
     return "";
   }
 
+  // Cartões de um catálogo: links do conteúdo com um título, do endereço mais comum (/jornada/...). Menus não contam.
+  function cards() {
+    const groups = new Map(), seen = new Set();
+    for (const a of (document.querySelector("main") || document.body).querySelectorAll("a[href]")) {
+      const href = sameSite(a.getAttribute("href"));
+      if (!href || href === location.origin + location.pathname + location.search || a.closest("header,nav,aside,footer")) continue;
+      const heading = a.querySelector("h1,h2,h3,h4,h5,h6,[role=heading]") || a.closest("h1,h2,h3,h4,h5,h6");
+      const nome = heading && clean(heading.innerText || heading.textContent);
+      if (!nome || seen.has(href)) continue;
+      seen.add(href);
+      const key = new URL(href).pathname.split("/")[1];
+      groups.set(key, (groups.get(key) || []).concat({ nome, link: href }));
+    }
+    return [...groups.values()].sort((a, b) => b.length - a.length)[0] || [];
+  }
+  // Sobe um pouco e volta ao fim: parado no fim, o carregamento de mais cartões não dispara de novo.
+  async function scroll() {
+    const links = (document.querySelector("main") || document.body).querySelectorAll("a[href]");
+    const middle = links[Math.floor(links.length / 2)], last = links[links.length - 1];
+    if (middle) middle.scrollIntoView({ block: "center" });
+    await new Promise((r) => setTimeout(r, 150));
+    if (last) last.scrollIntoView({ block: "end" });
+    // Quem rola pode ser um elemento da página (na Rocketseat, o <main>), e o que carrega mais fica depois do último cartão.
+    for (let box = last && last.parentElement; box; box = box.parentElement)
+      if (box.scrollHeight > box.clientHeight && /auto|scroll/.test(getComputedStyle(box).overflowY)) box.scrollTop = box.scrollHeight;
+    window.scrollTo(0, document.documentElement.scrollHeight);
+  }
+  // Aulas de cada seção da visão geral de uma trilha. O cadeado não importa: só o título e a duração são lidos.
+  function tracks() {
+    const lessons = (box) => {
+      const found = [], rows = new Set();
+      for (const el of box.querySelectorAll("*")) {
+        if (el.children.length || !DURATION.test((el.textContent || "").trim())) continue;
+        let row = el.parentElement;
+        while (row && row !== box && !/[A-Za-zÀ-ÿ0-9]/.test((row.innerText || "").replace(INLINE_DURATION, ""))) row = row.parentElement;
+        if (!row || row === box || rows.has(row)) continue;
+        rows.add(row);
+        found.push({ titulo: rowTitle(row), duracao: rowDuration(row) });
+      }
+      // Há aulas sem duração: nelas vale cada botão ou link com o título.
+      const items = [...box.querySelectorAll("button, a[href]")].filter((el) => el.querySelector("[title]"))
+        .map((el) => ({ titulo: clean(el.querySelector("[title]").getAttribute("title")), duracao: rowDuration(el) })).filter((l) => l.titulo);
+      const timed = found.filter((l) => l.titulo);
+      return items.length > timed.length ? items : timed;
+    };
+    const list = [];
+    for (const toggle of sectionToggles()) {
+      const box = document.getElementById(toggle.getAttribute("aria-controls") || "");
+      const nome = clean(String(toggle.innerText || "").split("\n").map((t) => t.trim()).find((t) => /[A-Za-zÀ-ÿ]{2}/.test(t) && !/^\d+\s+\S+$/.test(t)));
+      const aulas = box ? lessons(box) : [];
+      const anunciadas = parseInt((String(toggle.innerText || "").match(SECTION) || ["0"])[0], 10);
+      list.push({ nome, rotulo: clean(toggle.innerText), aulas, anunciadas });
+    }
+    return list;
+  }
+
   switch (request.mode) {
+    case "cards": return cards();
+    case "scroll": return scroll();
+    case "tracks": return tracks();
     case "click": return click();
     case "sections": return sections();
     case "expand": return expand();

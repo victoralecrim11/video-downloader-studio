@@ -358,7 +358,13 @@ public partial class MainWindow : Window
         CourseName.Text = manifest.Curso;
         ModuleName.Text = manifest.Modulo ?? "";
         if (manifest.Formato != null) DownloadFormat.SelectedIndex = OutputFormats.All.ToList().IndexOf(OutputFormats.Parse(manifest.Formato));
-        foreach (var lesson in manifest.Aulas) rows.Add(new(lesson));
+        if (manifest.PastaLocal is { } local)
+        {
+            // Vídeos já baixados: a pasta deles é a do curso.
+            scanningDestination = true;
+            try { Destination.Text = local; DirectDestination.IsChecked = true; } finally { scanningDestination = false; }
+        }
+        foreach (var lesson in manifest.Aulas) rows.Add(new(lesson) { LocalPath = lesson.ArquivoLocal });
         FitColumns();
         Summary.Text = $"{rows.Count} aula(s) importada(s){CourseManifestText.DuplicatesRemoved(manifest)}. Confira títulos e ordem.";
         Progress.Value = 0;
@@ -624,6 +630,26 @@ public partial class MainWindow : Window
             dialog.Show();
         });
     }
+    private void TracksClick(object sender, RoutedEventArgs e) => Try(() =>
+    {
+        if (cancellation != null) { MessageBox.Show(this, "Aguarde o término dos downloads."); return; }
+        if (captureWindow != null) { WindowFocus.BringToFront(captureWindow); return; }
+        var (folder, _, videos) = LocalLibrary.Discover(Root(), CourseName.Text, Direct);
+        if (videos.Count == 0) { Summary.Text = CourseTracks.NoVideos; MessageBox.Show(this, CourseTracks.NoVideos, CourseTracks.WindowTitle); return; }
+        videos = videos.Select(v => v with { Lesson = v.Lesson with { Url = history.Read(v.Path) ?? "" } }).ToList();
+        var dialog = new TracksWindow(InstalledVersion, folder, videos) { Owner = this };
+        dialog.ShowDialog();
+        if (dialog.Result is not { } list) return;
+        var pending = rows.Count(r => r.LocalPath == null);
+        if (pending > 0 && MessageBox.Show(this, $"Substituir a lista atual ({pending} aulas para baixar) por {list.Aulas.Count} aulas de {list.Curso}? Nenhum vídeo será excluído.", CourseTracks.WindowTitle, MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
+        { Summary.Text = "A lista atual foi mantida."; return; }
+        LoadTracks(list);
+    });
+    private void LoadTracks(CourseManifest list)
+    {
+        LoadManifest(list);
+        Summary.Text = CourseTracks.BuiltSummary(list) + CourseJson.SaveAndDescribe(() => Current(), Root, Direct);
+    }
     private void ImportCapture(CaptureWindow dialog)
     {
         {
@@ -762,6 +788,36 @@ public partial class MainWindow : Window
         finally { ApplyTheme(original); }
     }
 
+    /// <summary>Trilhas do catálogo + MP4 da pasta: a tabela e o JSON saem na sequência escolhida e reabrem com os vídeos.</summary>
+    private void VerifyTracks()
+    {
+        void Require(bool ok, string message) { if (!ok) throw new InvalidOperationException("Tracks: " + message); }
+        var folder = Directory.CreateTempSubdirectory("studio-tracks-").FullName;
+        var (root, direct, course, module) = (Destination.Text, DirectDestination.IsChecked, CourseName.Text, ModuleName.Text);
+        try
+        {
+            var (videos, cache) = CourseTracksFixture.Create(folder);
+            var dialog = new TracksWindow(InstalledVersion, folder, videos, cache) { Owner = this, ShowInTaskbar = false };
+            try { dialog.Show(); WindowsUiRegression.VerifyTracks(dialog); } finally { dialog.Close(); }
+            Require(dialog.Result != null, "nothing built");
+            LoadTracks(dialog.Result!);
+            void CheckRows(string step)
+            {
+                Require(rows.Select(r => r.Titulo).SequenceEqual(CourseTracksFixture.Titles) && rows.Select(r => r.Modulo).SequenceEqual(CourseTracksFixture.Modules) && rows.Select(r => r.Ordem).SequenceEqual([1, 2, 3, 4]), step + ": wrong sequence");
+                Require(rows.All(r => r.LocalPath != null && r.Status == "Já existe (local)") && Direct, step + ": videos not found");
+            }
+            CheckRows("built");
+            Require(Summary.Text.Contains("JSON salvo em", StringComparison.Ordinal), "JSON not saved: " + Summary.Text);
+            rows.Clear(); Destination.Text = Path.GetTempPath(); DirectDestination.IsChecked = false;
+            LoadManifest(CourseManifest.Import(Path.Combine(folder, CourseTracksFixture.Name + ".json"))); CheckRows("JSON");
+        }
+        finally
+        {
+            rows.Clear(); (Destination.Text, DirectDestination.IsChecked, CourseName.Text, ModuleName.Text) = (root, direct, course, module);
+            Directory.Delete(folder, true);
+        }
+    }
+
     // Usa o destino de OLE registrado no Windows, o mesmo que o Explorador chama ao soltar um arquivo.
     private void VerifyFileDrop()
     {
@@ -864,6 +920,7 @@ public partial class MainWindow : Window
         ((YouTubeImportPanel)YouTubeDownloadsTab.Content).VerifyUi();
         StudioTabs.SelectedIndex=0;UpdateLayout();
         VerifyDialogThemes();
+        VerifyTracks();
         WindowsUiRegression.TabShortcuts(this,StudioTabs,CourseName);
         VerifyFileDrop();
         if (SelectedCompilation != CompilationMode.Separate) throw new InvalidOperationException("Default download mode changed.");
@@ -1325,11 +1382,13 @@ public partial class MainWindow : Window
     {
         Try(() =>
         {
-            if (rows.Any(r => r.LocalPath != null && string.IsNullOrWhiteSpace(r.Url))) throw new FormatException("A lista local não contém os links originais. Para exportar uma lista de downloads, importe ou informe as URLs.");
-            var manifest = Current();
+            var manifest = Current(organize: true);
+            var paths = rows.Where(r => r.LocalPath != null).ToDictionary(r => r.Ordem, r => r.LocalPath);
             var dialog = new SaveFileDialog { Filter = "JSON|*.json", FileName = "curso.json" };
-            if (dialog.ShowDialog() == true)
-                File.WriteAllText(dialog.FileName, JsonSerializer.Serialize(manifest.WithoutCapturedHeaders(), new JsonSerializerOptions { WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase }));
+            if (paths.Count > 0 && Directory.Exists(Root())) dialog.InitialDirectory = Root();
+            if (dialog.ShowDialog() != true) return;
+            manifest = LocalFiles.ForExport(manifest, Path.GetDirectoryName(dialog.FileName)!, a => paths.GetValueOrDefault(a.Ordem));
+            File.WriteAllText(dialog.FileName, JsonSerializer.Serialize(manifest.WithoutCapturedHeaders(), new JsonSerializerOptions { WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase }));
         });
     }
     private void RemoveClick(object sender, RoutedEventArgs e)
@@ -1483,6 +1542,7 @@ public partial class MainWindow : Window
         {
             if (local) { ScanExisting(); Summary.Text = "Lista de vídeos locais. Use os botões de organização; não é necessário baixar novamente."; return; }
             if (Authorized.IsChecked != true) throw new InvalidOperationException("Confirme as autorizações antes de iniciar.");
+            if (rows.Any(r => string.IsNullOrWhiteSpace(r.Url))) throw new FormatException("Há aulas sem link na lista. Para juntar os vídeos que já estão na pasta, use Unir vídeos existentes.");
             if (string.IsNullOrWhiteSpace(Destination.Text)) throw new FormatException("Informe a pasta de destino.");
             var mode = SelectedCompilation;
             if (WithCompilationModules(Current(), mode) is not { } manifest) return;

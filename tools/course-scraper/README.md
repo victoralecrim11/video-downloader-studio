@@ -20,6 +20,8 @@ O Studio usa este scraper no botão **Capturar curso pelo navegador**: roda `nod
 | `lista` | `curso`, `aulas`, `paginas` |
 | `inicio` | `total` (aulas a capturar) |
 | `aula` | `atual`, `total`, `ordem`, `titulo`, `ok`, `erro`, `aviso` |
+| `trilhas` | `total` (trilhas a ler, com `--catalogo`), `catalogo` (trilhas no catálogo) |
+| `trilha` | `atual`, `total`, `nome`, `aulas`, `erro` |
 | `fim` | `arquivo`, `ok`, `total`, `semLink` (ordens), `expira` (ISO, o primeiro link a expirar) |
 
 O Studio baixa estes arquivos (`course-scraper.js`, `lesson_list.js`, `package.json`, `package-lock.json`) da tag da sua versão e instala o `playwright-core` direto do registro do npm, conferindo o SHA-512 do lock; por isso mudanças aqui chegam ao Studio na próxima release.
@@ -68,6 +70,8 @@ Opções úteis:
 | Opção | Para quê |
 | --- | --- |
 | `--somente-lista` | Só mostra a lista de aulas detectada (confira antes de capturar). Com `--saida`, grava a lista em JSON, com módulos e sem links |
+| `--catalogo` | Lê só os nomes das trilhas e das aulas de um catálogo, mesmo bloqueadas, sem abrir aula nem capturar vídeo (veja abaixo) |
+| `--filtro=TEXTO` | Com `--catalogo`, lê só as trilhas com essas palavras no nome (ex.: `"--filtro=NLW 15"`) |
 | `--eventos` | Também escreve o progresso em linhas `::studio::{json}` (usado pelo Studio) |
 | `--aulas 1-5,8,10-` | Captura só essas posições (ex.: repetir as que falharam) |
 | `--curso "Nome"` / `--saida arquivo.json` | Nome do curso e arquivo de saída |
@@ -88,6 +92,17 @@ O endereço pode ser o de uma aula ou o da página do curso que mostra os módul
 `https://app.rocketseat.com.br/jornada/<curso>/conteudos`). Nesse caso o scraper abre cada módulo recolhido, junta os
 endereços deles na ordem da página, entra em cada um e lê a lista de aulas. Itens sem aulas, como um certificado, são
 ignorados. Se a plataforma pedir login e depois mostrar outra página, ele volta sozinho para o endereço do curso.
+
+## Ler o catálogo sem capturar
+
+Para quem já tem os vídeos e quer só a lista: `--catalogo` rola a página do catálogo até o fim, entra na visão geral de cada
+trilha e grava título, duração e trilha (no campo `modulo`) das aulas, sem links. Funciona também com o endereço de uma trilha só.
+
+```
+node course-scraper.js "https://app.rocketseat.com.br/catalogo/contexto/tipo/event" --catalogo "--filtro=NLW 15" --saida nlw.json
+```
+
+No Studio é o botão **Montar JSON com vídeos baixados**, que casa essa lista com os MP4 da pasta.
 
 ## Usar o navegador já aberto e logado
 
