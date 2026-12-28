@@ -20,21 +20,21 @@ internal sealed class TracksDialog : Window
     private CancellationTokenSource? running;
     private bool closing,ready;
     private string suggested="";
-    private readonly TextBox url=new();
-    private readonly TextBox filter=new();
+    private readonly TextBox url=new(){Watermark=CourseTracks.UrlHint};
+    private readonly TextBox filter=new(){Watermark=CourseTracks.FilterHint};
     private readonly ComboBox browser=new(){ItemsSource=CourseCapture.BrowserLabels,SelectedIndex=0,MinWidth=150};
     private readonly Button read=Action("Ler nomes do site","blue");
     private readonly CheckBox openBrowser=new(){Content=CourseTracks.OpenBrowserLabel};
     private readonly ProgressBar progress=new(){Minimum=0,Maximum=1,Height=6};
     private readonly TextBlock readStatus=new(){TextWrapping=TextWrapping.Wrap};
-    private readonly TextBox search=new(){Watermark="Buscar trilha, módulo ou aula"};
-    private readonly CheckBox showAll=new(){Content="Mostrar as sem vídeo",Margin=new Thickness(10,0,0,0)};
+    private readonly TextBox search=new(){Watermark=CourseTracks.SearchHint};
+    private readonly CheckBox showAll=new(){Content="Mostrar sem vídeo",Margin=new Thickness(10,0,0,0)};
     private readonly DataGrid trackGrid=Grid();
     private readonly DataGrid lessonGrid=Grid();
     private readonly Button all=new(){Content=CourseTracks.MarkAllLabel};
     private readonly Button up=new(){Content="Subir"};
     private readonly Button down=new(){Content="Descer"};
-    private readonly TextBox listName=new();
+    private readonly TextBox listName=new(){Watermark=CourseTracks.NameHint};
     private readonly TextBlock message=new(){TextWrapping=TextWrapping.Wrap};
     private readonly Button build=Action("Montar JSON","green");
     private readonly Button cancel=Action("Cancelar","red");
@@ -63,15 +63,15 @@ internal sealed class TracksDialog : Window
     {
         this.version=version;this.folder=folder;this.videos=videos;this.cache=cache??TrackCatalog.DefaultPath;
         Title=CourseTracks.WindowTitle;Width=1280;Height=760;MinWidth=900;MinHeight=600;WindowStartupLocation=WindowStartupLocation.CenterOwner;
-        ToolTip.SetTip(up,"Subir na sequência");ToolTip.SetTip(down,"Descer na sequência");ToolTip.SetTip(filter,CourseTracks.FilterTip);ToolTip.SetTip(openBrowser,CourseTracks.OpenBrowserTip);ToolTip.SetTip(listName,CourseTracks.NameTip);
+        ToolTip.SetTip(up,"Subir na sequência");ToolTip.SetTip(down,"Descer na sequência");ToolTip.SetTip(filter,CourseTracks.FilterTip);ToolTip.SetTip(search,CourseTracks.SearchTip);ToolTip.SetTip(openBrowser,CourseTracks.OpenBrowserTip);ToolTip.SetTip(listName,CourseTracks.NameTip);
         message.Text=CourseTracks.FolderSummary(folder,videos.Count);
         read.IsEnabled=all.IsEnabled=up.IsEnabled=down.IsEnabled=build.IsEnabled=false;read.VerticalAlignment=VerticalAlignment.Bottom;
         // Controles de uma mesma linha com a mesma altura: assim os botões alinham com os campos.
         foreach(var c in new Control[]{url,filter,browser,read}){c.MinHeight=0;c.Height=38;c.Margin=new Thickness(0);}
         foreach(var c in new TextBox[]{url,filter,listName,search})c.VerticalContentAlignment=VerticalAlignment.Center;
         Avalonia.Controls.Grid.SetColumn(read,3);
-        var source=new Grid{ColumnDefinitions=new ColumnDefinitions("*,190,Auto,Auto"),ColumnSpacing=10,Children={
-            Field("Endereço do curso ou do catálogo",url,0),Field("Ler só cursos com",filter,1),Field("Navegador",browser,2),read}};
+        var source=new Grid{ColumnDefinitions=new ColumnDefinitions("*,200,Auto,Auto"),ColumnSpacing=10,Children={
+            Field("Endereço do curso ou do catálogo",url,0),Field(CourseTracks.FilterLabel,filter,1),Field("Navegador",browser,2),read}};
         var header=new StackPanel{Spacing=8,Children={new TextBlock{Text=CourseTracks.ReadIntro,TextWrapping=TextWrapping.Wrap},source,openBrowser,progress,readStatus}};
 
         trackGrid.Columns.Add(new DataGridTemplateColumn{Header="Usar",Width=new DataGridLength(76),CellTemplate=new FuncDataTemplate<TrackChoice>((_,_)=>

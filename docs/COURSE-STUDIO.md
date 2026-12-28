@@ -36,7 +36,7 @@ Use somente em cursos que você tem direito de acessar. Conteúdo com DRM não �
 Botão **Montar JSON com vídeos baixados** (Biblioteca, Windows e Linux), para quando os MP4 já estão na pasta, mas sem a lista do curso, ou quando as aulas estão bloqueadas na plataforma:
 
 1. Escolha na Biblioteca a pasta onde estão os vídeos e clique no botão.
-2. Cole o endereço da página do curso (a que mostra os módulos e as aulas), de uma trilha ou de um catálogo, em qualquer plataforma. Em catálogos com vários cursos, escreva em **Ler só cursos com** uma parte do nome. Depois clique em **Ler nomes do site**. O Studio lê só nomes e durações: não abre aula bloqueada nem baixa vídeo. A última leitura fica guardada.
+2. Cole o endereço da página do curso (a que mostra os módulos e as aulas), de uma trilha ou de um catálogo, em qualquer plataforma. Em catálogos com vários cursos, escreva em **Filtrar catálogo (opcional)** uma parte do nome. Depois clique em **Ler nomes do site**. O Studio lê só nomes e durações: não abre aula bloqueada nem baixa vídeo. A última leitura fica guardada.
 3. Marque as trilhas ou os módulos. A ordem em que você marca é a sequência do curso; **Subir** e **Descer** mudam essa ordem. **Marcar todos** marca, na ordem do site, tudo o que tem vídeo na pasta.
    Se a plataforma só mostra a lista para quem entrou, faça login na janela que abre ou marque **Usar o meu Chrome ou Edge já aberto**.
 4. Confira o arquivo de cada aula. O Studio compara o título e a duração. Quando há dúvida, a aula pede que você escolha o arquivo, e **Montar JSON** só libera depois disso. Aula sem arquivo na pasta fica de fora.

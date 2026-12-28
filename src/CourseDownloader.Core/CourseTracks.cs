@@ -134,10 +134,17 @@ public sealed class CourseTracks
     public const string ButtonTip = "Para quem já tem os MP4: lê do site do curso (Alura, Udemy, Rocketseat e outros) só os nomes dos módulos e das aulas, mesmo bloqueadas, casa com os vídeos da pasta e monta a tabela e o JSON na ordem do curso.";
     public const string WindowTitle = "Montar JSON com vídeos já baixados";
     public const string ReadIntro = "Cole o endereço da página do curso, de uma trilha ou do catálogo, em qualquer plataforma que mostre a lista de aulas. O Studio lê só os nomes, mesmo com cadeado. Depois marque as trilhas ou os módulos na sequência em que devem ficar e confira o arquivo de cada aula. Nenhum vídeo é baixado, movido ou renomeado.";
-    public const string FilterTip = "Opcional, para catálogos com vários cursos. Escreva parte do nome, como React. A leitura fica bem mais rápida.";
+    public const string FilterLabel = "Filtrar catálogo (opcional)";
+    public const string FilterTip = "Só para catálogos com vários cursos: lê apenas os que têm este texto no nome, e fica bem mais rápido. No endereço de um curso só, deixe vazio.";
+    // Exemplos dentro dos campos vazios, para cada um dizer para que serve.
+    public const string UrlHint = "https://... página que mostra os módulos e as aulas";
+    public const string FilterHint = "Ex.: React";
+    public const string SearchHint = "Buscar módulo ou aula";
+    public const string SearchTip = "Mostra na lista abaixo só as trilhas ou os módulos com este texto no nome ou nas aulas. Não muda o que já está marcado.";
+    public const string NameHint = "Preenchido ao marcar os módulos; você pode mudar";
     public const string OpenBrowserLabel = "Usar o meu Chrome ou Edge já aberto (para sites que só mostram a lista com login, como a área do aluno)";
     public const string OpenBrowserTip = CourseCapture.OpenBrowserTip + "\n" + CourseCapture.OpenBrowserSetup + "\nChrome: chrome://inspect/#remote-debugging\nEdge: edge://inspect/#remote-debugging";
-    public const string NameTip = "Nome do JSON e do MP4 único. Fica preenchido com o nome das trilhas ou dos módulos marcados.";
+    public const string NameTip = "Nome do arquivo JSON e do MP4 único. Fica preenchido com o nome das trilhas ou dos módulos marcados.";
     public static string FolderSummary(string folder, int count) => $"{count} {(count == 1 ? "vídeo" : "vídeos")} em {folder}.";
     /// <summary>Frase para depois de montar a tabela.</summary>
     public static string BuiltSummary(CourseManifest list)
