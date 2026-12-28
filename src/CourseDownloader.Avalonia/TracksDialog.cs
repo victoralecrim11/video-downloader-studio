@@ -28,7 +28,7 @@ internal sealed class TracksDialog : Window
     private readonly ProgressBar progress=new(){Minimum=0,Maximum=1,Height=6};
     private readonly TextBlock readStatus=new(){TextWrapping=TextWrapping.Wrap};
     private readonly TextBox search=new(){Watermark=CourseTracks.SearchHint};
-    private readonly CheckBox showAll=new(){Content="Mostrar as sem vídeo",Margin=new Thickness(10,0,0,0)};
+    private readonly CheckBox showAll=new(){Content="Mostrar sem vídeo",Margin=new Thickness(10,0,0,0)};
     private readonly DataGrid trackGrid=Grid();
     private readonly DataGrid lessonGrid=Grid();
     private readonly Button all=new(){Content=CourseTracks.MarkAllLabel};
