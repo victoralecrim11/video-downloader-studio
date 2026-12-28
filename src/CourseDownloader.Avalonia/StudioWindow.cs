@@ -104,7 +104,7 @@ public sealed class StudioWindow : Window
     private readonly CheckBox followDownload=new(){Content="Acompanhar aula ativa",IsChecked=true};
     private readonly CheckBox showUrl=new(){Content="Mostrar URL",IsChecked=false};
     private readonly CheckBox showTelemetry=new(){Content="Mostrar velocidade e restante",IsChecked=true};
-    private readonly DownloadHistory history=new();
+    private DownloadHistory history=new();
     // Tabela guardada no perfil do usuário: volta ao reabrir, inclusive depois de atualizar. Só na janela principal.
     private SavedTableStore? tableStore;
     private bool tableUnreadable,tableLoading,closeWithoutTable;
@@ -1406,6 +1406,8 @@ public sealed class StudioWindow : Window
         catch(IOException){Console.WriteLine("SKIP: united downloads need FFmpeg");return;}
         using var fixture=Task.Run(()=>UnitedDownloadsFixture.CreateAsync(executable)).GetAwaiter().GetResult();
         var (savedRoot,savedCourse,savedDirect,savedAuthorized)=(root.Text,course.Text,direct.IsChecked,authorized.IsChecked);
+        // A verificação usa uma chave descartável: o histórico real do usuário não pode receber estes registros.
+        var savedHistory=history;history=new(Path.Combine(fixture.Root,"history"));
         try
         {
             Require(!keepLessons.IsEnabled&&keepLessons.IsChecked==false,"option should start off and disabled.");
@@ -1429,7 +1431,7 @@ public sealed class StudioWindow : Window
         }
         finally
         {
-            compilation.SelectedIndex=0;keepLessons.IsChecked=false;rows.Clear();
+            compilation.SelectedIndex=0;keepLessons.IsChecked=false;rows.Clear();history=savedHistory;
             (root.Text,course.Text,direct.IsChecked,authorized.IsChecked)=(savedRoot,savedCourse,savedDirect,savedAuthorized);
         }
         Console.WriteLine("PASS: single MP4 removes only the temporary lessons, resumes and is not downloaded again");
