@@ -2,6 +2,12 @@
 
 Versões publicadas do Video Downloader Studio, da mais nova para a mais antiga. Depois de cada release, o workflow **Changelog e README** acrescenta a versão aqui e atualiza o README. Números que faltam na sequência não tiveram release própria: as mudanças saíram na versão seguinte.
 
+## 1.1.74 - 28/12/2026
+
+- Adiciona a leitura dos nomes de módulos e aulas de outras plataformas (Alura, Udemy, DIO, Coursera, Domestika, balta.io, Platzi, Hotmart, YouTube e parecidas) em "Montar JSON com vídeos baixados". ([#94](https://github.com/victoralecrim11/video-downloader-studio/pull/94))
+- Adiciona "Marcar todos" e a opção de usar o Chrome ou o Edge já aberto nessa janela. ([#94](https://github.com/victoralecrim11/video-downloader-studio/pull/94))
+- Corrige a comparação de duração quando o site só mostra minutos inteiros. ([#94](https://github.com/victoralecrim11/video-downloader-studio/pull/94))
+
 ## 1.1.73 - 28/12/2026
 
 - Corrige o alinhamento dos botões e campos da janela "Montar JSON com vídeos baixados" e os cabeçalhos cortados da tabela. ([#93](https://github.com/victoralecrim11/video-downloader-studio/pull/93))

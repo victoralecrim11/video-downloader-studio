@@ -41,7 +41,7 @@ A edição Linux tem as mesmas abas. As capturas das duas interfaces são gerada
 
 ## Instalação rápida
 
-A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.73 em 28/12/2026<!-- versao:fim -->). Cada release traz:
+A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.74 em 28/12/2026<!-- versao:fim -->). Cada release traz:
 
 | Asset | Para quem |
 | --- | --- |
@@ -65,6 +65,12 @@ Os motores externos FFmpeg e N_m3u8DL-RE (e o yt-dlp para YouTube e outros sites
 As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGELOG.md).
 
 <!-- novidades:inicio -->
+### 1.1.74 - 28/12/2026
+
+- Adiciona a leitura dos nomes de módulos e aulas de outras plataformas (Alura, Udemy, DIO, Coursera, Domestika, balta.io, Platzi, Hotmart, YouTube e parecidas) em "Montar JSON com vídeos baixados". ([#94](https://github.com/victoralecrim11/video-downloader-studio/pull/94))
+- Adiciona "Marcar todos" e a opção de usar o Chrome ou o Edge já aberto nessa janela. ([#94](https://github.com/victoralecrim11/video-downloader-studio/pull/94))
+- Corrige a comparação de duração quando o site só mostra minutos inteiros. ([#94](https://github.com/victoralecrim11/video-downloader-studio/pull/94))
+
 ### 1.1.73 - 28/12/2026
 
 - Corrige o alinhamento dos botões e campos da janela "Montar JSON com vídeos baixados" e os cabeçalhos cortados da tabela. ([#93](https://github.com/victoralecrim11/video-downloader-studio/pull/93))
@@ -84,12 +90,6 @@ As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGE
 
 - Adiciona a remoção automática das aulas depois da união: com MP4 único por módulo ou do curso, a pasta fica só com os vídeos unidos, e a opção "Manter também as aulas separadas" guarda os dois. ([#90](https://github.com/victoralecrim11/video-downloader-studio/pull/90))
 - Corrige o novo download de um curso já unido: módulos com MP4 em `.compilados` não são baixados de novo. ([#90](https://github.com/victoralecrim11/video-downloader-studio/pull/90))
-
-### 1.1.69 - 28/12/2026
-
-- Acelera a captura de cursos: três aulas ao mesmo tempo, em abas de segundo plano que fecham sozinhas, e sem baixar os vídeos durante a captura ([#89](https://github.com/victoralecrim11/video-downloader-studio/pull/89))
-- Corrige esperas desnecessárias em cada aula da captura, principalmente em players que só carregam o vídeo depois do play ([#89](https://github.com/victoralecrim11/video-downloader-studio/pull/89))
-- Adiciona o tempo de cada aula ao registro da captura ([#89](https://github.com/victoralecrim11/video-downloader-studio/pull/89))
 <!-- novidades:fim -->
 
 ## Visualização das tabelas
