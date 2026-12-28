@@ -205,15 +205,16 @@ public partial class MainWindow
 
             Select(0, 2);
             LessonGrid.ScrollIntoView(rows[2]); UpdateLayout();
+            // Os eventos do botão esquerdo são diretos: só o PreviewMouseDown/Up percorre a tabela, como num clique real.
             void Mouse(RoutedEvent type, object source) => ((UIElement)source).RaiseEvent(new MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = type });
-            Mouse(PreviewMouseLeftButtonDownEvent, MoveColumn.GetCellContent(rows[2])!);
+            Mouse(PreviewMouseDownEvent, MoveColumn.GetCellContent(rows[2])!);
             Require(dragStart != null && SelectedRows().Count == 2, "drag refused or selection lost");
             LessonGrid.ScrollIntoView(rows[4]);
             UpdateLayout();
             var last = (DataGridRow)LessonGrid.ItemContainerGenerator.ContainerFromIndex(4);
             ShowDropLine(last.TranslatePoint(new Point(0, last.ActualHeight - 2), LessonGrid).Y);
             Require(dropGap == 5 && DropLine.IsVisible, "drop position");
-            Mouse(PreviewMouseLeftButtonUpEvent, LessonGrid);
+            Mouse(PreviewMouseUpEvent, LessonGrid);
             Require(Order() == "1B2C3E4A5D" && !DropLine.IsVisible && rows[4].LocalPath == file && rows[4].PercentValue == 100, "dragging several lessons");
 
             MoveNumber.Text = "1"; Select(4); MoveToClick(this, new RoutedEventArgs());
