@@ -77,6 +77,8 @@ Opções úteis:
 | `--sem-modulos` | Grava o módulo no campo `nivel` em vez de `modulo`. O Studio atual não precisa dela: a escolha das subpastas é feita nele, na hora de baixar. Mesmo sem ela, um título genérico como “Conteúdo” ou um módulo único não contam como módulo |
 | `--seletor-aulas CSS` / `--seletor-modulos CSS` | Quando a lista não é detectada sozinha |
 | `--tempo 25` | Segundos de espera pela playlist de cada aula |
+| `--abas 3` | Quantas aulas capturar ao mesmo tempo, cada uma numa aba (de 1 a 6; 1 = uma aula por vez) |
+| `--pausa 0.3` | Segundos de pausa entre aulas, em cada aba |
 | `--navegador-aberto` | Usa o Chrome ou o Edge já aberto e logado (veja abaixo) |
 | `--cdp http://127.0.0.1:9222` | Usa um Chrome já aberto com `--remote-debugging-port=9222 --user-data-dir=<pasta>` |
 
@@ -100,7 +102,10 @@ A cada captura o navegador pergunta **Allow remote debugging?**; clique em **All
 - Com os dois disponíveis, vale o que tem uma aba da plataforma do curso aberta; sem nenhuma, o de `--navegador`.
 - A aba usada é, nesta ordem: a da própria aula, a do mesmo curso, outra do mesmo endereço (`app.escola.com`). Sem nenhuma, ele
   abre uma aba nova.
-- O scraper só escuta a rede e intercepta pedidos nessa aba. No fim, ou ao parar, a sua aba volta para a página em que estava
+- As aulas são capturadas em três abas: a sua e mais duas, abertas em segundo plano, que fecham no fim ou ao parar (`--abas 1` usa só
+  a sua). Durante a captura, os pedaços do vídeo não são baixados; só a playlist é lida. Quatro falhas seguidas voltam a captura para uma
+  aba só, e no fim as aulas que falharam ou ficaram com o mesmo vídeo de outra são refeitas, uma por vez.
+- O scraper só escuta a rede e intercepta pedidos nessas abas. No fim, ou ao parar, a sua aba volta para a página em que estava
   (recarregada: um texto não enviado nela se perde); a aba nova é fechada. O navegador continua aberto. Não use a aba durante a captura.
 - Sem navegador disponível, com a permissão negada ou sem resposta, ele abre a janela com o perfil próprio, como antes.
 - A permissão do navegador é ampla (inclui dados e cookies da sessão). Permita só capturas que você iniciou e desmarque a

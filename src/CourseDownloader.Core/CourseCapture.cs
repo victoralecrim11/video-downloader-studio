@@ -20,8 +20,8 @@ public sealed record CaptureEvent(string Kind, int Current = 0, int Total = 0, s
     {
         "login" => "Procurando as aulas do curso. Se a plataforma pedir login, entre na janela do navegador.",
         "permissao" => $"Procurando seu login no {Title} já aberto. Se ele perguntar \"Permitir a depuração remota?\" (Allow remote debugging?), clique em Permitir (Allow).",
-        "navegador" => Ok ? $"Usando o {Title} que já estava aberto, " + (ExistingTab ? "na sua aba do curso. Não use nem feche essa aba até o fim; depois ela volta para a página em que estava."
-                : "numa aba nova, porque não havia aba da plataforma aberta. Não feche essa aba até o fim.")
+        "navegador" => Ok ? $"Usando o {Title} que já estava aberto, " + (ExistingTab ? "na sua aba do curso. Não use nem feche essa aba até o fim; depois ela volta para a página em que estava. Outras duas abas abrem em segundo plano para acelerar e fecham sozinhas."
+                : "numa aba nova, porque não havia aba da plataforma aberta. Não feche essa aba até o fim. Outras duas abrem em segundo plano para acelerar e fecham sozinhas.")
             : $"Não deu para usar o navegador já aberto: {Error}. Abrindo uma janela própria.",
         "modulo" => $"Módulo {Current}: {Title} ({Total} aulas).",
         "lista" => $"{Total} aulas encontradas em {Title}.",

@@ -13,6 +13,7 @@ const http = require("node:http");
 const os = require("node:os");
 const path = require("node:path");
 const cs = require("./course-scraper.js");
+const chromium = process.env.COURSE_SCRAPER_CHROMIUM;
 
 test("mediaKind", () => {
   assert.equal(cs.mediaKind("https://vz-1.b-cdn.net/abc/playlist.m3u8?token=x"), "hls");
@@ -91,6 +92,9 @@ test("parseCli", () => {
   assert.equal(o.url, "https://x/aula/1");
   assert.equal(o.aulas, "2-3");
   assert.equal(o.tempo, 5);
+  assert.equal(o.abas, 3);
+  assert.equal(cs.parseCli(["u", "--abas", "1"]).abas, 1);
+  for (const bad of ["0", "7", "2.5", "x"]) assert.throws(() => cs.parseCli(["u", "--abas", bad]));
   assert.equal(o.navegador, "msedge");
   assert.ok(o.login);
   assert.throws(() => cs.parseCli([]));
@@ -267,8 +271,11 @@ test("ponta a ponta: lista de botões, player em outra origem que exige o Refere
   const events = lines.filter((l) => l.startsWith(cs.EVENT_PREFIX)).map((l) => JSON.parse(l.slice(cs.EVENT_PREFIX.length)));
   assert.deepEqual(events.map((e) => e.tipo), ["modulo", "lista", "inicio", "aula", "aula", "fim"]);
   events.shift();
-  assert.deepEqual(events[2], { tipo: "aula", atual: 1, total: 2, ordem: 3, titulo: "Aula bloqueada", ok: false, erro: "aula bloqueada (sem acesso)", aviso: "" });
-  assert.equal(events[3].ok, true);
+  // Com várias abas, a ordem de chegada varia; a contagem segue o que já terminou.
+  assert.deepEqual(events.slice(2, 4).map((e) => e.atual), [1, 2]);
+  const [locked, opened] = events.slice(2, 4).sort((a, b) => a.ordem - b.ordem);
+  assert.deepEqual({ ...locked, atual: 0 }, { tipo: "aula", atual: 0, total: 2, ordem: 3, titulo: "Aula bloqueada", ok: false, erro: "aula bloqueada (sem acesso)", aviso: "" });
+  assert.equal(opened.ok, true);
   assert.deepEqual([events[4].ok, events[4].total, events[4].semLink, events[4].arquivo], [1, 2, [3], path.join(tmp, "eventos.json")]);
   assert.ok(!JSON.parse(fs.readFileSync(path.join(tmp, "eventos.json"), "utf8")).aulas[0].modulo);
 
@@ -365,6 +372,53 @@ test("ponta a ponta: curso em níveis com seções em sanfona e próximo módulo
     [[3, "Gateway A", "API Gateway", "/v/13/playlist.m3u8"]]);
 });
 
+test("ponta a ponta: várias abas ao mesmo tempo, sem trocar vídeos entre aulas nem baixar segmentos", { skip: !hasPlaywright() && "playwright-core não instalado" }, async (t) => {
+  // Player na própria página, sem endereço por aula, que pede a playlist com atraso: o caso mais fácil de confundir.
+  // Na 1ª vez a aula 5 recebe o vídeo da 2, e a 6 fica sem vídeo: a conferência no fim corrige.
+  const asked = {};
+  let playing = 0, most = 0, segments = 0;
+  const site = await listen((req, res) => {
+    const url = new URL(req.url, "http://x"), n = +url.searchParams.get("n");
+    if (url.pathname === "/video") {
+      asked[n] = (asked[n] || 0) + 1;
+      most = Math.max(most, ++playing);
+      setTimeout(() => {
+        playing--;
+        res.writeHead(200);
+        res.end(n === 6 && asked[n] === 1 ? "" : `/v/${n === 5 && asked[n] === 1 ? 2 : n}/playlist.m3u8`);
+      }, 400);
+    } else if (url.pathname.endsWith(".m3u8")) {
+      res.writeHead(200, { "Content-Type": "application/vnd.apple.mpegurl" });
+      res.end("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000\n720p/video.m3u8\n");
+    } else if (url.pathname.endsWith(".ts")) { segments++; res.writeHead(200); res.end("x"); }
+    else {
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      res.end(`<!doctype html><title>Aula | Curso | Escola</title><main><h1 id="h"></h1><video></video></main><aside>
+        ${["Um", "Dois", "Três", "Quatro", "Cinco", "Seis", "Sete"].map((x, i) => `<button data-n="${i + 1}"><span>Aula ${x}</span><span>00:01:00</span></button>`).join("")}</aside>
+        <script>for (const b of document.querySelectorAll("button")) b.onclick = async () => {
+          document.getElementById("h").textContent = b.querySelector("span").textContent;
+          const url = await (await fetch("/video?n=" + b.dataset.n)).text();
+          if (url) { await fetch(url); fetch(url.replace("playlist.m3u8", "seg0.ts")).catch(() => 0); }
+        }; document.querySelector("button").click();</script>`);
+    }
+  });
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "scraper-abas-"));
+  t.after(() => { site.close(); fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 }); });
+  const out = path.join(tmp, "curso.json");
+  const args = [`http://127.0.0.1:${site.address().port}/curso/x/aula`, "--headless", "--perfil", path.join(tmp, "perfil"), "--tempo", "3", "--pausa", "0", "--saida", out];
+  if (process.env.COURSE_SCRAPER_FIREFOX) args.push("--navegador", "firefox");
+  else if (chromium) args.push("--navegador", "chromium", "--executavel", chromium);
+  assert.equal(await cs.main(args), 0);
+  assert.deepEqual(JSON.parse(fs.readFileSync(out, "utf8")).aulas.map((a) => [a.ordem, new URL(a.url).pathname]),
+    [1, 2, 3, 4, 5, 6, 7].map((n) => [n, `/v/${n}/playlist.m3u8`]));
+  assert.ok(most >= 2, `no máximo ${most} aula(s) ao mesmo tempo`);
+  assert.equal(segments, 0);
+});
+
+test("repeatedMedia: aulas diferentes com o mesmo vídeo", () => {
+  assert.deepEqual(cs.repeatedMedia([{ url: "https://a/1.m3u8?t=1" }, { erro: "x" }, { url: "https://a/2.m3u8" }, { url: "https://a/1.m3u8?t=2" }]), [0, 3]);
+});
+
 test("pageModule e sameCourse", () => {
   assert.equal(cs.pageModule({ title: "Fundamentos | Microsserviços com Node | Rocketseat" }), "Fundamentos");
   assert.equal(cs.pageModule({ title: "Curso", heading: "Aula 1" }), "Aula 1");
@@ -401,7 +455,6 @@ test("userDataDir, activePort e sameSite", () => {
   assert.ok(!cs.sameSite("chrome://newtab/", "chrome://newtab/"));
 });
 
-const chromium = process.env.COURSE_SCRAPER_CHROMIUM;
 test("tabRank: aula, curso, plataforma", () => {
   const url = "https://app.escola.com/jornada/x/sala/1";
   assert.equal(cs.tabRank("https://app.escola.com/jornada/x/sala/1?t=9#a", url), 3);
@@ -443,8 +496,8 @@ test("navegador já aberto: captura na aba do curso e a devolve; sem ela, usa um
   process.env.CHROME_USER_DATA_DIR = data;
   t.after(async () => {
     if (previous === undefined) delete process.env.CHROME_USER_DATA_DIR; else process.env.CHROME_USER_DATA_DIR = previous;
-    browser.kill(); await exited;
-    player.close(); site.close(); fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 });
+    browser.kill(); await exited; // os processos filhos ainda podem gravar no perfil por um instante
+    player.close(); site.close(); fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
   });
   const portFile = path.join(data, "DevToolsActivePort");
   for (let i = 0; i < 100 && !fs.existsSync(portFile); i++) await new Promise((r) => setTimeout(r, 100));
