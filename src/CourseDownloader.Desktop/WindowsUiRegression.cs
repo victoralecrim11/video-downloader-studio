@@ -2,6 +2,7 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -109,6 +110,19 @@ internal static class WindowsUiRegression
                 var element=(FrameworkElement)window.FindName(name);
                 var bounds=element.TransformToAncestor(root).TransformBounds(new Rect(element.RenderSize));
                 Require(bounds.Width>0&&bounds.Height>0&&inside.Contains(bounds),$"Tracks control clipped at {width}x{height}: {name} {bounds} in {inside}");
+            }
+            // Campo vazio mostra o exemplo inteiro; preenchido, esconde.
+            foreach(var name in new[]{"Url","Filter","Search","ListName"})
+            {
+                var field=(TextBox)window.FindName(name);var hint=((Panel)field.Parent).Children.OfType<TextBlock>().Single(t=>t.Style==window.FindResource("Hint")&&BindingOperations.GetBinding(t,FrameworkElement.TagProperty)?.ElementName==name);
+                var text=field.Text;
+                field.Text="";Layout(window);
+                var full=new TextBlock{Text=hint.Text,FontFamily=hint.FontFamily,FontSize=hint.FontSize};full.Measure(new Size(double.PositiveInfinity,double.PositiveInfinity));
+                Require(hint.IsVisible&&hint.ActualWidth+0.6>=full.DesiredSize.Width,$"Tracks hint clipped at {width}x{height}: {name} {hint.ActualWidth} of {full.DesiredSize.Width}");
+                if(name=="Search")Save(window,$"tracks-hint-{width:0}x{height:0}");
+                field.Text="x";Layout(window);
+                Require(!hint.IsVisible,$"Tracks hint over the text: {name}");
+                field.Text=text;Layout(window);
             }
             // Os controles de uma mesma linha têm o mesmo topo e a mesma altura.
             foreach(var line in new[]{new[]{"Url","Filter","Browser","ReadButton"},new[]{"ListName","CloseButton","BuildButton"}})
