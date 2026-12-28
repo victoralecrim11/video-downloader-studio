@@ -2,6 +2,11 @@
 
 Versões publicadas do Video Downloader Studio, da mais nova para a mais antiga. Depois de cada release, o workflow **Changelog e README** acrescenta a versão aqui e atualiza o README. Números que faltam na sequência não tiveram release própria: as mudanças saíram na versão seguinte.
 
+## 1.1.70 - 28/12/2026
+
+- Adiciona a remoção automática das aulas depois da união: com MP4 único por módulo ou do curso, a pasta fica só com os vídeos unidos, e a opção "Manter também as aulas separadas" guarda os dois. ([#90](https://github.com/victoralecrim11/video-downloader-studio/pull/90))
+- Corrige o novo download de um curso já unido: módulos com MP4 em `.compilados` não são baixados de novo. ([#90](https://github.com/victoralecrim11/video-downloader-studio/pull/90))
+
 ## 1.1.69 - 28/12/2026
 
 - Acelera a captura de cursos: três aulas ao mesmo tempo, em abas de segundo plano que fecham sozinhas, e sem baixar os vídeos durante a captura ([#89](https://github.com/victoralecrim11/video-downloader-studio/pull/89))
