@@ -146,7 +146,7 @@ public partial class YouTubePanel : UserControl
     private readonly TextBox ExistingVideoId=new(){Watermark="Ex.: identificador de 11 caracteres",MinWidth=180};
     private readonly Grid PlaylistPicker=new(){ColumnDefinitions=new ColumnDefinitions("*,Auto"),ColumnSpacing=10};
     private readonly TextBlock PlaylistNotice=new(){TextWrapping=Avalonia.Media.TextWrapping.Wrap};
-    private readonly TextBlock Channel=new(){Text="Nenhuma conta conectada"};
+    private readonly TextBlock Channel=new(){Text="Nenhuma conta conectada",FontWeight=Avalonia.Media.FontWeight.SemiBold};
     private readonly WrapPanel Counters=new();
     private readonly TextBlock LimitNotice=new(){TextWrapping=Avalonia.Media.TextWrapping.Wrap,IsVisible=false};
     private readonly TextBlock Status=new(){Text="Conecte o Google para iniciar.",TextWrapping=Avalonia.Media.TextWrapping.Wrap};
@@ -388,7 +388,7 @@ public partial class YouTubePanel : UserControl
         catch(Exception ex){if(service==null)Channel.Text="Sessão não confirmada";Status.Text=(ex is Google.Apis.Auth.OAuth2.Responses.TokenResponseException?"Autorização expirada ou revogada. Use Renovar permissões, sem importar o JSON novamente.":"Não foi possível restaurar a sessão. Confira conexão ou reconecte. A fila local foi preservada.")+StillConnected();}
         finally{restoring=false;operation.Dispose();operation=null;Busy(false);RefreshCounters();}
     }
-    private string StillConnected()=>service==null?"":" O canal não foi trocado; continua conectado: "+Channel.Text;
+    private string StillConnected()=>service==null?"":" O canal não foi trocado; continua conectado: "+connectedAs;
     private async Task AcceptCredential(UserCredential credential,ProtectedOAuthStore? store,string? expected,CancellationToken token)
     {
         var candidate=new YouTubeService(new BaseClientService.Initializer{HttpClientInitializer=credential,ApplicationName="Video Downloader Studio",HttpClientFactory=GoogleLogin.Network(network)});
@@ -404,16 +404,18 @@ public partial class YouTubePanel : UserControl
                 Persist();
                 var savedQueue=disk.Read<SavedQueue>(ProtectedStudioStore.QueueName(channel.Id));
                 if(savedQueue?.Rows.Any(r=>r.ChannelId!=null&&r.ChannelId!=channel.Id)==true)throw new InvalidDataException("Fila de outro canal.");
-                store?.Activate(channel.Id,credential.Token,channel.Snippet.Title??channel.Id);
+                store?.Activate(channel.Id,credential.Token,channel.Snippet.Title??channel.Id,channel.Snippet.CustomUrl??"");
                 LoadQueue(channel.Id);
             }
             bool switched=service!=null&&channelId!=channel.Id;
             oauth?.Deactivate();service?.Dispose();
             oauth=store;service=candidate;channelId=channel.Id;accepted=true;
             RefreshAccounts();
-            Channel.Text=channel.Snippet.Title+" ("+channel.Id+") — conectado";
-            Status.Text=switched?$"Canal trocado para {channel.Snippet.Title}. A fila deste canal foi aberta; nenhum envio automático.":restoring?"Sessão restaurada. Fila recuperada; nenhum envio automático.":"Conta conectada. Sessão protegida no Linux.";
+            connectedAs=ChannelName.Label(channel.Snippet.Title,channel.Snippet.CustomUrl,channel.Id);
+            Channel.Text=ChannelName.Connected(connectedAs);ToolTip.SetTip(Channel,"ID do canal: "+channel.Id);
+            Status.Text=switched?$"Canal trocado para {connectedAs}. A fila deste canal foi aberta; nenhum envio automático.":restoring?"Sessão restaurada. Fila recuperada; nenhum envio automático.":"Conta conectada. Sessão protegida no Linux.";
             if(string.IsNullOrEmpty(credential.Token.RefreshToken))Status.Text+=" Google não forneceu token de renovação. Use Renovar permissões se precisar manter a sessão após reiniciar.";
+            await DescribeOtherAccounts(token);
             try{await RefreshCatalog(token);Status.Text+=$" {catalog.Count} playlists carregadas.";}
             catch(Exception){Status.Text+=" Não foi possível carregar as playlists; atualize a lista de playlists.";}
             try{await RefreshRemote(token);await RefreshPendingMembership(token);Persist();}
@@ -421,12 +423,28 @@ public partial class YouTubePanel : UserControl
         }
         finally{if(!accepted)candidate.Dispose();}
     }
+    // Contas salvas por versões antigas não têm o @. O canal conectado consulta o nome público das outras.
+    private async Task DescribeOtherAccounts(CancellationToken token)
+    {
+        if(disk==null||oauth==null||service==null)return;
+        try
+        {
+            var missing=ProtectedOAuthStore.Accounts(disk).Where(a=>a.ChannelId!=channelId&&string.IsNullOrEmpty(a.Handle)).Select(a=>a.ChannelId).Take(50).ToArray();
+            if(missing.Length==0)return;
+            var request=service.Channels.List("snippet");request.Id=missing;
+            var names=((await request.ExecuteAsync(token)).Items??[]).Where(c=>!string.IsNullOrWhiteSpace(c.Snippet?.CustomUrl))
+                .ToDictionary(c=>c.Id,c=>(c.Snippet.Title??c.Id,c.Snippet.CustomUrl));
+            if(names.Count>0){oauth.Describe(names);RefreshAccounts();}
+        }
+        catch(Exception){/* Só muda o texto da lista; a conta continua com o ID. */}
+    }
+    private string connectedAs="";
     private void RefreshAccounts(string? select=null)
     {
         if(disk==null)return;
         try
         {
-            SavedAccounts.ItemsSource=ProtectedOAuthStore.Accounts(disk).Select(a=>new AccountChoice(a.ChannelId,(string.IsNullOrWhiteSpace(a.Title)?a.ChannelId:a.Title+" ("+a.ChannelId+")"))).OrderBy(a=>a.Label).ToList();
+            SavedAccounts.ItemsSource=ProtectedOAuthStore.Accounts(disk).Select(a=>new AccountChoice(a.ChannelId,ChannelName.Label(a.Title,a.Handle,a.ChannelId))).OrderBy(a=>a.Label).ToList();
             SavedAccounts.SelectedValue=select??(string.IsNullOrEmpty(channelId)?ProtectedOAuthStore.Load(disk)?.ChannelId:channelId);
         }
         catch{Status.Text="Não foi possível ler as contas salvas. As filas foram preservadas.";}
@@ -452,7 +470,7 @@ public partial class YouTubePanel : UserControl
     private bool OtherChannelSelected()
     {
         if(service==null||PendingChannel==null)return false;
-        Status.Text="O canal selecionado ainda não está conectado. Clique em Trocar canal, ou selecione de novo o canal conectado: "+Channel.Text;
+        Status.Text="O canal selecionado ainda não está conectado. Clique em Trocar canal, ou selecione de novo o canal conectado: "+connectedAs;
         return true;
     }
     private async void ConnectClick(object sender,RoutedEventArgs e)
@@ -1104,7 +1122,7 @@ public partial class YouTubePanel : UserControl
         var privacy=((ComboBoxItem)Privacy.SelectedItem).Tag.ToString()!;
         var mode=PlaylistMode.SelectedIndex;var name=mode==3?(ExistingPlaylists.SelectedItem as PlaylistChoice)?.Id??"":(PlaylistName.Text??"").Trim();var kids=Audience.SelectedIndex==1;
         if(mode==3&&string.IsNullOrWhiteSpace(name)){Status.Text="Selecione uma playlist existente e atualize a lista se necessário.";return;}
-        if(!await Confirm($"Enviar {selected.Count} vídeos autorizados para {Channel.Text}? Visibilidade: {privacy}. Confira se já existem no canal.","Confirmar publicação"))return;
+        if(!await Confirm($"Enviar {selected.Count} vídeos autorizados para {connectedAs}? Visibilidade: {privacy}. Confira se já existem no canal.","Confirmar publicação"))return;
         operation=new();Busy(true);
         var token=operation.Token;
         string? stopped=null;
@@ -1395,11 +1413,15 @@ public partial class YouTubePanel : UserControl
                 new ProtectedOAuthStore(disk,secrets).Activate(id,new TokenResponse{AccessToken=id,RefreshToken="refresh-"+id,ExpiresInSeconds=3600,IssuedUtc=DateTime.UtcNow.AddHours(id=="channel-expired"?-3:0)},"Title "+id);
             RefreshAccounts();Wait(RestoreConnection());
             if(channelId!="channel-a"||catalog.Count!=3||catalog.Any(p=>!p.Id.StartsWith("channel-a")))throw new InvalidOperationException("Saved channel was not restored: "+Status.Text);
+            // As contas que não estão conectadas também mostram o @, sem perder a própria credencial.
+            if(!SavedAccounts.ItemsSource!.Cast<AccountChoice>().Select(a=>a.Label).SequenceEqual(new[]{"a","b","expired"}.Select(x=>$"@handle-channel-{x} — Title channel-{x}"))||
+                ProtectedOAuthStore.Accounts(disk).Any(a=>!a.TokenJson.Contains("refresh-"+a.ChannelId))||ProtectedOAuthStore.Load(disk)?.ChannelId!="channel-a")
+                throw new InvalidOperationException("Saved channels must show their handle: "+string.Join(" | ",SavedAccounts.ItemsSource!.Cast<AccountChoice>().Select(a=>a.Label)));
             // Escolher outro canal e atualizar as playlists precisa trocar o canal.
             SavedAccounts.SelectedValue="channel-b";
             if(!OtherChannelSelected())throw new InvalidOperationException("Publishing must be refused while another channel is selected.");
             Wait(ReloadPlaylists());
-            if(channelId!="channel-b"||PendingChannel!=null||catalog.Count!=3||catalog.Any(p=>!p.Id.StartsWith("channel-b"))||ProtectedOAuthStore.Load(disk)?.ChannelId!="channel-b"||!Channel.Text!.Contains("channel-b"))
+            if(channelId!="channel-b"||PendingChannel!=null||catalog.Count!=3||catalog.Any(p=>!p.Id.StartsWith("channel-b"))||ProtectedOAuthStore.Load(disk)?.ChannelId!="channel-b"||Channel.Text!="Conectado como: @handle-channel-b — Title channel-b")
                 throw new InvalidOperationException("Refreshing playlists did not switch to the selected channel: "+Status.Text);
             // Sessão expirada: continua no canal atual, avisa e mantém a escolha para Renovar permissões.
             SavedAccounts.SelectedValue="channel-expired";
