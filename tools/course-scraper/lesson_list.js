@@ -131,7 +131,7 @@
       heading: clean(document.querySelector("h1")?.innerText),
       // Só conta como player um <video> ou um iframe de serviço de vídeo (não banners de cookies etc.).
       player: !!document.querySelector("video") || [...document.querySelectorAll("iframe[src]")].some((f) =>
-        /mediadelivery\.net|b-cdn\.net|vimeo\.com|youtube(-nocookie)?\.com|pandavideo|wistia|jwplayer|vdocipher|cloudflarestream|mux\.com|vturb|scaleup|spotlightr|kinescope|brightcove|kaltura/i.test(f.getAttribute("src") || "")),
+        /mediadelivery\.net|b-cdn\.net|vimeo\.com|youtube(-nocookie)?\.com|pandavideo|wistia|jwplayer|vdocipher|cloudflarestream|mux\.com|vturb|scaleup|spotlightr|kinescope|brightcove|kaltura|dailymotion|loom\.com|streamable|vidyard|sproutvideo|drive\.google\.com/i.test(f.getAttribute("src") || "")),
       locked: /desbloquear agora|assine para assistir|conte[uú]do bloqueado/i.test((document.querySelector("main") || document.body).innerText || ""),
       aulas: aulas.map((a, i) => ({ ...a, titulo: a.titulo || "Aula " + (i + 1) })),
     };
