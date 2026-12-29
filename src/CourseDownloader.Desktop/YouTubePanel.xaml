@@ -29,14 +29,14 @@
           <DataGridCheckBoxColumn.ElementStyle><Style TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}"><Setter Property="HorizontalAlignment" Value="Center"/><Setter Property="VerticalAlignment" Value="Center"/><Setter Property="IsHitTestVisible" Value="False"/><Setter Property="Focusable" Value="False"/></Style></DataGridCheckBoxColumn.ElementStyle>
           <DataGridCheckBoxColumn.EditingElementStyle><Style TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}"><Setter Property="HorizontalAlignment" Value="Center"/><Setter Property="VerticalAlignment" Value="Center"/></Style></DataGridCheckBoxColumn.EditingElementStyle>
         </DataGridCheckBoxColumn>
-        <DataGridTextColumn Header="Ordem" Binding="{Binding Ordem, Mode=OneWay}" Width="62" IsReadOnly="True"/>
-        <DataGridTextColumn Header="Vídeo" Binding="{Binding Title}" Width="2*" MinWidth="160"/>
-        <DataGridTextColumn Header="Módulo" Binding="{Binding Module}" Width="*" MinWidth="90"/>
-        <DataGridTextColumn Header="Duração" Binding="{Binding DurationText, Mode=OneWay}" Width="85" IsReadOnly="True"/><DataGridTextColumn Header="Situação" Binding="{Binding Status, Mode=OneWay}" Width="170" IsReadOnly="True"/>
+        <DataGridTextColumn ElementStyle="{StaticResource GridCellText}" Header="Ordem" Binding="{Binding Ordem, Mode=OneWay}" Width="62" IsReadOnly="True"/>
+        <DataGridTextColumn ElementStyle="{StaticResource GridCellText}" Header="Vídeo" Binding="{Binding Title}" Width="2*" MinWidth="160"/>
+        <DataGridTextColumn ElementStyle="{StaticResource GridCellText}" Header="Módulo" Binding="{Binding Module}" Width="*" MinWidth="90"/>
+        <DataGridTextColumn ElementStyle="{StaticResource GridCellText}" Header="Duração" Binding="{Binding DurationText, Mode=OneWay}" Width="85" IsReadOnly="True"/><DataGridTextColumn ElementStyle="{StaticResource GridCellText}" Header="Situação" Binding="{Binding Status, Mode=OneWay}" Width="170" IsReadOnly="True"/>
         <DataGridTemplateColumn Header="Upload" Width="115" IsReadOnly="True"><DataGridTemplateColumn.CellTemplate><DataTemplate><Grid Margin="4"><ProgressBar Minimum="0" Maximum="100" Value="{Binding Percent, Mode=OneWay}" Height="18"/><Border Background="{DynamicResource StudioSurface}" CornerRadius="3" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="4,0"><TextBlock Foreground="{DynamicResource StudioText}" Text="{Binding PercentText, Mode=OneWay}" FontSize="11"/></Border></Grid></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
-        <DataGridTextColumn Header="Velocidade" Binding="{Binding Speed, Mode=OneWay}" Width="100" IsReadOnly="True"/>
-        <DataGridTextColumn Header="Restante" Binding="{Binding Remaining, Mode=OneWay}" Width="85" IsReadOnly="True"/>
-        <DataGridTextColumn Header="Playlist" Binding="{Binding PlaylistStatus, Mode=OneWay}" Width="125" IsReadOnly="True"/><DataGridTextColumn Header="Detalhes" Binding="{Binding Detail, Mode=OneWay}" Width="200" IsReadOnly="True"/>
+        <DataGridTextColumn ElementStyle="{StaticResource GridCellText}" Header="Velocidade" Binding="{Binding Speed, Mode=OneWay}" Width="100" IsReadOnly="True"/>
+        <DataGridTextColumn ElementStyle="{StaticResource GridCellText}" Header="Restante" Binding="{Binding Remaining, Mode=OneWay}" Width="85" IsReadOnly="True"/>
+        <DataGridTextColumn ElementStyle="{StaticResource GridCellText}" Header="Playlist" Binding="{Binding PlaylistStatus, Mode=OneWay}" Width="125" IsReadOnly="True"/><DataGridTextColumn ElementStyle="{StaticResource GridCellText}" Header="Detalhes" Binding="{Binding Detail, Mode=OneWay}" Width="200" IsReadOnly="True"/>
       </DataGrid.Columns>
     </DataGrid>
     <ScrollViewer Grid.Row="3" x:Name="StatusScroll" MaxHeight="130" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,8,0,0"><StackPanel>

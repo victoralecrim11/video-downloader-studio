@@ -152,17 +152,19 @@
         <DataGridTemplateColumn x:Name="MoveColumn" Width="30" MinWidth="30" CanUserResize="False" CanUserSort="False" IsReadOnly="True"><DataGridTemplateColumn.CellTemplate><DataTemplate>
           <Border Background="Transparent" Cursor="SizeNS" ToolTip="{x:Static core:LessonOrder.HandleTip}"><TextBlock Text="{x:Static core:LessonOrder.HandleText}" FontSize="17" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
         </DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
-        <DataGridTextColumn Header="Ordem" Binding="{Binding Ordem, UpdateSourceTrigger=PropertyChanged}" Width="64"/>
-        <DataGridTextColumn x:Name="TitleColumn" Header="Nome da aula" Binding="{Binding Titulo, UpdateSourceTrigger=PropertyChanged}" Width="3*" MinWidth="190"/>
-        <DataGridTextColumn x:Name="ModuleColumn" Header="Módulo da aula" Binding="{Binding Modulo, UpdateSourceTrigger=PropertyChanged}" Width="*" MinWidth="100"/><DataGridTextColumn x:Name="UrlColumn" Header="URL" Visibility="Collapsed" Binding="{Binding Url, UpdateSourceTrigger=PropertyChanged}" Width="*"/>
-        <DataGridTextColumn Header="Situação" Binding="{Binding Status, Mode=OneWay}" Width="190" IsReadOnly="True"><DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="ToolTip" Value="{Binding Status}"/><Setter Property="TextTrimming" Value="CharacterEllipsis"/></Style></DataGridTextColumn.ElementStyle></DataGridTextColumn>
+        <DataGridTextColumn ElementStyle="{StaticResource GridCellText}" Header="Ordem" Binding="{Binding Ordem, UpdateSourceTrigger=PropertyChanged}" Width="64"/>
+        <DataGridTextColumn ElementStyle="{StaticResource GridCellText}" x:Name="TitleColumn" Header="Nome da aula" Binding="{Binding Titulo, UpdateSourceTrigger=PropertyChanged}" Width="3*" MinWidth="190"/>
+        <DataGridTextColumn ElementStyle="{StaticResource GridCellText}" x:Name="ModuleColumn" Header="Módulo da aula" Binding="{Binding Modulo, UpdateSourceTrigger=PropertyChanged}" Width="*" MinWidth="100"/><DataGridTextColumn ElementStyle="{StaticResource GridCellText}" x:Name="UrlColumn" Header="URL" Visibility="Collapsed" Binding="{Binding Url, UpdateSourceTrigger=PropertyChanged}" Width="*"/>
+        <DataGridTextColumn Header="Situação" Binding="{Binding Status, Mode=OneWay}" Width="190" IsReadOnly="True"><DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="Margin" Value="2,0"/><Setter Property="VerticalAlignment" Value="Center"/><Setter Property="ToolTip" Value="{Binding Status}"/><Setter Property="TextTrimming" Value="CharacterEllipsis"/></Style></DataGridTextColumn.ElementStyle></DataGridTextColumn>
         <DataGridTemplateColumn Header="Progresso" Width="115" IsReadOnly="True">
           <DataGridTemplateColumn.CellTemplate><DataTemplate>
-            <Grid Margin="5,3"><ProgressBar Minimum="0" Maximum="100" Value="{Binding PercentValue, Mode=OneWay}" IsIndeterminate="{Binding Indeterminate, Mode=OneWay}" Height="17" VerticalAlignment="Center"/><Border Background="{DynamicResource StudioSurface}" CornerRadius="3" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="4,0"><TextBlock Text="{Binding PercentText, Mode=OneWay}" FontSize="11"/></Border></Grid>
+            <!-- Without a percentage there is only the dash, in the colour of the row: no bar and no box behind it. -->
+            <Grid Margin="5,3"><ProgressBar x:Name="Bar" Visibility="Hidden" Minimum="0" Maximum="100" Value="{Binding PercentValue, Mode=OneWay}" Height="17" VerticalAlignment="Center"/><Border x:Name="Box" CornerRadius="3" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="4,0"><TextBlock x:Name="Label" Text="{Binding PercentText, Mode=OneWay}" FontSize="11"/></Border></Grid>
+            <DataTemplate.Triggers><DataTrigger Binding="{Binding HasPercent, Mode=OneWay}" Value="True"><Setter TargetName="Bar" Property="Visibility" Value="Visible"/><Setter TargetName="Box" Property="Background" Value="{DynamicResource StudioSurface}"/><Setter TargetName="Label" Property="Foreground" Value="{DynamicResource StudioText}"/></DataTrigger></DataTemplate.Triggers>
           </DataTemplate></DataGridTemplateColumn.CellTemplate>
         </DataGridTemplateColumn>
-        <DataGridTextColumn x:Name="SpeedColumn" Header="Velocidade" Visibility="Collapsed" Binding="{Binding SpeedText, Mode=OneWay}" Width="100" IsReadOnly="True"/>
-        <DataGridTextColumn x:Name="EtaColumn" Header="Restante" Visibility="Collapsed" Binding="{Binding EtaText, Mode=OneWay}" Width="90" IsReadOnly="True"/>
+        <DataGridTextColumn ElementStyle="{StaticResource GridCellText}" x:Name="SpeedColumn" Header="Velocidade" Visibility="Collapsed" Binding="{Binding SpeedText, Mode=OneWay}" Width="100" IsReadOnly="True"/>
+        <DataGridTextColumn ElementStyle="{StaticResource GridCellText}" x:Name="EtaColumn" Header="Restante" Visibility="Collapsed" Binding="{Binding EtaText, Mode=OneWay}" Width="90" IsReadOnly="True"/>
       </DataGrid.Columns>
     </DataGrid>
     <Border Grid.Row="4" x:Name="DropLine" Height="3" VerticalAlignment="Top" IsHitTestVisible="False" Visibility="Collapsed" Background="{DynamicResource StudioActionBlue}"/>

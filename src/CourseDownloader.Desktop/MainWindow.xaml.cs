@@ -30,7 +30,7 @@ public sealed class LessonRow(Lesson lesson) : INotifyPropertyChanged
     public string EtaText => eta.HasValue ? eta.Value.ToString(@"hh\:mm\:ss") : "—";
     public double? BytesPerSecond => speed;
     public TimeSpan? Eta => eta;
-    public bool Indeterminate => (Status == "Baixando..." || LiveStreams.IsRecordingStatus(Status) || Status == LiveStreams.SavingStatus) && !percent.HasValue;
+    public bool HasPercent => percent.HasValue;
     public static string FormatSpeed(double? value) => value is not { } b ? "—" :
         b >= 1048576 ? $"{b / 1048576:0.##} MB/s" : $"{b / 1024:0.##} KB/s";
     public void UpdateTelemetry(DownloadTelemetry sample)
@@ -46,7 +46,7 @@ public sealed class LessonRow(Lesson lesson) : INotifyPropertyChanged
     }
     private void NotifyTelemetry()
     {
-        foreach (var name in new[] { nameof(PercentValue), nameof(PercentText), nameof(SpeedText), nameof(EtaText), nameof(Indeterminate) })
+        foreach (var name in new[] { nameof(PercentValue), nameof(PercentText), nameof(SpeedText), nameof(EtaText), nameof(HasPercent) })
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
     }
     private string status = "Na fila";
@@ -1073,8 +1073,24 @@ public partial class MainWindow : Window
         var cell = LessonGrid.Columns[6].GetCellContent(rows[0])
             ?? throw new InvalidOperationException("Progress cell was not rendered.");
         var bar = FindProgressBar(cell) ?? throw new InvalidOperationException("ProgressBar missing.");
+        rows[0].Status = rows[1].Status = "Baixando...";
+        Dispatcher.Invoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, new Action(() => { }));
+        if (bar.IsVisible) throw new InvalidOperationException("Progress bar shown without a percentage.");
         rows[0].UpdateTelemetry(new DownloadTelemetry(42, 1048576, TimeSpan.FromSeconds(10)));
         Dispatcher.Invoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, new Action(() => { }));
+        if (!bar.IsVisible) throw new InvalidOperationException("Progress bar hidden with a percentage.");
+        var telemetryShown = ShowDetails.IsChecked; var themeBefore = ThemeToggle.IsChecked == true;
+        try
+        {
+            ShowDetails.IsChecked = true;
+            LessonGrid.UnselectAllCells(); LessonGrid.SelectedItems.Add(rows[1]);
+            foreach (var dark in new[] { false, true })
+            {
+                ApplyTheme(dark);
+                WindowsUiRegression.VerifyCellText(this, LessonGrid, SpeedColumn, dark ? "progresso-escuro" : "progresso-claro");
+            }
+        }
+        finally { ApplyTheme(themeBefore); LessonGrid.UnselectAllCells(); ShowDetails.IsChecked = telemetryShown; rows[0].Status = rows[1].Status = "Na fila"; UpdateLayout(); }
         if (Math.Abs(bar.Value - 42) > 0.01)
             throw new InvalidOperationException("Progress binding did not update.");
         var testRoot = Path.Combine(Path.GetTempPath(), "course-studio-ui-" + Guid.NewGuid().ToString("N"));

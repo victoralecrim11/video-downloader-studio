@@ -65,6 +65,27 @@ internal static class WindowsUiRegression
         using var output=File.Create(Path.Combine(folder,name+".png"));
         encoder.Save(output);
     }
+    /// <summary>Tabela: o texto de cada coluna fica no meio da altura da linha, e não encostado no topo.</summary>
+    internal static void VerifyCellText(Window window,DataGrid grid,DataGridColumn last,string name)
+    {
+        Layout(window);
+        grid.ScrollIntoView(grid.Items[0],last);
+        Layout(window);
+        var measured=0;
+        foreach(var column in grid.Columns.OfType<DataGridTextColumn>())
+            foreach(var item in grid.Items)
+            {
+                if(column.GetCellContent(item) is not TextBlock text||text.ActualHeight<=0)continue;
+                DependencyObject parent=text;
+                while(parent is not null and not DataGridCell)parent=VisualTreeHelper.GetParent(parent);
+                if(parent is not DataGridCell cell)continue;
+                var middle=text.TranslatePoint(new Point(0,text.ActualHeight/2),cell).Y;
+                Require(Math.Abs(middle-cell.ActualHeight/2)<=1.5&&text.ActualHeight<cell.ActualHeight-4,$"Text of column {column.Header} is not centered: {middle:0.#} of {cell.ActualHeight:0.#}");
+                measured++;
+            }
+        Require(measured>0&&last.GetCellContent(grid.Items[0])!=null,"No table text measured.");
+        Save(window,name);
+    }
     /// <summary>Janela de captura: botões do rodapé alinhados, com a mesma altura e, como os campos, inteiros dentro da margem.</summary>
     internal static void VerifyCapture(Window window,bool dark)
     {
