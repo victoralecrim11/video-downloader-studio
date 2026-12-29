@@ -758,7 +758,8 @@ public sealed partial class StudioWindow : Window
     private static Task RunSync(Action action) { action(); return Task.CompletedTask; }
     private void Refresh()
     {
-        StudioCounters.Render(counters,$"Aulas: {rows.Count} | Selecionadas: {list.SelectedItems.Count} | Ativas: {rows.Count(r=>r.State=="Baixando"||LiveStreams.IsRecordingStatus(r.State))} | Concluídas/locais: {rows.Count(r => r.Percent == 100)} | Falhas: {rows.Count(r => r.State.StartsWith("Falhou",StringComparison.Ordinal))} | Pausadas: {rows.Count(r=>r.State=="Pausado")}");
+        StudioCounters.Render(counters,$"Aulas: {rows.Count} | Selecionadas: {list.SelectedItems.Count} | Ativas: {rows.Count(r=>r.State=="Baixando"||LiveStreams.IsRecordingStatus(r.State))} | Concluídas/locais: {rows.Count(r => r.Percent == 100)} | Falhas: {rows.Count(r => FailureReport.IsFailure(r.State))} | Pausadas: {rows.Count(r=>r.State=="Pausado")}",
+            part=>part.StartsWith("Falhas")?FailureReport.Downloads(rows.Select(r=>(r.Order,r.Title,r.State))):null);
         totalProgress.Value = rows.Count == 0 ? 0 : rows.Average(r => r.Percent);
         FitTextColumns();
     }
@@ -1272,8 +1273,7 @@ public sealed partial class StudioWindow : Window
                 catch(OperationCanceledException){row.Update("Cancelado");}
                 catch(Exception ex)
                 {
-                    var reason=ex is IOException or FormatException?ex.Message.ReplaceLineEndings(" "):"";
-                    row.Update(reason.Length==0?"Falhou":"Falhou: "+(reason.Length>300?reason[..300]+"…":reason));
+                    row.Update(FailureReport.Status(ex));
                 }
                 finally{gates.Remove(row);gate.Dispose();Refresh();}
             }
@@ -1674,6 +1674,13 @@ public sealed partial class StudioWindow : Window
         if(list.Columns.Count!=9||urlColumn?.IsVisible!=false||batchSettings?.IsExpanded!=false||courseSettings?.HorizontalContentAlignment!=HorizontalAlignment.Stretch)throw new InvalidOperationException("Library layout regression.");
         SetManifest(CourseManifest.FromText("Aula A | https://example.com/a.m3u8\nAula B | https://example.com/b.m3u8","Synthetic"));
         if(emptyLibrary.IsVisible||rows.Count!=2||Snapshot().Aulas[1].Ordem!=2)throw new InvalidOperationException("Importação da interface falhou.");
+        string? FailureTip()=>counters.Children.OfType<Border>().Select(StudioCounters.Tip).SingleOrDefault(t=>t!=null);
+        Refresh();var firstChip=counters.Children[0];
+        if(FailureTip()!=null)throw new InvalidOperationException("Failure notice shown without failures.");
+        rows[1].Update(FailureReport.Status(DownloadFailures.ForStatus(403,false)));Refresh();
+        if(FailureTip()?.Contains("HTTP 403")!=true||counters.Children[0]!=firstChip)throw new InvalidOperationException("Failure notice missing in the download totals.");
+        rows[1].Update("Aguardando");Refresh();
+        if(FailureTip()!=null)throw new InvalidOperationException("Failure notice kept after the failure was cleared.");
         VerifyLessonOrder(UpdateLayout);
         if(removeDuplicateUrls.IsChecked!=true||!removeDuplicateUrls.IsVisible)throw new InvalidOperationException("Opção de remover links repetidos ausente.");
         var pasted=paste.Text;paste.Text="https://example.com/a.m3u8\nhttps://example.com/a.m3u8\nhttps://example.com/b.m3u8";ImportPaste();paste.Text=pasted;

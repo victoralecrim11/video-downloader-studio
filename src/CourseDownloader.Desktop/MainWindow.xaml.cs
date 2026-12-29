@@ -1079,6 +1079,11 @@ public partial class MainWindow : Window
         rows[0].UpdateTelemetry(new DownloadTelemetry(42, 1048576, TimeSpan.FromSeconds(10)));
         Dispatcher.Invoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, new Action(() => { }));
         if (!bar.IsVisible) throw new InvalidOperationException("Progress bar hidden with a percentage.");
+        if (FailureTip() != null) throw new InvalidOperationException("Failure notice shown without failures.");
+        rows[1].Status = FailureReport.Status(DownloadFailures.ForStatus(403, false)); RefreshMetrics(); AddSummary(" | aviso");
+        if (FailureTip()?.Contains("HTTP 403") != true || Metrics.ToolTip is not System.Windows.Controls.TextBlock || Summary.ToolTip is not System.Windows.Controls.TextBlock || Summary.Inlines.Count < 6)
+            throw new InvalidOperationException("Failure notice missing in the download totals.");
+        rows[1].Status = "Baixando..."; RefreshMetrics();
         var telemetryShown = ShowDetails.IsChecked; var themeBefore = ThemeToggle.IsChecked == true;
         try
         {
@@ -1791,21 +1796,20 @@ public partial class MainWindow : Window
                 catch (Exception ex)
                 {
                     // O motivo fica visível na coluna Situação (e no tooltip), não só "falhou".
-                    var reason = ex is IOException or FormatException or FileNotFoundException ? ex.Message.ReplaceLineEndings(" ") : "";
-                    row.Status = reason.Length == 0 ? "Falhou - tente novamente" : "Falhou: " + (reason.Length > 300 ? reason[..300] + "…" : reason);
+                    row.Status = FailureReport.Status(ex);
                     row.ResetTelemetry();
                 }
                 finally { RefreshMetrics(); }
             }, token);
             var remainingWorkspaces = PruneWorkspaces(manifest, root, direct);
             RefreshMetrics();
-            Summary.Text += WorkspaceNotice(remainingWorkspaces);
-            if (historyFailures > 0) Summary.Text += $" | {historyFailures} links não puderam ser salvos no histórico.";
+            AddSummary(WorkspaceNotice(remainingWorkspaces));
+            if (historyFailures > 0) AddSummary($" | {historyFailures} links não puderam ser salvos no histórico.");
             if (mode != CompilationMode.Separate && !token.IsCancellationRequested)
             {
                 if (rows.All(r => DownloadStatus.IsCompleted(r.Status) || r.Status.StartsWith("Já existe")))
                     await CompileFiles(manifest,root,direct,mode,height,token);
-                else Summary.Text += " | " + UnitedDownloads.PendingNotice;
+                else AddSummary(" | " + UnitedDownloads.PendingNotice);
             }
         }
         catch (OperationCanceledException) { Summary.Text = "Operação cancelada. MP4 concluídos preservados."; }
@@ -1823,11 +1827,20 @@ public partial class MainWindow : Window
     private static string WorkspaceNotice(int remaining) => remaining == 0 ? "" :
         $" | {remaining} pasta(s) .incompletos mantida(s): fragmentos pendentes ou limpeza bloqueada.";
 
+    // Trocar Text apagaria as cores dos totais; o aviso entra depois deles.
+    private void AddSummary(string text) { if (text.Length > 0) Summary.Inlines.Add(new System.Windows.Documents.Run(text)); }
+    private string? FailureTip() => FailureReport.Downloads(rows.Select(r => (r.Ordem, r.Titulo, r.Status)));
+    /// <summary>Passar o cursor nos totais mostra quais vídeos falharam e por quê; sem falhas, nada aparece.</summary>
+    private void FailureTipOpening(object sender, System.Windows.Controls.ToolTipEventArgs e)
+    {
+        if (FailureTip() is { } text && ((FrameworkElement)sender).ToolTip is System.Windows.Controls.TextBlock tip) tip.Text = text;
+        else e.Handled = true;
+    }
     private void RefreshMetrics()
     {
         int done = rows.Count(r => DownloadStatus.IsCompleted(r.Status));
         int skipped = rows.Count(r => r.Status.StartsWith("Já existe"));
-        int failed = rows.Count(r => r.Status.StartsWith("Falhou"));
+        int failed = rows.Count(r => FailureReport.IsFailure(r.Status));
         int canceled = rows.Count(r => r.Status == "Cancelado");
         int paused = rows.Count(r => r.Status == "Pausado");
         var active = rows.Where(r => r.Status == "Baixando..." || LiveStreams.IsRecordingStatus(r.Status)).ToArray();

@@ -447,6 +447,7 @@ await UnitedDownloadsTests.RunAsync(Check);
 await LiveStreamTests.RunAsync(Check);
 await HeaderProbeTests.RunAsync(Check);
 DownloadFailureTests.Run(Check);
+FailureReportTests.Run(Check);
 SearchAndPackageTests.Run(Check);
 await PageSourceTests.RunAsync(Check);
 Console.WriteLine($"{count} testes passaram.");
