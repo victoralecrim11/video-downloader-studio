@@ -2,7 +2,7 @@
   "name": "video-downloader-course-scraper",
   "version": "1.0.0",
   "private": true,
-  "description": "Captura a lista de aulas e os links HLS/DASH de um curso e gera o JSON do Video Downloader Studio.",
+  "description": "Captura a lista de aulas e os vídeos (HLS, DASH, arquivo direto ou player de hospedagem) de um curso e gera o JSON do Video Downloader Studio.",
   "main": "course-scraper.js",
   "bin": { "course-scraper": "course-scraper.js" },
   "scripts": {

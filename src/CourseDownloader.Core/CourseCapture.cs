@@ -448,7 +448,7 @@ public static class CourseCapture
                 {
                     3 when options.Catalog => "Não encontrei a lista de aulas nesta página. Use o endereço da página do curso que mostra os módulos e as aulas. Se o site só mostra a lista depois do login, entre na janela do navegador que abre durante a leitura. Se usou o filtro, confira o nome.",
                     3 => "A lista de aulas não apareceu. Use o endereço da página do curso (a que mostra os módulos) ou de uma aula com a lista visível.",
-                    4 => "Nenhuma aula teve link capturado (sem acesso ou player sem HLS/DASH).",
+                    4 => "Nenhuma aula teve link capturado (sem acesso, vídeo protegido por DRM ou player não reconhecido).",
                     _ => "A captura falhou (código " + process.ExitCode + ")." + (lines.Length > 0 ? " " + lines[^1] : "")
                 });
             }

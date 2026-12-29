@@ -25,7 +25,32 @@ test("mediaKind", () => {
   assert.equal(cs.mediaKind("blob:https://x/abc"), null);
 });
 
+test("directKind: só o arquivo pedido pelo próprio <video>", () => {
+  assert.equal(cs.directKind("https://cdn.x/aula.mp4?token=1", true), "video");
+  assert.equal(cs.directKind("https://cdn.x/aula.webm", true), "video");
+  assert.equal(cs.directKind("https://cdn.x/chunk-1.mp4", false, "video/mp4"), null); // pedaço pedido por script
+  assert.equal(cs.directKind("https://cdn.x/arquivo?id=1", true), null); // sem extensão: espera o Content-Type
+  assert.equal(cs.directKind("https://cdn.x/arquivo?id=1", true, "video/mp4"), "video");
+  assert.equal(cs.directKind("https://cdn.x/seg.ts", true, "video/mp2t"), null);
+  assert.equal(cs.directKind("https://cdn.x/som", true, "audio/mpeg"), null);
+  assert.equal(cs.directKind("blob:https://x/abc", true, "video/mp4"), null);
+});
+
+test("embedSource: players que o Studio baixa pelo endereço", () => {
+  for (const host of ["www.youtube.com", "www.youtube-nocookie.com"])
+    assert.deepEqual(cs.embedSource(`https://${host}/embed/aqz-KE-bpKQ?rel=0`), { url: "https://www.youtube.com/watch?v=aqz-KE-bpKQ", kind: "youtube" });
+  assert.deepEqual(cs.embedSource("https://player.vimeo.com/video/76979871?h=8272103f6e#t=1"), { url: "https://player.vimeo.com/video/76979871?h=8272103f6e", kind: "pagina" });
+  assert.equal(cs.embedSource("https://www.loom.com/embed/43d05f362f734614a2e81b4694a3a523").kind, "pagina");
+  for (const other of ["https://www.youtube.com/embed/videoseries?list=PL1", "https://www.youtube.com/live_chat?v=aqz-KE-bpKQ", "https://player.vimeo.com/api/x",
+    "https://iframe.mediadelivery.net/embed/1/2", "https://player.vimeo.com.evil.test/video/1", "https://players.brightcove.net/1/x_default/index.html", "about:blank"])
+    assert.equal(cs.embedSource(other), null, other);
+});
+
 test("sameMediaPath", () => {
+  assert.ok(cs.sameMediaPath("https://a/v.mp4?id=1", "https://a/v.mp4?id=2"));
+  assert.ok(cs.sameMediaPath("https://a/video?id=1&token=x", "https://a/video?token=y&id=1"));
+  assert.ok(!cs.sameMediaPath("https://a/video?id=1", "https://a/video?id=2"));
+  assert.ok(!cs.sameMediaPath("https://www.youtube.com/watch?v=a", "https://www.youtube.com/watch?v=b"));
   assert.ok(cs.sameMediaPath("https://a/x/p.m3u8?token=1", "https://a/x/p.m3u8?token=2"));
   assert.ok(!cs.sameMediaPath("https://a/x/p.m3u8", "https://a/y/p.m3u8"));
 });
@@ -48,6 +73,7 @@ test("pickHeaders", () => {
 test("tokenExpiry", () => {
   assert.equal(cs.tokenExpiry("https://a/p.m3u8?token=x&expires=1798000000").getUTCFullYear(), 2026);
   assert.equal(cs.tokenExpiry("https://a/p.m3u8?expires=abc"), null);
+  assert.equal(cs.tokenExpiry("https://s3/a.mp4?X-Amz-Date=20261229T230000Z&X-Amz-Expires=7200").toISOString(), "2026-12-30T01:00:00.000Z");
 });
 
 test("courseFromTitle", () => {
@@ -287,6 +313,51 @@ test("ponta a ponta: lista de botões, player em outra origem que exige o Refere
   assert.equal(await cs.main([...eventsPage, "--somente-lista", "--login"]), 3);
   // Com --login numa aula de verdade (player Bunny-like), segue normalmente.
   assert.equal(await cs.main([...base, "--somente-lista", "--login", "--tempo-lista", "5"]), 0);
+});
+
+test("ponta a ponta: arquivo direto, players incorporados e DRM", { skip: !hasPlaywright() && "playwright-core não instalado" }, async (t) => {
+  const lessons = ["Arquivo MP4", "Sem extensão", "Com redirecionamento", "Várias qualidades", "YouTube", "Vimeo", "HLS com pedaços MP4", "Protegido", "Só texto"];
+  const media = (n) => ({
+    1: `<video src="/fundo.mp4" autoplay loop width="900" height="500"></video><video src="/v/1.mp4?token=a" controls width="640" height="360"></video>`,
+    2: `<video src="/arquivo?id=2" controls width="640" height="360"></video>`,
+    3: `<video src="/ir/3" controls width="640" height="360"></video>`,
+    4: `<video controls width="640" height="360"><source src="/v/4-360.mp4" size="360"><source src="/v/4-1080.mp4" size="1080"></video>`,
+    5: `<iframe src="https://www.youtube-nocookie.com/embed/aqz-KE-bpKQ?rel=0"></iframe>`,
+    6: `<iframe src="https://player.vimeo.com/video/0?h=8272103f6e"></iframe>`, // vídeo que não existe: com internet, um de verdade pediria a própria playlist
+    7: `<video src="/previa.mp4" width="640" height="360"></video><script>setTimeout(() => fetch("/v/7/master.m3u8").then(() => fetch("/v/7/init.mp4")), 1500)</script>`,
+    8: `<video></video><script>fetch("/v/8/master.m3u8")</script>`,
+    9: `<p>Leitura</p>`,
+  })[n];
+  const site = await listen((req, res) => {
+    const file = req.url.split("?")[0], n = +(/^\/curso\/aula\/(\d)/.exec(file) || [])[1];
+    const send = (type, body) => { res.writeHead(200, { "Content-Type": type }); res.end(body); };
+    if (n) return send("text/html; charset=utf-8", `<!doctype html><title>Aula | Mistura | Escola</title><main><h1>${lessons[n - 1]}</h1>${media(n)}</main>
+      <aside><h3>Conteúdo</h3>${lessons.map((l, i) => `<a class="l" href="/curso/aula/${i + 1}"><span>${l}</span><span>00:0${i + 1}:00</span></a>`).join("")}</aside>`);
+    if (file === "/ir/3") { res.writeHead(302, { Location: "/v/3.mp4?assinatura=z" }); return res.end(); }
+    if (file.endsWith("master.m3u8")) return send("application/vnd.apple.mpegurl", "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nv.m3u8\n"
+      + (file.includes("/8/") ? '#EXT-X-SESSION-KEY:METHOD=SAMPLE-AES,URI="skd://x",KEYFORMAT="com.apple.streamingkeydelivery"\n' : ""));
+    return send("video/mp4", "x");
+  });
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "scraper-"));
+  t.after(() => { site.close(); fs.rmSync(tmp, { recursive: true, force: true }); });
+  const origin = `http://127.0.0.1:${site.address().port}`, out = path.join(tmp, "curso.json");
+  const args = [`${origin}/curso/aula/1`, "--headless", "--perfil", path.join(tmp, "perfil"), "--tempo", "8", "--pausa", "0", "--saida", out, "--eventos"];
+  if (chromium) args.push("--navegador", "chromium", "--executavel", chromium);
+  const lines = [], original = console.log;
+  console.log = (m) => lines.push(String(m));
+  let code;
+  try { code = await cs.main(args); } finally { console.log = original; }
+  assert.equal(code, 0, lines.join("\n"));
+  const aulas = Object.fromEntries(JSON.parse(fs.readFileSync(out, "utf8")).aulas.map((a) => [a.ordem, a]));
+  assert.deepEqual(Object.values(aulas).map((a) => [a.ordem, a.tipo, a.url.replace(origin, "")]), [
+    [1, "video", "/v/1.mp4?token=a"], [2, "video", "/arquivo?id=2"], [3, "video", "/v/3.mp4?assinatura=z"], [4, "video", "/v/4-1080.mp4"],
+    [5, undefined, "https://www.youtube.com/watch?v=aqz-KE-bpKQ"], [6, "pagina", "https://player.vimeo.com/video/0?h=8272103f6e"],
+    [7, "hls", "/v/7/master.m3u8"]], lines.join("\n"));
+  assert.equal(aulas[1].cabecalhos.Referer, `${origin}/curso/aula/1`);
+  assert.deepEqual(aulas[6].cabecalhos, { Referer: `${origin}/curso/aula/6` });
+  const errors = lines.filter((l) => l.startsWith(cs.EVENT_PREFIX)).map((l) => JSON.parse(l.slice(cs.EVENT_PREFIX.length))).filter((e) => e.tipo === "aula" && !e.ok);
+  assert.match(errors.find((e) => e.ordem === 8).erro, /protegido por DRM/);
+  assert.match(errors.find((e) => e.ordem === 9).erro, /nenhum vídeo reconhecido/);
 });
 
 test("ponta a ponta: curso em níveis com seções em sanfona e próximo módulo", { skip: !hasPlaywright() && "playwright-core não instalado" }, async (t) => {

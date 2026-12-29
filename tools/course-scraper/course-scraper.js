@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// Captura a lista de aulas de um curso e o link HLS/DASH de cada aula, com Playwright (Node).
+// Captura a lista de aulas de um curso e o vídeo de cada aula (HLS, DASH, arquivo direto ou player de hospedagem), com Playwright (Node).
 //
 // Alternativa à extensão Video Downloader Capture: usa o Chrome ou o Edge que você já tem aberto e logado
 // (--navegador-aberto) ou abre um navegador com um perfil próprio (onde você faz login uma vez), lê a lista de aulas da
-// tela, abre aula por aula e registra pela rede (inclusive dentro do iframe do player) a playlist de cada
+// tela, abre aula por aula e registra pela rede (inclusive dentro do iframe do player) a playlist ou o arquivo de cada
 // aula com Referer, Origin, User-Agent e Cookie. O resultado é o JSON que o Video Downloader Studio importa
 // (curso, aulas[] com ordem, titulo, url, modulo, tipo e cabecalhos).
 //
@@ -23,14 +23,22 @@ const HLS_TYPES = new Set(["application/vnd.apple.mpegurl", "application/x-mpegu
 const DASH_TYPES = new Set(["application/dash+xml"]);
 const MEDIA_URL = /\.(m3u8|mpd)(?:$|[?#])/i;
 /** Pedaços do vídeo: a captura só precisa da playlist, e baixá-los em cada aula ocupava a internet à toa. */
-const SEGMENT_URL = /^https?:\/\/[^?#]+\.(ts|m4s|m4v|m4a|mp4|aac)(?:$|[?#])/i;
+const SEGMENT_URL = /^https?:\/\/[^?#]+\.(ts|m4s|m4v|m4a|mp4|aac|webm|mov|ogv)(?:$|[?#])/i;
+/** Arquivo de vídeo inteiro. Só conta quando quem pede é o próprio <video>: pedaços de HLS/DASH são pedidos por script. */
+const VIDEO_PATH = /\.(mp4|m4v|webm|mov|ogv|mkv)$/;
 const DEFAULT_TABS = 3;
 const MAX_TABS = 6;
 /** Falhas seguidas que fazem a captura voltar a uma aba só (a plataforma pode limitar aulas abertas ao mesmo tempo). */
 const STRIKES = 4;
 const LOCKED = "aula bloqueada (sem acesso)";
-const DRM_MARKERS = ["SAMPLE-AES", "com.widevine", "com.apple.streamingkeydelivery", "skd://", "com.microsoft.playready",
-  "urn:uuid:edef8ba9", "urn:uuid:9a04f079", "cenc:default_KID"];
+const PROTECTED = "vídeo protegido por DRM (não pode ser baixado)";
+const NOT_FOUND = "nenhum vídeo reconhecido (HLS, DASH, arquivo de vídeo ou player de hospedagem)";
+/** Motivos que não mudam ao tentar de novo. */
+const FINAL = new Set([LOCKED, PROTECTED]);
+/** Segundos que um arquivo direto ou um player incorporado espera por uma playlist, que tem preferência. */
+const PLAYLIST_GRACE = 4;
+const DRM_SYSTEMS = ["com.widevine", "com.apple.streamingkeydelivery", "skd://", "com.microsoft.playready",
+  "urn:uuid:edef8ba9", "urn:uuid:9a04f079", "urn:uuid:94ce86fb", "cenc:default_KID"];
 const EXPIRY_KEYS = ["expires", "exp", "expiry", "Expires", "token_expires"];
 const FORMATS = ["mp4", "mkv", "webm", "mp3", "m4a", "opus"];
 const BROWSERS = ["chrome", "msedge", "firefox", "opera", "brave", "vivaldi", "chromium"];
@@ -98,13 +106,66 @@ function mediaKind(rawUrl, contentType) {
   return null;
 }
 
-/** Mesma playlist com token renovado: só a query mudou. */
+/** "video" para um arquivo de vídeo inteiro pedido pelo próprio <video> (fromElement); null para pedaços e o resto. */
+function directKind(rawUrl, fromElement, contentType) {
+  if (!fromElement) return null;
+  let url;
+  try { url = new URL(rawUrl); } catch { return null; }
+  if (!/^https?:$/.test(url.protocol) || url.username || url.password) return null;
+  const p = url.pathname.toLowerCase();
+  if (VIDEO_PATH.test(p)) return "video";
+  if (/\.(ts|m4s|m3u8|mpd)$/.test(p)) return null;
+  const type = String(contentType || "").split(";")[0].trim().toLowerCase();
+  return type.startsWith("video/") && type !== "video/mp2t" ? "video" : null;
+}
+
+/**
+ * Players de hospedagens que o yt-dlp do Studio sabe abrir pelo endereço do iframe. Servem quando a rede não mostra uma
+ * playlist (YouTube, Vimeo). Bunny, Panda, Cloudflare e Mux mostram, e ficam de fora.
+ */
+const EMBEDS = [
+  [/^player\.vimeo\.com$/, /^\/video\/\d+/],
+  [/^(www\.)?dailymotion\.com$/, /^\/embed\/video\/\w+/],
+  [/^geo\.dailymotion\.com$/, /^\/player/, "video"],
+  [/^(www\.)?loom\.com$/, /^\/embed\/[\da-f]{32}/],
+  [/^fast\.wistia\.(net|com)$/, /^\/embed\/iframe\/\w+/],
+  [/^streamable\.com$/, /^\/[es]\/\w+/],
+  [/^players\.brightcove\.net$/, /\/index\.html$/, "videoId"],
+  [/^play\.vidyard\.com$/, /^\/[\w-]{8,}/],
+  [/^videos\.sproutvideo\.com$/, /^\/embed\/[\da-f]+/],
+  [/^drive\.google\.com$/, /^\/file\/d\/[\w-]+\/preview/],
+];
+
+/** Endereço para o Studio baixar o vídeo deste iframe: { url, kind: "youtube" | "pagina" }, ou null. */
+function embedSource(rawUrl) {
+  let url;
+  try { url = new URL(rawUrl); } catch { return null; }
+  if (url.protocol !== "https:" || url.username || url.password) return null;
+  if (/^(www\.)?youtube(-nocookie)?\.com$/.test(url.hostname)) {
+    const id = /^\/embed\/([\w-]{11})$/.exec(url.pathname.replace(/\/$/, ""));
+    return id && id[1] !== "videoseries" ? { url: `https://www.youtube.com/watch?v=${id[1]}`, kind: "youtube" } : null;
+  }
+  const known = EMBEDS.some(([host, path, param]) => host.test(url.hostname) && path.test(url.pathname) && (!param || url.searchParams.get(param)));
+  return known ? { url: url.href.split("#")[0], kind: "pagina" } : null;
+}
+
+const ID_PARAMS = ["v", "id", "video", "videoid", "video_id", "file", "media", "key", "name", "path", "aula", "lesson"];
+/**
+ * Mesma mídia com token renovado: só a query mudou. Num endereço sem extensão (/watch?v=, /arquivo?id=), o vídeo pode estar
+ * na query: um identificador diferente é outro vídeo.
+ */
 function sameMediaPath(a, b) {
-  try { const x = new URL(a), y = new URL(b); return x.origin === y.origin && x.pathname === y.pathname; } catch { return false; }
+  try {
+    const x = new URL(a), y = new URL(b);
+    if (x.origin !== y.origin || x.pathname !== y.pathname) return false;
+    if (/\.(m3u8|mpd|mp4|m4v|webm|mov|ogv|mkv)$/i.test(x.pathname)) return true;
+    const ids = (u) => JSON.stringify([...u.searchParams].filter(([k]) => ID_PARAMS.includes(k.toLowerCase())).sort());
+    return ids(x) === ids(y);
+  } catch { return false; }
 }
 
 const isMasterPlaylist = (body) => !!body && (body.includes("#EXT-X-STREAM-INF") || body.includes("<MPD"));
-const hasDrm = (body) => !!body && DRM_MARKERS.some((m) => body.toLowerCase().includes(m.toLowerCase()));
+const hasDrm = (body) => !!body && DRM_SYSTEMS.some((m) => body.toLowerCase().includes(m.toLowerCase()));
 
 /** Só Referer, Origin, User-Agent e Cookie (o Studio descarta o resto), sem quebras de linha. */
 function pickHeaders(raw, cookieFallback = "") {
@@ -131,6 +192,13 @@ function tokenExpiry(rawUrl) {
     for (const value of url.searchParams.getAll(key)) {
       if (/^\d+$/.test(value) && +value >= 1e9 && +value <= 99999999999) return new Date(+value * 1000);
     }
+  }
+  // S3 e compatíveis: data de emissão + validade em segundos.
+  const issued = /^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z$/.exec(url.searchParams.get("X-Amz-Date") || "");
+  const valid = url.searchParams.get("X-Amz-Expires") || "";
+  if (issued && /^\d{1,7}$/.test(valid)) {
+    const [y, mo, d, h, mi, s] = issued.slice(1).map(Number);
+    return new Date(Date.UTC(y, mo - 1, d, h, mi, s) + valid * 1000);
   }
   return null;
 }
@@ -230,7 +298,8 @@ class NetworkCapture {
   }
   onRequest(request) {
     if (!this.active) return;
-    const kind = mediaKind(request.url());
+    this.addEmbed(request);
+    const kind = mediaKind(request.url()) || directKind(request.url(), request.resourceType() === "media");
     if (kind && !this.candidates.some((c) => c.url === request.url())) this.add(request.url(), kind, request, null);
   }
   onResponse(response) {
@@ -238,9 +307,20 @@ class NetworkCapture {
     const url = response.url();
     const hit = this.candidates.find((c) => c.url === url);
     if (hit) { hit.response = response; return; }
-    // Playlist sem extensão: decide pelo Content-Type.
-    const kind = mediaKind(url, response.headers()["content-type"]);
-    if (kind) this.add(url, kind, response.request(), response);
+    // Mídia sem extensão: decide pelo Content-Type.
+    const type = response.headers()["content-type"], request = response.request();
+    const kind = mediaKind(url, type) || (response.status() < 300 ? directKind(url, request.resourceType() === "media", type) : null);
+    if (kind) this.add(url, kind, request, response);
+  }
+  /** Iframe de uma hospedagem conhecida abrindo: é uma navegação nova, então nunca é o player da aula anterior. */
+  addEmbed(request) {
+    const source = request.isNavigationRequest() && embedSource(request.url());
+    if (!source) return;
+    try {
+      const frame = request.frame(), parent = frame.parentFrame();
+      if (!parent || this.others.has(frame.page()) || this.candidates.some((c) => c.url === source.url)) return;
+      this.candidates.push({ ...source, embed: true, parent: parent.url(), request, response: null, body: null, stale: false, seen: now() });
+    } catch { /* frame que já saiu */ }
   }
   /**
    * Playlists que ainda não são de outra aula. As que parecem ser do player que já estava aberto antes da troca só valem se
@@ -264,9 +344,40 @@ async function readBody(candidate) {
   return candidate.body;
 }
 
-/** Prefere a playlist mestre (todas as qualidades); senão a primeira vista. */
-async function choose(candidates) {
-  if (!candidates.length) return null;
+const isPlaylist = (c) => c.kind === "hls" || c.kind === "dash";
+
+/** Roda dentro do frame: os <video> com endereço próprio, com as qualidades oferecidas em <source>. */
+function listVideos() {
+  return [...document.querySelectorAll("video")].map((v) => {
+    const box = v.getBoundingClientRect();
+    const sources = [...v.querySelectorAll("source[src]")].map((s) => ({ url: s.src,
+      size: +(/\d{3,4}/.exec(s.getAttribute("size") || s.getAttribute("res") || s.getAttribute("label") || "") || [0])[0] }));
+    return { urls: [v.src, v.currentSrc, ...sources.map((s) => s.url)].filter(Boolean), sources, loop: v.loop, area: box.width * box.height };
+  });
+}
+
+/** O arquivo do maior <video> da página, na melhor qualidade que ele oferece. Vídeo em repetição é enfeite da página, não aula. */
+async function chooseVideo(page, candidates) {
+  const videos = [];
+  for (const frame of page.frames()) { try { videos.push(...(await frame.evaluate(listVideos))); } catch { /* frame saiu */ } }
+  const ranked = [];
+  for (const c of candidates) {
+    let first = c.request;
+    while (first.redirectedFrom()) first = first.redirectedFrom(); // a página tem o endereço de antes do redirecionamento
+    const video = videos.find((v) => v.urls.includes(c.url) || v.urls.includes(first.url()));
+    if (!video || !video.loop) ranked.push({ c, video, area: video ? video.area : 0 });
+  }
+  ranked.sort((a, b) => b.area - a.area);
+  if (!ranked.length) return null;
+  const { c, video } = ranked[0];
+  const best = ((video && video.sources) || []).filter((s) => s.size && directKind(s.url, true, "video/mp4")).sort((a, b) => b.size - a.size)[0];
+  return best ? { ...c, url: best.url } : c;
+}
+
+/** Playlist primeiro (a mestre, com todas as qualidades); depois o player de hospedagem; por último o arquivo direto. */
+async function choose(page, all) {
+  const candidates = all.filter(isPlaylist);
+  if (!candidates.length) return all.find((c) => c.embed) || chooseVideo(page, all.filter((c) => c.kind === "video"));
   for (const c of candidates) if (isMasterPlaylist(await readBody(c))) return c;
   const named = candidates.find((c) => /\/(playlist|master|index)\.m3u8$|\/manifest\.mpd$/i.test(new URL(c.url).pathname));
   return named || candidates[0];
@@ -602,14 +713,24 @@ async function openLesson(page, opts, lesson, index, arrived = () => false) {
   }
 }
 
-async function waitForPlaylist(page, capture, opts, taken) {
+/** O player da página pediu uma chave de DRM ao navegador. */
+async function usesDrm(page) {
+  for (const frame of page.frames()) {
+    try { if (await frame.evaluate(() => [...document.querySelectorAll("video")].some((v) => !!v.mediaKeys))) return true; } catch { /* frame saiu */ }
+  }
+  return false;
+}
+
+async function waitForMedia(page, capture, opts, taken) {
   const deadline = now() + opts.tempo;
   const start = now();
   let played = false, nudged = false, firstSeen = null, lockCheck = 4;
   while (now() < deadline) {
     await sleep(100);
-    const fresh = capture.fresh(taken);
+    const found = capture.fresh(taken);
+    const fresh = found.filter(isPlaylist);
     if (fresh.length && firstSeen === null) firstSeen = now();
+    if (!fresh.length && found.some((c) => now() - c.seen > PLAYLIST_GRACE) && (await choose(page, found))) return true;
     if (firstSeen !== null) {
       // Espera um pouco depois da 1ª playlist para a mestre (se vier depois) entrar também.
       if (now() - firstSeen > 2) return true;
@@ -621,13 +742,14 @@ async function waitForPlaylist(page, capture, opts, taken) {
       try {
         const listing = await evaluateList(page, opts);
         if (listing.locked && !(await hasPlayer(page, listing))) return false;
+        if (!found.length && (await usesDrm(page))) return false;
       } catch { /* página trocando */ }
     }
     // Player que só pede o vídeo depois do play (sem reprodução automática): não espera a metade do tempo.
-    if (firstSeen === null && !nudged && now() - start > 3) { nudged = true; await tryPlay(page, true); }
-    if (!played && now() > deadline - opts.tempo / 2) { await tryPlay(page); played = true; }
+    if (firstSeen === null && !nudged && now() - start > 3) { nudged = true; if (!(await choose(page, found))) await tryPlay(page, true); }
+    if (!played && now() > deadline - opts.tempo / 2) { played = true; if (!(await choose(page, found))) await tryPlay(page); }
   }
-  return capture.fresh(taken).length > 0;
+  return !!(await choose(page, capture.fresh(taken)));
 }
 
 async function isLocked(page, opts) {
@@ -669,34 +791,42 @@ async function captureLesson(tab, opts, lesson, index) {
   }
   for (; attempt < 2; attempt++) {
     if (attempt) {
-      if (await isLocked(page, opts)) break;
+      if ((await isLocked(page, opts)) || (await usesDrm(page))) break;
       // A aula já estava aberta (ou o player não recarregou): recarrega a página uma vez.
       // Sem endereço próprio por aula, a recarga volta à aula que a página mostra sozinha: a playlist dela não serve.
       if (!lesson.link && !onScreen && page.url() === before) avoid = [...taken, ...shown];
       capture.reset();
       await page.reload({ waitUntil: "domcontentloaded" });
     }
-    if (await waitForPlaylist(page, capture, opts, avoid)) break;
+    if (await waitForMedia(page, capture, opts, avoid)) break;
   }
   capture.stop();
   const result = { ...lesson };
   const h1 = await heading(page);
   if (opts.tituloDaPagina && h1) result.titulo = h1.slice(0, 250);
   const fresh = capture.fresh(avoid);
-  const chosen = await choose(fresh);
+  const chosen = await choose(page, fresh);
   if (!chosen) {
-    result.erro = (await isLocked(page, opts)) ? LOCKED : "nenhuma playlist HLS/DASH apareceu na rede";
+    result.erro = (await isLocked(page, opts)) ? LOCKED : (await usesDrm(page)) ? PROTECTED : NOT_FOUND;
+    return result;
+  }
+  // Todas as mídias desta aula (mestre, qualidades, player) ficam reservadas para não irem para a próxima.
+  taken.push(...fresh.map((c) => c.url), chosen.url);
+  if (isPlaylist(chosen) && hasDrm(await readBody(chosen))) { result.erro = PROTECTED; return result; }
+  if (chosen.embed) {
+    // A hospedagem confere só a página onde o player está; os cookies do curso não são dela.
+    const referer = /^https?:/.test(chosen.parent) ? chosen.parent : page.url();
+    // O YouTube o Studio reconhece pelo próprio endereço.
+    Object.assign(result, { url: chosen.url }, chosen.kind === "pagina" && { tipo: "pagina", cabecalhos: pickHeaders({ referer }) });
     return result;
   }
   let headers = {};
   try { headers = await chosen.request.allHeaders(); } catch { headers = chosen.request.headers(); }
   const cookies = cookieHeader(await page.context().cookies([chosen.url]));
   Object.assign(result, { url: chosen.url, tipo: chosen.kind, cabecalhos: pickHeaders(headers, cookies) });
-  if (hasDrm(await readBody(chosen))) result.aviso = "a playlist indica DRM; o download provavelmente não vai funcionar";
+  if (isPlaylist(chosen) && ((await usesDrm(page)) || /SAMPLE-AES/i.test((await readBody(chosen)) || ""))) result.aviso = "o player usa DRM; o download pode não funcionar";
   const expiry = tokenExpiry(chosen.url);
   if (expiry) result.expira = expiry.toISOString();
-  // Todas as playlists desta aula (mestre e qualidades) ficam reservadas para não irem para a próxima.
-  taken.push(...fresh.map((c) => c.url));
   return result;
 }
 
@@ -733,7 +863,7 @@ async function captureAll(main, newTab, opts, pages, lessons) {
     return result;
   };
   const report = (i, result, n) => {
-    const status = result.url ? `OK ${result.tipo.toUpperCase()}` : `FALHOU: ${result.erro}`;
+    const status = result.url ? `OK ${(result.tipo || "youtube").toUpperCase()}` : `FALHOU: ${result.erro}`;
     log(`[${n}/${lessons.length}] ${String(result.ordem).padStart(3, "0")} ${lessons[i].titulo.slice(0, 70)} -> ${status}${result.aviso ? ` (${result.aviso})` : ""} (${result.segundos.toFixed(1)} s)`);
     emit({ tipo: "aula", atual: n, total: lessons.length, ordem: result.ordem, titulo: lessons[i].titulo, ok: !!result.url, erro: result.erro || "", aviso: result.aviso || "" });
   };
@@ -745,7 +875,7 @@ async function captureAll(main, newTab, opts, pages, lessons) {
       // Aba extra que não conseguiu abrir a lista ou foi fechada: outra aba faz esta aula.
       if (tab !== main && !result.url && (tab.page.isClosed() || (!lessons[i].link && tab.current < 0))) { queue.unshift(i); return; }
       results[i] = result;
-      strikes = result.url || result.erro === LOCKED ? 0 : strikes + 1;
+      strikes = result.url || FINAL.has(result.erro) ? 0 : strikes + 1;
       if (strikes >= STRIKES && !single && opts.abas > 1) { single = true; log("Várias aulas seguidas sem link: continuando com uma aba só."); }
       report(i, result, ++done);
       await sleep(opts.pausa * 1000);
@@ -774,7 +904,7 @@ async function captureAll(main, newTab, opts, pages, lessons) {
   }
   if (extras > 0) {
     const repeated = repeatedMedia(results);
-    const again = results.flatMap((r, i) => (repeated.includes(i) || (!r.url && r.erro !== LOCKED) ? [i] : []));
+    const again = results.flatMap((r, i) => (repeated.includes(i) || (!r.url && !FINAL.has(r.erro)) ? [i] : []));
     if (again.length) log(`Conferindo ${again.length} aula(s) de novo, uma por vez.`);
     let failures = 0;
     main.current = -1;
@@ -1460,7 +1590,7 @@ async function run(opts) {
 
 const HELP = `Uso: node course-scraper.js <url> [opções]
 
-Captura a lista de aulas e os links HLS/DASH de um curso e gera o JSON do Video Downloader Studio.
+Captura a lista de aulas e os vídeos (HLS, DASH, arquivo direto ou player de hospedagem) de um curso e gera o JSON do Video Downloader Studio.
 
   <url>                    Página de uma aula do curso, com a lista de aulas visível
   --curso NOME             Nome do curso no JSON (padrão: tirado do título da página)
@@ -1474,7 +1604,7 @@ Captura a lista de aulas e os links HLS/DASH de um curso e gera o JSON do Video 
                            (chrome://inspect/#remote-debugging); senão, abre a janela com o perfil próprio
   --cdp URL                Conecta a um Chrome já aberto com --remote-debugging-port (ex.: http://127.0.0.1:9222)
   --headless               Sem janela (só depois que o login estiver salvo no perfil)
-  --tempo S                Segundos de espera pela playlist de cada aula (padrão: 25)
+  --tempo S                Segundos de espera pelo vídeo de cada aula (padrão: 25)
   --tempo-lista S          Segundos de espera pela lista de aulas (padrão: 30; com --login, 900)
   --abas N                 Quantas aulas capturar ao mesmo tempo, cada uma numa aba (padrão: ${DEFAULT_TABS}, de 1 a ${MAX_TABS})
   --pausa S                Pausa entre aulas em cada aba, em segundos (padrão: 0.3)
@@ -1552,7 +1682,7 @@ async function main(argv = process.argv.slice(2)) {
 }
 
 module.exports = {
-  mediaKind, sameMediaPath, isMasterPlaylist, hasDrm, pickHeaders, cookieHeader, tokenExpiry, normalizeTitle,
+  mediaKind, directKind, embedSource, sameMediaPath, isMasterPlaylist, hasDrm, pickHeaders, cookieHeader, tokenExpiry, normalizeTitle,
   courseFromTitle, parseRange, buildManifest, cleanModules, safeFileName, parseCli, main, EVENT_PREFIX, pageModule, sameCourse, moduleKey, orderModules,
   trackName, filterCards, userDataDir, activePort, openBrowsers, sameSite, tabRank, claim, release, othersCapturing, freeProfile, courseModules, repeatedMedia, browserExecutable, defaultProfile, supportsOpenBrowser,
 };

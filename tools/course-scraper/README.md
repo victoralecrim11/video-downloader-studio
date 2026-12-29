@@ -2,10 +2,26 @@
 
 Capturador integrado ao Video Downloader Studio, independente de extensões de navegador. Abre o curso num navegador controlado pelo Playwright,
 lê a lista de aulas da tela, abre aula por aula e registra pela rede, inclusive dentro do iframe do player
-(por exemplo Bunny: `iframe.mediadelivery.net` e `*.b-cdn.net`), a playlist HLS/DASH de cada aula com
+(por exemplo Bunny: `iframe.mediadelivery.net` e `*.b-cdn.net`), o vídeo de cada aula (veja [Formatos e hospedagens](#formatos-e-hospedagens)) com
 `Referer`, `Origin`, `User-Agent` e `Cookie`. O resultado é o JSON que o Studio importa (**Importar TXT / CSV / JSON**).
 
 Use somente em cursos que você tem direito de acessar. Conteúdo com DRM não é baixável: o scraper avisa.
+
+## Formatos e hospedagens
+
+Em cada aula vale a primeira opção encontrada, nesta ordem:
+
+| O que o player usa | Onde é comum | `tipo` no JSON | Quem baixa no Studio |
+| --- | --- | --- | --- |
+| HLS (`.m3u8`) ou DASH (`.mpd`) | Bunny, Panda Video, Cloudflare Stream, Mux, JW Player, Wistia, Brightcove, Kaltura | `hls`, `dash` | N_m3u8DL-RE, FFmpeg |
+| Player incorporado | YouTube, Vimeo, Dailymotion, Loom, Wistia, Streamable, Brightcove, Vidyard, SproutVideo, Google Drive | `pagina` (YouTube: sem `tipo`) | yt-dlp |
+| Arquivo aberto direto num `<video>` (`.mp4`, `.m4v`, `.webm`, `.mov`, `.ogv`, `.mkv` ou resposta `video/*` sem extensão) | Moodle, WordPress e sites próprios | `video` | FFmpeg |
+
+O player incorporado e o arquivo direto esperam 4 segundos por uma playlist antes de valer. Do player incorporado vai só o
+`Referer` da página onde ele está, sem os cookies do curso. No arquivo direto, um `<video>` em repetição (`loop`, fundo de página)
+é ignorado e, com várias qualidades em `<source>`, vale a maior.
+
+Playlist com Widevine, PlayReady ou FairPlay fica **sem link**, com o motivo “vídeo protegido por DRM”. Nenhuma proteção é contornada.
 
 ## Dentro do Studio
 
@@ -47,7 +63,7 @@ Continuam valendo os limites de qualquer ferramenta:
 - **Login e acesso**: é preciso estar logado e ter acesso à aula (“Desbloquear agora” = sem acesso; a aula é marcada como bloqueada).
 - **Links expiram**: o token da playlist dura algumas horas. O scraper mostra quando expiram; importe e baixe logo depois.
 - **403 sem cabeçalhos**: por isso o JSON leva o Referer do player; o Studio repassa ao N_m3u8DL-RE.
-- **DRM** (Widevine/FairPlay/PlayReady): fora de alcance.
+- **DRM** (Widevine/FairPlay/PlayReady): fora de alcance; a aula fica sem link e o motivo aparece no registro.
 
 ## Instalação (Windows ou Linux)
 
@@ -90,7 +106,7 @@ Opções úteis:
 | `--so-esta-pagina` | Não segue o link “Próximo conteúdo - módulo” (curso dividido em várias páginas) |
 | `--sem-modulos` | Grava o módulo no campo `nivel` em vez de `modulo`. O Studio atual não precisa dela: a escolha das subpastas é feita nele, na hora de baixar. Mesmo sem ela, um título genérico como “Conteúdo” ou um módulo único não contam como módulo |
 | `--seletor-aulas CSS` / `--seletor-modulos CSS` | Quando a lista não é detectada sozinha |
-| `--tempo 25` | Segundos de espera pela playlist de cada aula |
+| `--tempo 25` | Segundos de espera pelo vídeo de cada aula |
 | `--abas 3` | Quantas aulas capturar ao mesmo tempo, cada uma numa aba (de 1 a 6; 1 = uma aula por vez) |
 | `--pausa 0.3` | Segundos de pausa entre aulas, em cada aba |
 | `--navegador-aberto` | Usa o Chrome ou o Edge já aberto e logado (veja abaixo) |
