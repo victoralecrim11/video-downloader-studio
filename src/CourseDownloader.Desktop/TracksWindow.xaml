@@ -20,7 +20,7 @@
         <TextBlock Grid.Column="1" Foreground="{DynamicResource StudioText}" Text="{x:Static core:CourseTracks.FilterLabel}" FontWeight="SemiBold" Margin="0,0,0,4"/>
         <TextBlock Grid.Column="2" Foreground="{DynamicResource StudioText}" Text="Navegador" FontWeight="SemiBold" Margin="0,0,0,4"/>
         <TextBox x:Name="Url" Grid.Row="1" Margin="0,0,10,0" Background="{DynamicResource StudioSurface}" Foreground="{DynamicResource StudioText}" BorderBrush="{DynamicResource StudioBorder}" Padding="6,0" VerticalContentAlignment="Center" AutomationProperties.Name="Endereço do curso ou do catálogo"/>
-        <TextBlock x:Name="UrlExample" Style="{StaticResource Hint}" Tag="{Binding Text, ElementName=Url}" Text="{x:Static core:CourseTracks.UrlHint}" Grid.Row="1" Margin="10,0,16,0"/>
+        <TextBlock x:Name="UrlExample" Style="{StaticResource Hint}" Tag="{Binding Text, ElementName=Url}" Text="{x:Static core:CourseTracks.UrlHint}" Grid.Row="1" Margin="10,0,11,0"/>
         <TextBox x:Name="Filter" Grid.Row="1" Grid.Column="1" Margin="0,0,10,0" Background="{DynamicResource StudioSurface}" Foreground="{DynamicResource StudioText}" BorderBrush="{DynamicResource StudioBorder}" Padding="6,0" VerticalContentAlignment="Center" AutomationProperties.Name="{x:Static core:CourseTracks.FilterLabel}" ToolTip="{x:Static core:CourseTracks.FilterTip}"/>
         <TextBlock x:Name="FilterExample" Style="{StaticResource Hint}" Tag="{Binding Text, ElementName=Filter}" Text="{x:Static core:CourseTracks.FilterHint}" Grid.Row="1" Grid.Column="1" Margin="10,0,16,0"/>
         <ComboBox x:Name="Browser" Grid.Row="1" Grid.Column="2" Margin="0,0,10,0" MinWidth="150" Padding="6,0" VerticalContentAlignment="Center" AutomationProperties.Name="Navegador"/>
