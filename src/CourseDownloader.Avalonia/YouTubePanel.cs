@@ -142,7 +142,8 @@ public partial class YouTubePanel : UserControl
     private readonly ComboBox Privacy=new(){ItemsSource=new[]{new ComboBoxItem{Content="Privado",Tag="private"},new ComboBoxItem{Content="Não listado",Tag="unlisted"},new ComboBoxItem{Content="Público",Tag="public"}},SelectedIndex=0};
     private readonly ComboBox PlaylistMode=new(){ItemsSource=new[]{"Sem playlist","Nova por curso","Nova por módulo","Selecionar existente"},SelectedIndex=0};
     private readonly ComboBox Audience=new(){ItemsSource=new[]{"Selecione público infantil","Sim","Não"},SelectedIndex=0};
-    private readonly TextBox PlaylistName=new(){Watermark="Nome da nova playlist"};
+    private readonly TextBox PlaylistName=new();
+    private readonly TextBlock PlaylistLabel=new(){FontWeight=Avalonia.Media.FontWeight.SemiBold,TextWrapping=Avalonia.Media.TextWrapping.Wrap,IsVisible=false};
     private readonly TextBox ExistingVideoId=new(){Watermark="Ex.: identificador de 11 caracteres",MinWidth=180};
     private readonly Grid PlaylistPicker=new(){ColumnDefinitions=new ColumnDefinitions("*,Auto"),ColumnSpacing=10};
     private readonly TextBlock PlaylistNotice=new(){TextWrapping=Avalonia.Media.TextWrapping.Wrap};
@@ -180,7 +181,7 @@ public partial class YouTubePanel : UserControl
         foreach(var field in new[]{Labelled("Visibilidade",Privacy),Labelled("Playlist",PlaylistMode),Labelled("Conteúdo para crianças?",Audience)})
         {Grid.SetColumn(field,index++);fields.Children.Add(field);}
         Options.Children.Add(fields);
-        Options.Children.Add(PlaylistName);
+        Options.Children.Add(PlaylistLabel);Options.Children.Add(PlaylistName);
         PlaylistPicker.Children.Add(ExistingPlaylists);
         var refreshPlaylists=Btn("Atualizar playlists",RefreshPlaylistsClick);
         refreshPlaylists.Margin=new Thickness(0);refreshPlaylists.Height=PlaylistSearchBox.FieldHeight;refreshPlaylists.MinHeight=PlaylistSearchBox.FieldHeight;refreshPlaylists.VerticalAlignment=VerticalAlignment.Center;
@@ -223,7 +224,7 @@ public partial class YouTubePanel : UserControl
         ToolTip.SetTip(Cancel,StudioHelp.Describe("Cancelar operação"));
         ToolTip.SetTip(focusQueue,StudioHelp.Describe("Expandir tabela"));
         ToolTip.SetTip(hideQueue,StudioHelp.Describe("Ocultar tabela"));
-        ToolTip.SetTip(PlaylistName,"Nome da playlist a criar.");
+        ToolTip.SetTip(PlaylistName,"Nome da playlist a criar. Em branco, usa o nome do curso da biblioteca.");
         ToolTip.SetTip(ExistingVideoId,"Identificador de um vídeo já publicado no canal.");
         ToolTip.SetTip(ExistingPlaylists,"Digite parte do nome ou do ID e escolha a playlist existente que receberá os vídeos.");
         ToolTip.SetTip(LongVideos,"Confirme se o canal pode publicar vídeos acima de 15 minutos.");
@@ -685,7 +686,8 @@ public partial class YouTubePanel : UserControl
     {
         bool existing=PlaylistMode.SelectedIndex==3;
         PlaylistPicker.IsVisible=existing;
-        PlaylistName.IsVisible=PlaylistMode.SelectedIndex is 1 or 2;
+        PlaylistName.IsVisible=PlaylistMode.SelectedIndex is 1 or 2;PlaylistName.Watermark=PlaylistField.Example(PlaylistMode.SelectedIndex);
+        PlaylistLabel.Text=PlaylistField.Label(PlaylistMode.SelectedIndex);PlaylistLabel.IsVisible=PlaylistMode.SelectedIndex>0;
         updatingPlaylists=true;
         try
         {
@@ -1469,6 +1471,12 @@ public partial class YouTubePanel : UserControl
             PlaylistMode.SelectedIndex=1;
             if(PlaylistName.Text!="Novo curso"||!PlaylistName.IsVisible||PlaylistPicker.IsVisible)
                 throw new InvalidOperationException("New playlist name must be independent of selected ID.");
+            foreach(var mode in new[]{2,1})
+            {
+                PlaylistMode.SelectedIndex=mode;
+                if(!PlaylistLabel.IsVisible||PlaylistLabel.Text!=PlaylistField.Label(mode)||PlaylistName.Watermark!=PlaylistField.Example(mode))
+                    throw new InvalidOperationException("New playlist field must be identified.");
+            }
             var row=new UploadRow(1,"Synthetic","",""){VideoId="test",PlaylistId="PL-test-one",PlaylistPending=true};
             row.SetState(UploadState.Processed);
             if(row.PlaylistStatus!="Pendente"||row.State!=UploadState.Processed)throw new InvalidOperationException("Association state regression.");
