@@ -124,7 +124,7 @@ public partial class YouTubePanel : UserControl
         Privacy.SelectionChanged+=(_,_)=>{FollowPrivacy();SaveQuietly();};SavedAccounts.DropDownClosed+=async(_,_)=>{if(PendingChannel!=null)await SwitchToSelected();};
         PlaylistMode.SelectionChanged+=(_,_)=>{UpdatePlaylistPicker();SaveQuietly();};
         ExistingPlaylists.SelectionChanged+=(_,_)=>{if(!loading&&!updatingPlaylists){selectedPlaylistId=ExistingPlaylists.SelectedValue as string;PlaylistNotice.Text=selectedPlaylistId==null?"Selecione uma playlist do canal.":"Playlist selecionada.";SaveQuietly();}}; UpdatePlaylistPicker();
-        Audience.SelectionChanged+=(_,_)=>SaveQuietly();PlaylistName.LostFocus+=(_,_)=>SaveQuietly();
+        Audience.SelectionChanged+=(_,_)=>SaveQuietly();PlaylistName.LostFocus+=(_,_)=>SaveQuietly();PlaylistName.TextChanged+=(_,_)=>ShowNameExample();FieldHint.Attach(PlaylistName,PlaylistNameExample);
         LongVideos.Checked+=(_,_)=>SaveQuietly();LongVideos.Unchecked+=(_,_)=>SaveQuietly();AutoOrder.Checked+=(_,_)=>SaveQuietly();AutoOrder.Unchecked+=(_,_)=>SaveQuietly();
     }
     private void LayoutRootSizeChanged(object sender, SizeChangedEventArgs e)
@@ -609,11 +609,14 @@ public partial class YouTubePanel : UserControl
     }
     // A lista de playlists acompanha a visibilidade escolhida; o filtro ao lado dela permite ver as demais.
     private void FollowPrivacy()=>ExistingPlaylists.PrivacyFilter=Privacy.SelectedIndex+1;
+    private void ShowNameExample()=>PlaylistNameExample.Visibility=PlaylistName.Visibility==Visibility.Visible&&PlaylistName.Text.Length==0?Visibility.Visible:Visibility.Collapsed;
     private void UpdatePlaylistPicker()
     {
         bool existing=PlaylistMode.SelectedIndex==3;
         PlaylistPicker.Visibility=existing?Visibility.Visible:Visibility.Collapsed;
         PlaylistName.Visibility=PlaylistMode.SelectedIndex is 1 or 2?Visibility.Visible:Visibility.Collapsed;
+        PlaylistLabel.Text=PlaylistField.Label(PlaylistMode.SelectedIndex);PlaylistLabel.Visibility=PlaylistMode.SelectedIndex>0?Visibility.Visible:Visibility.Collapsed;
+        PlaylistNameExample.Text=PlaylistField.Example(PlaylistMode.SelectedIndex);ShowNameExample();
         updatingPlaylists=true;
         try
         {
@@ -1417,6 +1420,16 @@ public partial class YouTubePanel : UserControl
             PlaylistMode.SelectedIndex=1;
             if(PlaylistName.Text!="Novo curso"||PlaylistName.Visibility!=Visibility.Visible||PlaylistPicker.Visibility!=Visibility.Collapsed)
                 throw new InvalidOperationException("New playlist name must be independent of selected ID.");
+            // O campo do nome precisa dizer para que serve, mesmo vazio e em uso.
+            if(PlaylistNameExample.IsVisible)throw new InvalidOperationException("Example must hide while the playlist has a name.");
+            PlaylistName.Text="";AccountSettingsExpander.IsExpanded=true;
+            foreach(var mode in new[]{2,1})
+            {
+                PlaylistMode.SelectedIndex=mode;UpdateLayout();UpdateLayout();
+                if(!PlaylistLabel.IsVisible||PlaylistLabel.Text!=PlaylistField.Label(mode)||!PlaylistNameExample.IsVisible||PlaylistNameExample.Text!=PlaylistField.Example(mode))
+                    throw new InvalidOperationException("New playlist field must be identified.");
+                FieldHint.Verify(PlaylistName,PlaylistNameExample,"playlist name");
+            }
             var row=new UploadRow(1,"Synthetic","",""){VideoId="test",PlaylistId="PL-test-one",PlaylistPending=true};
             row.SetState(UploadState.Processed);
             if(row.PlaylistStatus!="Pendente"||row.State!=UploadState.Processed)throw new InvalidOperationException("Association state regression.");
