@@ -17,6 +17,7 @@ internal sealed class PlaylistSearchBox : UserControl
     private readonly TextBox box = new() { Height = FieldHeight, MinHeight = FieldHeight, Margin = new Thickness(0), VerticalAlignment = VerticalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, Padding = new Thickness(8, 4, 8, 4), ToolTip = Hint };
     private readonly TextBlock hint = new() { Text = Hint, Margin = new Thickness(9, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false, Opacity = 0.6 };
     private readonly Button toggle = new() { Width = FieldHeight, MinWidth = FieldHeight, Height = FieldHeight, MinHeight = FieldHeight, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 0, 0), Padding = new Thickness(0), ToolTip = "Mostrar todas as playlists", Focusable = false };
+    private readonly ComboBox filter = new() { ItemsSource = PlaylistPrivacyFilter.Options, SelectedIndex = 0, Width = 130, Height = FieldHeight, MinHeight = FieldHeight, Margin = new Thickness(0, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, ToolTip = "Mostra só as playlists com esta visibilidade" };
     private readonly ListBox list = new() { MaxHeight = 320, BorderThickness = new Thickness(0) };
     private readonly TextBlock footer = new() { Margin = new Thickness(8, 4, 8, 4), FontSize = 11, Opacity = 0.8 };
     private readonly Border panel = new() { BorderThickness = new Thickness(1) };
@@ -50,16 +51,20 @@ internal sealed class PlaylistSearchBox : UserControl
         inner.Children.Add(list);
         panel.Child = inner;
         popup.Child = panel;
-        popup.PlacementTarget = box;
         popup.Closed += (_, _) => { closedAt = DateTime.UtcNow; ShowSelected(); };
 
         var field = new Grid();
         field.Children.Add(box);
         field.Children.Add(hint);
         var grid = new Grid();
+        popup.PlacementTarget = grid;
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        Grid.SetColumn(toggle, 1);
+        Grid.SetColumn(field, 1);
+        Grid.SetColumn(toggle, 2);
+        System.Windows.Automation.AutomationProperties.SetName(filter, "Filtrar playlists por visibilidade");
+        grid.Children.Add(filter);
         grid.Children.Add(field);
         grid.Children.Add(toggle);
         grid.Children.Add(popup);
@@ -67,6 +72,7 @@ internal sealed class PlaylistSearchBox : UserControl
         VerticalAlignment = VerticalAlignment.Center;
         Content = grid;
 
+        FieldHint.Attach(box, hint);
         box.TextChanged += (_, _) =>
         {
             hint.Visibility = string.IsNullOrEmpty(box.Text) ? Visibility.Visible : Visibility.Collapsed;
@@ -82,14 +88,18 @@ internal sealed class PlaylistSearchBox : UserControl
         };
     }
 
+    internal void VerifyHint() => FieldHint.Verify(box, hint, "playlist");
     internal void VerifyChrome()
     {
         Measure(new Size(420,FieldHeight));Arrange(new Rect(0,0,420,FieldHeight));UpdateLayout();
         if(Math.Abs(box.ActualHeight-toggle.ActualHeight)>0.5||Math.Abs(toggle.ActualHeight-FieldHeight)>0.5||
+           Math.Abs(filter.ActualHeight-FieldHeight)>0.5||Math.Abs(filter.TranslatePoint(new Point(0,0),this).Y-toggle.TranslatePoint(new Point(0,0),this).Y)>0.5||
            Math.Abs(toggle.ActualWidth-FieldHeight)>0.5||
            Math.Abs(box.TranslatePoint(new Point(0,0),this).Y-toggle.TranslatePoint(new Point(0,0),this).Y)>0.5)
             throw new InvalidOperationException("Playlist selector arrow and input are not aligned.");
     }
+    /// <summary>Índice em PlaylistPrivacyFilter.Options. Filtra a lista sem mudar a playlist já escolhida.</summary>
+    internal int PrivacyFilter { get => filter.SelectedIndex; set => filter.SelectedIndex = value; }
     public string Text => box.Text;
     public bool IsDropDownOpen => popup.IsOpen;
     public IReadOnlyList<PlaylistChoice> Visible => list.ItemsSource as IReadOnlyList<PlaylistChoice> ?? [];
@@ -141,12 +151,14 @@ internal sealed class PlaylistSearchBox : UserControl
 
     private void Open(string? query)
     {
-        // Com o texto igual ao da playlist já escolhida, mostra todas para o usuário poder trocar.
-        var shown = string.IsNullOrWhiteSpace(query) || items.Any(i => i.Label == query) ? items.ToList()
-            : CourseDownloader.Core.TextSearch.Filter(items, query, p => p.Title, p => p.Privacy, p => p.Id).ToList();
+        // Com o texto igual ao da playlist já escolhida, mostra todas do filtro para o usuário poder trocar.
+        var allowed = items.Where(p => PlaylistPrivacyFilter.Matches(PrivacyFilter, p.Privacy)).ToList();
+        var shown = string.IsNullOrWhiteSpace(query) || items.Any(i => i.Label == query) ? allowed
+            : CourseDownloader.Core.TextSearch.Filter(allowed, query, p => p.Title, p => PlaylistPrivacyFilter.SearchWords(p.Privacy), p => p.Id).ToList();
         list.ItemsSource = shown;
         list.SelectedItem = selected != null && shown.Contains(selected) ? selected : shown.FirstOrDefault();
         footer.Text = items.Count == 0 ? "Nenhuma playlist carregada. Use Atualizar playlists." :
+            allowed.Count == 0 ? PlaylistPrivacyFilter.Empty(PrivacyFilter) :
             shown.Count == 0 ? "Nenhuma playlist encontrada com esse texto." :
             shown.Count == items.Count ? $"{items.Count} playlist(s)" : $"{shown.Count} de {items.Count} playlist(s)";
         panel.Width = Math.Max(ActualWidth, 260);

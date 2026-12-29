@@ -26,10 +26,11 @@ internal sealed class PlaylistSearchBox : UserControl
     private readonly TextBox input=new(){Height=FieldHeight,Watermark="Digite para pesquisar a playlist (nome ou ID)",MinHeight=38,Margin=new Thickness(0),CornerRadius=new CornerRadius(6),VerticalAlignment=VerticalAlignment.Stretch,VerticalContentAlignment=VerticalAlignment.Center};
     private readonly ToggleButton toggle=new(){Width=FieldHeight,MinWidth=FieldHeight,Height=FieldHeight,MinHeight=FieldHeight,Padding=new Thickness(0),Margin=new Thickness(0),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(6),HorizontalContentAlignment=HorizontalAlignment.Center,VerticalContentAlignment=VerticalAlignment.Center,VerticalAlignment=VerticalAlignment.Stretch};
     private readonly Avalonia.Controls.Shapes.Path arrow=new(){Data=Geometry.Parse("M 1,2 L 6,7 L 11,2"),StrokeThickness=1.6,Width=12,Height=9,Stretch=Stretch.Uniform,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
+    private readonly ComboBox filter=new(){ItemsSource=PlaylistPrivacyFilter.Options,SelectedIndex=0,Width=140,Height=FieldHeight,MinHeight=FieldHeight,Margin=new Thickness(0),VerticalAlignment=VerticalAlignment.Center,VerticalContentAlignment=VerticalAlignment.Center};
     private readonly ListBox list=new(){MaxHeight=320};
     private readonly TextBlock empty=new(){Text="Nenhuma playlist encontrada.",Margin=new Thickness(10,8),Opacity=0.7,IsVisible=false};
     private readonly Popup popup;
-    private readonly Grid root=new(){ColumnDefinitions=new ColumnDefinitions("*,Auto"),ColumnSpacing=4};
+    private readonly Grid root=new(){ColumnDefinitions=new ColumnDefinitions("Auto,*,Auto"),ColumnSpacing=4};
     private IReadOnlyList<PlaylistChoice> items=[];
     private PlaylistChoice? selected;
     private bool syncing;
@@ -65,8 +66,11 @@ internal sealed class PlaylistSearchBox : UserControl
         frame.Bind(Border.BackgroundProperty,frame.GetResourceObservable("ComboBoxDropDownBackground"));
         frame.Bind(Border.BorderBrushProperty,frame.GetResourceObservable("ComboBoxDropDownBorderBrush"));
         popup=new Popup{PlacementTarget=root,Placement=PlacementMode.BottomEdgeAlignedLeft,IsLightDismissEnabled=true,Child=frame};
-        Grid.SetColumn(toggle,1);
-        root.Children.Add(input);root.Children.Add(toggle);root.Children.Add(popup);
+        ToolTip.SetTip(filter,"Mostra só as playlists com esta visibilidade.");
+        AutomationProperties.SetName(filter,"Filtrar playlists por visibilidade");
+        filter.SelectionChanged+=(_,_)=>Filter("");
+        Grid.SetColumn(input,1);Grid.SetColumn(toggle,2);
+        root.Children.Add(filter);root.Children.Add(input);root.Children.Add(toggle);root.Children.Add(popup);
         Height=FieldHeight;VerticalAlignment=VerticalAlignment.Center;Content=root;
         root.PropertyChanged+=(_,e)=>{if(e.Property==BoundsProperty)popup.Width=Math.Max(0,root.Bounds.Width);};
         popup.Opened+=(_,_)=>popup.Width=Math.Max(0,root.Bounds.Width);
@@ -117,6 +121,8 @@ internal sealed class PlaylistSearchBox : UserControl
         set=>SetSelected(value==null?null:items.FirstOrDefault(p=>p.Id==value));
     }
 
+    /// <summary>Índice em PlaylistPrivacyFilter.Options. Filtra a lista sem mudar a playlist já escolhida.</summary>
+    internal int PrivacyFilter{get=>filter.SelectedIndex;set=>filter.SelectedIndex=value;}
     /// <summary>Texto atual do campo (usado pelo teste de interface).</summary>
     internal string Query{get=>input.Text??"";set{input.Text=value;Filter(value);}}
     internal IReadOnlyList<PlaylistChoice> VisibleItems=>(IReadOnlyList<PlaylistChoice>?)list.ItemsSource??[];
@@ -125,6 +131,7 @@ internal sealed class PlaylistSearchBox : UserControl
     {
         root.Measure(new Size(420,FieldHeight));root.Arrange(new Rect(0,0,420,FieldHeight));
         if(Math.Abs(input.Bounds.Height-toggle.Bounds.Height)>1||Math.Abs(input.Bounds.Y-toggle.Bounds.Y)>1||
+           Math.Abs(filter.Bounds.Height-toggle.Bounds.Height)>1||Math.Abs(filter.Bounds.Y-toggle.Bounds.Y)>1||
            toggle.Bounds.Width<36||toggle.Padding!=new Thickness(0)||toggle.Margin!=new Thickness(0)||
            toggle.CornerRadius!=input.CornerRadius||!ReferenceEquals(toggle.Content,arrow))
             throw new InvalidOperationException("Playlist search arrow is not aligned with the input.");
@@ -153,14 +160,13 @@ internal sealed class PlaylistSearchBox : UserControl
 
     private void Filter(string? query)
     {
-        var visible=CourseDownloader.Core.TextSearch.Filter(items,query,p=>p.Title,p=>p.Id,p=>p.Privacy,p=>PrivacyLabel(p.Privacy));
+        var allowed=items.Where(p=>PlaylistPrivacyFilter.Matches(PrivacyFilter,p.Privacy)).ToList();
+        var visible=CourseDownloader.Core.TextSearch.Filter(allowed,query,p=>p.Title,p=>p.Id,p=>PlaylistPrivacyFilter.SearchWords(p.Privacy));
         list.ItemsSource=visible;
         list.SelectedItem=selected!=null&&visible.Contains(selected)?selected:null;
-        empty.Text=items.Count==0?"Nenhuma playlist carregada. Use Atualizar playlists.":"Nenhuma playlist encontrada.";
+        empty.Text=items.Count==0?"Nenhuma playlist carregada. Use Atualizar playlists.":allowed.Count==0?PlaylistPrivacyFilter.Empty(PrivacyFilter):"Nenhuma playlist encontrada.";
         empty.IsVisible=visible.Count==0;
     }
-
-    private static string PrivacyLabel(string privacy)=>privacy switch{"private"=>"privada","unlisted"=>"não listada","public"=>"pública",_=>privacy};
 
     private void Open()
     {
