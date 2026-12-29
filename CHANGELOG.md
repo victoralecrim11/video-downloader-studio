@@ -2,6 +2,13 @@
 
 Versões publicadas do Video Downloader Studio, da mais nova para a mais antiga. Depois de cada release, o workflow **Changelog e README** acrescenta a versão aqui e atualiza o README. Números que faltam na sequência não tiveram release própria: as mudanças saíram na versão seguinte.
 
+## 1.1.78 - 29/12/2026
+
+- Corrige a verificação automática do Windows que travava às vezes e atrasava a publicação de versões ([#97](https://github.com/victoralecrim11/video-downloader-studio/pull/97))
+- Corrige a troca de canal do YouTube: escolher outro canal, ou atualizar as playlists depois de escolher, agora troca de verdade ([#96](https://github.com/victoralecrim11/video-downloader-studio/pull/96))
+- Corrige a lista de playlists, que agora segue a visibilidade escolhida, e adiciona um filtro ao lado da busca ([#96](https://github.com/victoralecrim11/video-downloader-studio/pull/96))
+- Corrige o cursor, que aparecia dentro do texto de exemplo nos campos de busca do Windows ([#96](https://github.com/victoralecrim11/video-downloader-studio/pull/96))
+
 ## 1.1.76 - 28/12/2026
 
 - Acelera o envio ao YouTube: até três vídeos ao mesmo tempo, em blocos maiores e com menos esperas. ([#95](https://github.com/victoralecrim11/video-downloader-studio/pull/95))
