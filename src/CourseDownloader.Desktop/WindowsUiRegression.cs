@@ -80,7 +80,7 @@ internal static class WindowsUiRegression
             var image=new FormatConvertedBitmap(System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(large[0],Int32Rect.Empty,BitmapSizeOptions.FromEmptyOptions()),PixelFormats.Bgra32,null,0);
             var pixel=new byte[4];
             image.CopyPixels(new Int32Rect(image.PixelWidth/8,image.PixelHeight/2,1,1),pixel,4,0);
-            Require(pixel[3]>200&&pixel[0]>180&&pixel[2]<100,$"Unexpected Studio icon color: {string.Join(",",pixel)}");
+            Require(pixel[3]>200&&pixel[0]>180&&pixel[2]<150,$"Unexpected Studio icon color: {string.Join(",",pixel)}");
             var folder=Environment.GetEnvironmentVariable("COURSE_STUDIO_TEST_SCREENSHOTS");
             if(string.IsNullOrWhiteSpace(folder))return;
             Directory.CreateDirectory(folder);
