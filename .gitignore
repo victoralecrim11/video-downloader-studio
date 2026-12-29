@@ -280,11 +280,10 @@ cf_dl_*.bat
 test.txt
 /tools
 # Planning and scratch documentation kept local only, along with the agent-skill
-# config under docs/agents/, the AGENTS.md pointing at it, and the CONTEXT.md
-# glossary those skills maintain -- all of it is local tooling setup, not
-# something a user of this project needs to see.
+# config under docs/agents/ and the CONTEXT.md glossary those skills maintain --
+# all of it is local tooling setup, not something a user of this project needs to
+# see. AGENTS.md is versioned: it holds the shared instructions for AI agents.
 /docs/
-/AGENTS.md
 /CONTEXT.md
 /references
 /graphify-out
