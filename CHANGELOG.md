@@ -2,6 +2,15 @@
 
 Versões publicadas do Video Downloader Studio, da mais nova para a mais antiga. Depois de cada release, o workflow **Changelog e README** acrescenta a versão aqui e atualiza o README. Números que faltam na sequência não tiveram release própria: as mudanças saíram na versão seguinte.
 
+## 1.1.84 - 29/12/2026
+
+- Acelera o envio ao YouTube em redes que limitam cada conexão: até seis vídeos ao mesmo tempo, só quando isso aumenta a velocidade total. ([#103](https://github.com/victoralecrim11/video-downloader-studio/pull/103))
+- Continua o envio pela nova rede quando o cabo é conectado no meio do caminho, sem recomeçar o vídeo. ([#103](https://github.com/victoralecrim11/video-downloader-studio/pull/103))
+- Mostra a velocidade atual e a total do envio, e avisa quando o Wi-Fi está lento. ([#103](https://github.com/victoralecrim11/video-downloader-studio/pull/103))
+- Corrige "Exportar JSON": o arquivo sugerido leva o nome do curso. ([#102](https://github.com/victoralecrim11/video-downloader-studio/pull/102))
+- Adiciona um ícone próprio do Studio no executável, nas janelas, na barra de tarefas e no menu de aplicativos do Linux. ([#102](https://github.com/victoralecrim11/video-downloader-studio/pull/102))
+- Melhora os totais do download no Windows: etiquetas com cantos arredondados e espaçamento, iguais às do envio ao YouTube. ([#102](https://github.com/victoralecrim11/video-downloader-studio/pull/102))
+
 ## 1.1.82 - 29/12/2026
 
 - Adiciona o motivo das falhas ao passar o cursor nos totais de download e de envio ao YouTube. ([#101](https://github.com/victoralecrim11/video-downloader-studio/pull/101))
