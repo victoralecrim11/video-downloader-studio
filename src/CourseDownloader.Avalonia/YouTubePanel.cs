@@ -83,10 +83,9 @@ public sealed class UploadRow(int order, string title, string module, string pat
         if(state != UploadState.Sending) { Speed="—"; Remaining="—"; }
         Changed();
     }
-    public void SetProgress(long sent,long total,double elapsed)
+    public void SetProgress(long sent,long total,double speed)
     {
         Sent=Math.Clamp(sent,0,total);Total=total;
-        double speed=elapsed>0?Sent/elapsed:0;
         Speed=speed>0?$"{speed/1048576:0.00} MB/s":"—";
         var seconds=speed>0?(total-Sent)/speed:double.PositiveInfinity;
         Remaining=seconds>=0&&seconds<864000?TimeSpan.FromSeconds(seconds).ToString(@"hh\:mm\:ss"):"—";
@@ -1154,6 +1153,7 @@ public partial class YouTubePanel : UserControl
             }
             blockedUntil=null;Persist();
             var credential=service.HttpClientInitializer;
+            var monitor=new UploadMonitor();
             // Tudo roda na thread da interface; só a rede e o disco trabalham em paralelo.
             async Task<bool> Transfer(UploadRow row)
             {
@@ -1191,10 +1191,10 @@ public partial class YouTubePanel : UserControl
                     Persist();
                     ShowSending();
                     var video=new Video{Snippet=new VideoSnippet{Title=row.Title,CategoryId="27"},Status=new VideoStatus{PrivacyStatus=privacy,SelfDeclaredMadeForKids=kids}};
-                    var progress=new Progress<long>(bytes=>{if(row.State==UploadState.Sending)row.SetProgress(bytes,info.Length,elapsed.Elapsed.TotalSeconds);});
+                    var progress=new Progress<long>(bytes=>{if(row.State!=UploadState.Sending)return;monitor.Report(row,bytes);row.SetProgress(bytes,info.Length,monitor.Rate(row));});
                     var notice=new Progress<string>(text=>{if(row.State==UploadState.Sending)row.SetState(UploadState.Sending,text);});
                     YouTubeUploader.Outcome sent;
-                    try {sent=await YouTubeUploader.SendAsync(credential,video,stream,((IProgress<long>)progress).Report,((IProgress<string>)notice).Report,token);}
+                    try {sent=await YouTubeUploader.SendAsync(credential,video,stream,((IProgress<long>)progress).Report,((IProgress<string>)notice).Report,token,route:()=>monitor.Route);}
                     catch(OperationCanceledException){throw;}
                     catch(Exception ex)
                     {
@@ -1213,7 +1213,7 @@ public partial class YouTubePanel : UserControl
                         return false;
                     }
                     row.VideoId=sent.VideoId;row.ChannelId=channelId;uploaded[key]=row.VideoId;
-                    row.SetProgress(info.Length,info.Length,elapsed.Elapsed.TotalSeconds);
+                    row.SetProgress(info.Length,info.Length,info.Length/Math.Max(0.001,elapsed.Elapsed.TotalSeconds));
                     row.SetState(UploadState.Received,"Arquivo recebido; processamento remoto pendente.");Persist();
                 }
                 ShowSending();
@@ -1238,9 +1238,20 @@ public partial class YouTubePanel : UserControl
             void ShowSending()
             {
                 var sending=selected.Where(r=>r.State==UploadState.Sending).ToList();
-                if(sending.Count>0)Status.Text=sending.Count==1?$"Enviando {sending[0].Ordem}: {sending[0].Title}":$"Enviando {sending.Count} vídeos ao mesmo tempo: {string.Join(", ",sending.Select(r=>r.Ordem))}";
+                if(sending.Count>0)Status.Text=(sending.Count==1?$"Enviando {sending[0].Ordem}: {sending[0].Title}":$"Enviando {sending.Count} vídeos ao mesmo tempo: {string.Join(", ",sending.Select(r=>r.Ordem))}")+monitor.Summary;
             }
-            await UploadTransfer.RunAsync(selected,UploadTransfer.Parallel,Transfer,Associate,()=>stopped!=null);
+            using(var watching=new CancellationTokenSource())
+            {
+                var watch=Task.CompletedTask;
+                void Refresh()
+                {
+                    // Sem esta atualização, um envio parado continuaria mostrando a última velocidade.
+                    foreach(var row in selected.Where(r=>r.State==UploadState.Sending&&r.Sent>0))row.SetProgress(row.Sent,row.Total,monitor.Rate(row));
+                    ShowSending();
+                }
+                try{await UploadTransfer.RunAsync(selected,UploadTransfer.Parallel,Transfer,Associate,()=>stopped!=null,add=>watch=monitor.WatchAsync(add,Refresh,watching.Token));}
+                finally{watching.Cancel();await watch;}
+            }
             string? orderNotice=null;
             if(AutoOrder.IsChecked==true&&mode>0&&stopped==null&&!token.IsCancellationRequested)
             {
@@ -1514,7 +1525,7 @@ public partial class YouTubePanel : UserControl
             SetQueueView("normal");UpdateLayout();
             if(!rows.Contains(sample)||queueSettings?.IsVisible!=true)throw new InvalidOperationException("Upload view lost queue.");
             sample.SetState(UploadState.Sending);
-            sample.SetProgress(50,100,2);
+            sample.SetProgress(50,100,25);
             if (sample.Percent != 50 || OverallProgress.Value != 50 || !counterSnapshot.Contains("Enviando: 1"))
                 throw new InvalidOperationException("Upload progress regression.");
             sample.VideoId="synthetic";sample.SetState(UploadState.Received);

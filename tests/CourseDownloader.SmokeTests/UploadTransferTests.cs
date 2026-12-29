@@ -14,6 +14,80 @@ static class UploadTransferTests
         await Stop(check);
         await Failure(check);
         await Meter(check);
+        await More(check);
+        await Route(check);
+        Pace(check);
+        Ramp(check);
+    }
+
+    private static async Task More(Action<bool, string> check)
+    {
+        var gates = Enumerable.Range(0, 5).Select(_ => new TaskCompletionSource<bool>()).ToArray();
+        var started = new List<int>();
+        var finished = new List<int>();
+        bool stopped = false;
+        Func<bool> add = () => false;
+        var run = UploadTransfer.RunAsync([0, 1, 2, 3, 4], 3, i => { started.Add(i); return gates[i].Task; },
+            i => { finished.Add(i); return Task.CompletedTask; }, () => stopped, a => add = a);
+        check(add() && started.SequenceEqual([0, 1, 2, 3]), "mais um vídeo entra na ordem da fila");
+        stopped = true;
+        check(!add() && started.Count == 4, "limite do YouTube impede aumentar os envios");
+        stopped = false;
+        check(add() && !add(), "sem vídeos na fila, não há o que acrescentar");
+        gates[4].SetResult(true); gates[3].SetResult(true);
+        await Task.Delay(50);
+        check(!run.IsCompleted, "a fila espera todos os envios");
+        foreach (var gate in gates[..3]) gate.SetResult(true);
+        await run;
+        check(finished.SequenceEqual([0, 1, 2, 3, 4]) && !add(), "envios acrescentados seguem a ordem das playlists");
+    }
+
+    private static async Task Route(Action<bool, string> check)
+    {
+        IPAddress wifi = new([10, 0, 0, 1]), cable = new([10, 0, 0, 2]);
+        var route = new UploadRoute();
+        check(!route.Check(wifi) && !route.Check(null) && !route.Check(cable) && !route.Check(wifi) && !route.Check(cable), "oscilação da rede não reinicia o envio");
+        var old = route.Current;
+        using var client = new HttpClient(new UploadMeterHandler(new Sink(Timeout.Infinite), _ => { }, TimeSpan.FromSeconds(30), () => route.Current));
+        using var request = Chunk(0);
+        var send = client.SendAsync(request);
+        check(route.Check(cable) && !route.Current.IsCancellationRequested, "troca confirmada de rede reabre a conexão");
+        try { await send.WaitAsync(TimeSpan.FromSeconds(10)); check(false, "envio pela rede antiga é interrompido"); }
+        catch (IOException ex) { check(old.IsCancellationRequested && ex is UploadRouteChangedException && UploadTransfer.IsNetworkFailure(ex), "envio pela rede antiga é interrompido e pode ser retomado"); }
+    }
+
+    private static void Pace(Action<bool, string> check)
+    {
+        const double MB = 1048576;
+        var pace = new UploadPace();
+        check(pace.Total(0) == 0 && pace.Rate("a", 0) == 0, "sem medida não há velocidade");
+        pace.Report("a", 0, 0); pace.Report("b", 0, 0);
+        for (int t = 1; t <= 60; t++) { pace.Report("a", t, (long)(t * MB)); pace.Report("b", t, (long)(2 * t * MB)); }
+        check(Math.Abs(pace.Rate("a", 60) - MB) < 1 && Math.Abs(pace.Total(60) - 3 * MB) < 1, "velocidade por vídeo e total");
+        for (int t = 61; t <= 80; t++) pace.Report("a", t, (long)(60 * MB + (t - 60) * 10 * MB));
+        check(Math.Abs(pace.Rate("a", 80) - 10 * MB) < 1 && pace.Rate("b", 80) == 0, "velocidade recente ignora o trecho antigo e mostra envio parado");
+        pace.Report("a", 80, 0);
+        check(pace.Rate("a", 80) > 0 && Math.Abs(pace.Rate("a", 80) - 10 * MB) < 1, "voltar a posição não conta como envio");
+        pace.Reset(80);
+        check(pace.Total(82) == 0, "outra rede recomeça a medição");
+        check(UploadMonitor.Describe(0.84 * MB, true, true).Contains("Wi-Fi lento") && !UploadMonitor.Describe(0.84 * MB, false, true).Contains("Wi-Fi")
+            && !UploadMonitor.Describe(12 * MB, true, true).Contains("Wi-Fi") && UploadMonitor.Describe(0, true, true) == "", "aviso só no Wi-Fi lento");
+    }
+
+    private static void Ramp(Action<bool, string> check)
+    {
+        // Cada conexão limitada: o total cresce junto. Internet no limite: não cresce.
+        int Run(Func<int, double> total)
+        {
+            int active = UploadTransfer.Parallel;
+            var ramp = new UploadRamp(active);
+            for (int t = 0; t < 600; t += 2) if (ramp.ShouldAdd(t, total(active))) active++;
+            return active;
+        }
+        check(Run(n => n * 300_000) == UploadRamp.Max, "conexões limitadas usam até seis vídeos");
+        check(Run(_ => 12_000_000) == UploadTransfer.Parallel + 1, "internet no limite para de aumentar");
+        check(Run(_ => 0) == UploadTransfer.Parallel, "sem medida não aumenta");
+        check(UploadRamp.Settle > UploadPace.Window, "decisão compara só o efeito da última mudança");
     }
 
     private static async Task Order(Action<bool, string> check)
