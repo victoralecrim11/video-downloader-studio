@@ -1606,6 +1606,8 @@ public sealed partial class StudioWindow : Window
     internal void VerifyUi()
     {
         ToolPaths.Verify();
+        if(Icon==null)throw new InvalidOperationException("Studio window icon missing.");
+        Console.WriteLine("PASS: Studio window icon");
         VerifyUnitedDownloads();
         if(concurrency.SelectedItem as string!="2"||DownloadLimit()!=2)
             throw new InvalidOperationException("Default concurrency regression.");

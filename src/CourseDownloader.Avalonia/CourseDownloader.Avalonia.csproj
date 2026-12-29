@@ -16,6 +16,7 @@
       <_Parameter1>StudioVersion</_Parameter1>
       <_Parameter2>$(Version)</_Parameter2>
     </AssemblyAttribute>
+    <EmbeddedResource Include="../Shared/Icon/studio.png" LogicalName="CourseStudio.Icon.png" />
     <Compile Include="../Shared/GoogleLogin.cs" Link="Shared/GoogleLogin.cs" />
     <PackageReference Include="Tmds.DBus.Protocol" Version="0.21.3" />
     <PackageReference Include="Google.Apis.YouTube.v3" Version="1.78.0.4345" />

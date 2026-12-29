@@ -65,6 +65,33 @@ internal static class WindowsUiRegression
         using var output=File.Create(Path.Combine(folder,name+".png"));
         encoder.Save(output);
     }
+    [System.Runtime.InteropServices.DllImport("shell32.dll",CharSet=System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern uint ExtractIconEx(string file,int index,IntPtr[] large,IntPtr[] small,uint count);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool DestroyIcon(IntPtr icon);
+    /// <summary>O .exe leva o ícone do Studio; o WPF usa esse mesmo ícone nas janelas e na barra de tarefas.</summary>
+    internal static void VerifyExecutableIcon()
+    {
+        var large=new IntPtr[1];var small=new IntPtr[1];
+        ExtractIconEx(Environment.ProcessPath!,0,large,small,1);
+        try
+        {
+            Require(large[0]!=IntPtr.Zero&&small[0]!=IntPtr.Zero,"Studio executable has no icon.");
+            var image=new FormatConvertedBitmap(System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(large[0],Int32Rect.Empty,BitmapSizeOptions.FromEmptyOptions()),PixelFormats.Bgra32,null,0);
+            var pixel=new byte[4];
+            image.CopyPixels(new Int32Rect(image.PixelWidth/8,image.PixelHeight/2,1,1),pixel,4,0);
+            Require(pixel[3]>200&&pixel[0]>180&&pixel[2]<100,$"Unexpected Studio icon color: {string.Join(",",pixel)}");
+            var folder=Environment.GetEnvironmentVariable("COURSE_STUDIO_TEST_SCREENSHOTS");
+            if(string.IsNullOrWhiteSpace(folder))return;
+            Directory.CreateDirectory(folder);
+            var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(image));
+            using var output=File.Create(Path.Combine(folder,"studio-icon.png"));encoder.Save(output);
+        }
+        finally
+        {
+            foreach(var icon in new[]{large[0],small[0]})if(icon!=IntPtr.Zero)DestroyIcon(icon);
+        }
+    }
     /// <summary>Tabela: o texto de cada coluna fica no meio da altura da linha, e não encostado no topo.</summary>
     internal static void VerifyCellText(Window window,DataGrid grid,DataGridColumn last,string name)
     {

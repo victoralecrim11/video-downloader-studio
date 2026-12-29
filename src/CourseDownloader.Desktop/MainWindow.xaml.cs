@@ -983,6 +983,7 @@ public partial class MainWindow : Window
     }
     internal void VerifyImportRendering(string path)
     {
+        WindowsUiRegression.VerifyExecutableIcon();
         VerifyUpdateNotice();
         WindowsUiRegression.Verify(this,StudioTabs,ApplyTheme,PublicationPanel,ThemeToggle.IsChecked==true);
         StudioTabs.SelectedItem=YouTubeDownloadsTab;UpdateLayout();
