@@ -812,7 +812,7 @@ async function captureLesson(tab, opts, lesson, index) {
   }
   // Todas as mídias desta aula (mestre, qualidades, player) ficam reservadas para não irem para a próxima.
   taken.push(...fresh.map((c) => c.url), chosen.url);
-  if (isPlaylist(chosen) && hasDrm(await readBody(chosen))) { result.erro = PROTECTED; return result; }
+  if (isPlaylist(chosen) && hasDrm(await readBody(chosen))) { console.log("DIAG " + JSON.stringify(fresh.map((c) => [c.kind, c.url.split("?")[0], (c.body || "").split("\n").filter((l) => /KEY|ContentProtection|skd|widevine|playready|KID/i.test(l)).slice(0, 6)])) + "\n" + (await readBody(chosen)).slice(0, 1500)); result.erro = PROTECTED; return result; }
   if (chosen.embed) {
     // A hospedagem confere só a página onde o player está; os cookies do curso não são dela.
     const referer = /^https?:/.test(chosen.parent) ? chosen.parent : page.url();
