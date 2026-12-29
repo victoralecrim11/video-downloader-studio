@@ -41,7 +41,7 @@ A edição Linux tem as mesmas abas. As capturas das duas interfaces são gerada
 
 ## Instalação rápida
 
-A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.85 em 29/12/2026<!-- versao:fim -->). Cada release traz:
+A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.87 em 29/12/2026<!-- versao:fim -->). Cada release traz:
 
 | Asset | Para quem |
 | --- | --- |
@@ -65,6 +65,12 @@ Os motores externos FFmpeg e N_m3u8DL-RE (e o yt-dlp para YouTube e outros sites
 As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGELOG.md).
 
 <!-- novidades:inicio -->
+### 1.1.87 - 29/12/2026
+
+- Adiciona ao capturador de cursos o reconhecimento de vídeos em arquivo direto (MP4, WebM, MOV e outros) e de players do YouTube, Vimeo, Dailymotion, Loom, Wistia e outras hospedagens ([#105](https://github.com/victoralecrim11/video-downloader-studio/pull/105))
+- Adiciona o motivo "vídeo protegido por DRM" às aulas que não podem ser baixadas ([#105](https://github.com/victoralecrim11/video-downloader-studio/pull/105))
+- Corrige a velocidade da união de vídeos, que ficava em "—" ao ajustar o áudio e ao trocar de aula.
+
 ### 1.1.85 - 29/12/2026
 
 - Adiciona captura de cursos em paralelo: cada janela do Studio captura o seu curso ao mesmo tempo que as outras. ([#104](https://github.com/victoralecrim11/video-downloader-studio/pull/104))
@@ -94,11 +100,6 @@ As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGE
 - Corrige o aviso de atualização, que só era consultado ao abrir: agora o Studio também verifica enquanto está aberto e tenta de novo quando a rede falha ([#100](https://github.com/victoralecrim11/video-downloader-studio/pull/100))
 - Adiciona uma faixa no topo avisando da nova versão, com "Ver atualização" e "Depois" ([#100](https://github.com/victoralecrim11/video-downloader-studio/pull/100))
 - Corrige o campo vazio do nome da nova playlist, que agora tem título e explica o que acontece quando fica em branco ([#99](https://github.com/victoralecrim11/video-downloader-studio/pull/99))
-
-### 1.1.79 - 29/12/2026
-
-- Adiciona o texto "Conectado como: @conta" no YouTube Studio, para saber qual conta está em uso ([#98](https://github.com/victoralecrim11/video-downloader-studio/pull/98))
-- Melhora a lista de canais salvos, que agora mostra o @ de cada conta no lugar do ID ([#98](https://github.com/victoralecrim11/video-downloader-studio/pull/98))
 <!-- novidades:fim -->
 
 ## Visualização das tabelas

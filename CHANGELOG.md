@@ -2,6 +2,12 @@
 
 Versões publicadas do Video Downloader Studio, da mais nova para a mais antiga. Depois de cada release, o workflow **Changelog e README** acrescenta a versão aqui e atualiza o README. Números que faltam na sequência não tiveram release própria: as mudanças saíram na versão seguinte.
 
+## 1.1.87 - 29/12/2026
+
+- Adiciona ao capturador de cursos o reconhecimento de vídeos em arquivo direto (MP4, WebM, MOV e outros) e de players do YouTube, Vimeo, Dailymotion, Loom, Wistia e outras hospedagens ([#105](https://github.com/victoralecrim11/video-downloader-studio/pull/105))
+- Adiciona o motivo "vídeo protegido por DRM" às aulas que não podem ser baixadas ([#105](https://github.com/victoralecrim11/video-downloader-studio/pull/105))
+- Corrige a velocidade da união de vídeos, que ficava em "—" ao ajustar o áudio e ao trocar de aula.
+
 ## 1.1.85 - 29/12/2026
 
 - Adiciona captura de cursos em paralelo: cada janela do Studio captura o seu curso ao mesmo tempo que as outras. ([#104](https://github.com/victoralecrim11/video-downloader-studio/pull/104))
