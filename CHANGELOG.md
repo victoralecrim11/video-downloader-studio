@@ -2,6 +2,14 @@
 
 Versões publicadas do Video Downloader Studio, da mais nova para a mais antiga. Depois de cada release, o workflow **Changelog e README** acrescenta a versão aqui e atualiza o README. Números que faltam na sequência não tiveram release própria: as mudanças saíram na versão seguinte.
 
+## 1.1.82 - 29/12/2026
+
+- Adiciona o motivo das falhas ao passar o cursor nos totais de download e de envio ao YouTube. ([#101](https://github.com/victoralecrim11/video-downloader-studio/pull/101))
+- Adiciona a busca de vídeos em subpastas: escolha a pasta raiz do curso e cada subpasta vira um módulo, na ordem certa. ([#101](https://github.com/victoralecrim11/video-downloader-studio/pull/101))
+- Corrige a ordem das aulas quando a numeração recomeça em cada subpasta. ([#101](https://github.com/victoralecrim11/video-downloader-studio/pull/101))
+- Melhora "Montar JSON com vídeos baixados": procura nas subpastas e usa o nome delas para separar aulas com o mesmo título. ([#101](https://github.com/victoralecrim11/video-downloader-studio/pull/101))
+- Corrige a tabela no Windows: Velocidade e Restante alinhados, e coluna Progresso sem bloco azul solto nem caixa escura. ([#101](https://github.com/victoralecrim11/video-downloader-studio/pull/101))
+
 ## 1.1.81 - 29/12/2026
 
 - Corrige o aviso de atualização, que só era consultado ao abrir: agora o Studio também verifica enquanto está aberto e tenta de novo quando a rede falha ([#100](https://github.com/victoralecrim11/video-downloader-studio/pull/100))
