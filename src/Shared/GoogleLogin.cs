@@ -44,6 +44,12 @@ internal static class GoogleLogin
             _=>throw new BrowserLaunchException()};
         return candidates.FirstOrDefault(File.Exists)??throw new BrowserLaunchException();
     }
+    private sealed class FixedFactory(HttpMessageHandler network) : HttpClientFactory
+    {
+        protected override HttpMessageHandler CreateHandler(CreateHttpClientArgs args)=>network;
+    }
+    // null mantém a rede padrão do SDK.
+    internal static IHttpClientFactory? Network(HttpMessageHandler? network)=>network==null?null:new FixedFactory(network);
     internal static string Explain(Exception ex)=>ex switch
     {
         BrowserLaunchException=>"Não foi possível abrir o navegador escolhido. Selecione o navegador padrão ou um navegador instalado.",
@@ -61,6 +67,19 @@ internal static class GoogleLogin
             IsGoogleAuthorizationUrl("https://accounts.google.com.example.org/o/oauth2/v2/auth")||
             IsGoogleAuthorizationUrl("http://accounts.google.com/o/oauth2/v2/auth"))
             throw new InvalidOperationException("Google login policy regression.");
+    }
+}
+// Servidor do autoteste: o token de acesso é o próprio ID do canal e a renovação é sempre recusada.
+internal sealed class SyntheticYouTube : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token)
+    {
+        var path=request.RequestUri!.AbsolutePath;var channel=request.Headers.Authorization?.Parameter;
+        var (code,json)=path.EndsWith("/token")?(400,"""{"error":"invalid_grant"}"""):
+            path.EndsWith("/channels")?(200,$$$"""{"items":[{"id":"{{{channel}}}","snippet":{"title":"Title {{{channel}}}"}}]}"""):
+            path.EndsWith("/playlists")?(200,"{\"items\":["+string.Join(",",new[]{"private","unlisted","public"}.Select(p=>$$$"""{"id":"{{{channel}}}-{{{p}}}","snippet":{"title":"{{{p}}}","channelId":"{{{channel}}}"},"status":{"privacyStatus":"{{{p}}}"}}"""))+"]}"):
+            (404,"{}");
+        return Task.FromResult(new HttpResponseMessage((System.Net.HttpStatusCode)code){RequestMessage=request,Content=new StringContent(json,System.Text.Encoding.UTF8,"application/json")});
     }
 }
 internal sealed class BrowserLaunchException : Exception { }

@@ -119,6 +119,7 @@ internal static class WindowsUiRegression
                 field.Text="";Layout(window);
                 var full=new TextBlock{Text=hint.Text,FontFamily=hint.FontFamily,FontSize=hint.FontSize};full.Measure(new Size(double.PositiveInfinity,double.PositiveInfinity));
                 Require(hint.IsVisible&&hint.ActualWidth+0.6>=full.DesiredSize.Width,$"Tracks hint clipped at {width}x{height}: {name} {hint.ActualWidth} of {full.DesiredSize.Width}");
+                FieldHint.Verify(field,hint,name);
                 if(name=="Search")Save(window,$"tracks-hint-{width:0}x{height:0}");
                 field.Text="x";Layout(window);
                 Require(!hint.IsVisible,$"Tracks hint over the text: {name}");
