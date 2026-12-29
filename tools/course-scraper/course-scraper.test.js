@@ -323,7 +323,7 @@ test("ponta a ponta: arquivo direto, players incorporados e DRM", { skip: !hasPl
     3: `<video src="/ir/3" controls width="640" height="360"></video>`,
     4: `<video controls width="640" height="360"><source src="/v/4-360.mp4" size="360"><source src="/v/4-1080.mp4" size="1080"></video>`,
     5: `<iframe src="https://www.youtube-nocookie.com/embed/aqz-KE-bpKQ?rel=0"></iframe>`,
-    6: `<iframe src="https://player.vimeo.com/video/76979871?h=8272103f6e"></iframe>`,
+    6: `<iframe src="https://player.vimeo.com/video/0?h=8272103f6e"></iframe>`, // vídeo que não existe: com internet, um de verdade pediria a própria playlist
     7: `<video src="/previa.mp4" width="640" height="360"></video><script>setTimeout(() => fetch("/v/7/master.m3u8").then(() => fetch("/v/7/init.mp4")), 1500)</script>`,
     8: `<video></video><script>fetch("/v/8/master.m3u8")</script>`,
     9: `<p>Leitura</p>`,
@@ -351,7 +351,7 @@ test("ponta a ponta: arquivo direto, players incorporados e DRM", { skip: !hasPl
   const aulas = Object.fromEntries(JSON.parse(fs.readFileSync(out, "utf8")).aulas.map((a) => [a.ordem, a]));
   assert.deepEqual(Object.values(aulas).map((a) => [a.ordem, a.tipo, a.url.replace(origin, "")]), [
     [1, "video", "/v/1.mp4?token=a"], [2, "video", "/arquivo?id=2"], [3, "video", "/v/3.mp4?assinatura=z"], [4, "video", "/v/4-1080.mp4"],
-    [5, undefined, "https://www.youtube.com/watch?v=aqz-KE-bpKQ"], [6, "pagina", "https://player.vimeo.com/video/76979871?h=8272103f6e"],
+    [5, undefined, "https://www.youtube.com/watch?v=aqz-KE-bpKQ"], [6, "pagina", "https://player.vimeo.com/video/0?h=8272103f6e"],
     [7, "hls", "/v/7/master.m3u8"]], lines.join("\n"));
   assert.equal(aulas[1].cabecalhos.Referer, `${origin}/curso/aula/1`);
   assert.deepEqual(aulas[6].cabecalhos, { Referer: `${origin}/curso/aula/6` });
