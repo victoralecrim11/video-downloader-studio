@@ -67,7 +67,7 @@ public static class StudioHelp
         "Desconectar" => "Remove a sessão local do canal ativo.",
         "Navegador para login" => "Escolhe o navegador utilizado na autorização Google.",
         "Renovar permissões" => "Solicita novo consentimento do Google para a conta.",
-        "Canal salvo" => "Escolha uma conta já autorizada para trocar de canal.",
+        "Canal salvo" => "Escolha uma conta já autorizada para trocar de canal. O @ diferencia canais com o mesmo nome.",
         "Trocar canal" => "Ativa o canal salvo selecionado.",
         "Visibilidade" => "Privado: só autorizados; não listado: quem tem o link; público: visível a todos. A lista de playlists mostra as de mesma visibilidade.",
         "Playlist" => "Define se os vídeos serão enviados sem playlist, por curso, por módulo ou para uma existente.",

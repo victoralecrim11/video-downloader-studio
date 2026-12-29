@@ -10,6 +10,7 @@ internal static class SearchAndPackageTests
         check(TextSearch.Matches("PL4bZxZIN7xyOWVb","Eletrônica","PL4bZxZIN7xyOWVb6h41wD3TC81SDWSO3_"),"Busca encontra pelo ID da playlist");
         check(PlaylistPrivacyFilter.Matches(2,"unlisted")&&!PlaylistPrivacyFilter.Matches(2,"private")&&!PlaylistPrivacyFilter.Matches(2,"public")&&PlaylistPrivacyFilter.Matches(0,"private"),"Filtro de playlists respeita a visibilidade");
         check(TextSearch.Matches("nao listada",PlaylistPrivacyFilter.SearchWords("unlisted"))&&!TextSearch.Matches("nao listada",PlaylistPrivacyFilter.SearchWords("public")),"Busca encontra playlists não listadas");
+        check(ChannelName.Label("Ana","@ana2","UC1")=="@ana2 — Ana"&&ChannelName.Label("Ana",null,"UC1")=="Ana (UC1)"&&ChannelName.Label("","","UC1")=="UC1"&&ChannelName.Label("UC1","@ana2","UC1")=="@ana2","Canal salvo mostra o @ ou, sem ele, o ID");
         check(TextSearch.Matches("  ","qualquer"),"Busca vazia mostra tudo");
         var ordered=TextSearch.Filter(new[]{"Curso Python Voitto","Python avançado","Boxe"},"python",t=>t);
         check(ordered.Count==2&&ordered[0]=="Python avançado","Título que começa com a busca vem primeiro");

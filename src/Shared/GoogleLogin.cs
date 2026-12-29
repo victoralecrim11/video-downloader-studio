@@ -76,10 +76,16 @@ internal sealed class SyntheticYouTube : HttpMessageHandler
     {
         var path=request.RequestUri!.AbsolutePath;var channel=request.Headers.Authorization?.Parameter;
         var (code,json)=path.EndsWith("/token")?(400,"""{"error":"invalid_grant"}"""):
-            path.EndsWith("/channels")?(200,$$$"""{"items":[{"id":"{{{channel}}}","snippet":{"title":"Title {{{channel}}}"}}]}"""):
+            path.EndsWith("/channels")?(200,"{\"items\":["+string.Join(",",Channels(request.RequestUri,channel).Select(id=>$$$"""{"id":"{{{id}}}","snippet":{"title":"Title {{{id}}}","customUrl":"@handle-{{{id}}}"}}"""))+"]}"):
             path.EndsWith("/playlists")?(200,"{\"items\":["+string.Join(",",new[]{"private","unlisted","public"}.Select(p=>$$$"""{"id":"{{{channel}}}-{{{p}}}","snippet":{"title":"{{{p}}}","channelId":"{{{channel}}}"},"status":{"privacyStatus":"{{{p}}}"}}"""))+"]}"):
             (404,"{}");
         return Task.FromResult(new HttpResponseMessage((System.Net.HttpStatusCode)code){RequestMessage=request,Content=new StringContent(json,System.Text.Encoding.UTF8,"application/json")});
+    }
+    // Com mine=true responde o canal do token; com id, os canais pedidos.
+    private static IEnumerable<string> Channels(Uri uri,string? own)
+    {
+        var ids=uri.Query.TrimStart('?').Split('&').Where(p=>p.StartsWith("id=")).SelectMany(p=>Uri.UnescapeDataString(p[3..]).Split(',')).ToList();
+        return ids.Count>0?ids:[own??""];
     }
 }
 internal sealed class BrowserLaunchException : Exception { }

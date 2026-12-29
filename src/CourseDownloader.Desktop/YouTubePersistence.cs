@@ -36,7 +36,7 @@ internal sealed class ProtectedStudioStore(string directory)
     internal void Delete(string name){var path=Path.Combine(directory,name);if(File.Exists(path))File.Delete(path);}
     internal static string QueueName(string channel)=>"queue-"+Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(channel)))+".bin";
 }
-internal sealed record SavedOAuth(string ClientId,string ClientSecret,string ChannelId,string TokenJson,string Title="");
+internal sealed record SavedOAuth(string ClientId,string ClientSecret,string ChannelId,string TokenJson,string Title="",string Handle="");
 internal sealed record OAuthAccounts(string? Active,List<SavedOAuth> Accounts);
 internal sealed class ProtectedOAuthStore(ProtectedStudioStore disk,ClientSecrets secrets) : IDataStore
 {
@@ -46,6 +46,7 @@ internal sealed class ProtectedOAuthStore(ProtectedStudioStore disk,ClientSecret
     private string? json;
     private string? channel;
     private string title="";
+    private string handle="";
     private static OAuthAccounts Vault(ProtectedStudioStore disk)
     {
         var vault=disk.Read<OAuthAccounts>(FileName);
@@ -79,7 +80,7 @@ internal sealed class ProtectedOAuthStore(ProtectedStudioStore disk,ClientSecret
         if(remaining.Count==0)disk.Delete(FileName);
         else disk.Save(FileName,new OAuthAccounts(null,remaining));
     }
-    internal void Activate(string channelId,TokenResponse token,string channelTitle="")
+    internal void Activate(string channelId,TokenResponse token,string channelTitle="",string channelHandle="")
     {
         lock(gate)
         {
@@ -96,8 +97,17 @@ internal sealed class ProtectedOAuthStore(ProtectedStudioStore disk,ClientSecret
                 }
             }
             json=Newtonsoft.Json.JsonConvert.SerializeObject(token);
-            channel=channelId;title=channelTitle;
+            channel=channelId;title=channelTitle;handle=channelHandle;
             Persist(true);
+        }
+    }
+    // Guarda o @ das outras contas salvas, sem mexer nas credenciais delas.
+    internal void Describe(IReadOnlyDictionary<string,(string Title,string Handle)> names)
+    {
+        lock(gate)
+        {
+            var vault=Vault(disk);
+            disk.Save(FileName,vault with{Accounts=vault.Accounts.Select(a=>names.TryGetValue(a.ChannelId,out var name)?a with{Title=name.Title,Handle=name.Handle}:a).ToList()});
         }
     }
     internal void Deactivate(){lock(gate){channel=null;json=null;}}
@@ -107,7 +117,7 @@ internal sealed class ProtectedOAuthStore(ProtectedStudioStore disk,ClientSecret
         var vault=Vault(disk);
         if(!activate&&vault.Active!=channel)return;
         var accounts=vault.Accounts.Where(a=>a.ChannelId!=channel).ToList();
-        accounts.Add(new SavedOAuth(secrets.ClientId,secrets.ClientSecret,channel,json,title));
+        accounts.Add(new SavedOAuth(secrets.ClientId,secrets.ClientSecret,channel,json,title,handle));
         disk.Save(FileName,new OAuthAccounts(channel,accounts));
     }
     public Task StoreAsync<T>(string key,T value)
