@@ -41,7 +41,7 @@ A edição Linux tem as mesmas abas. As capturas das duas interfaces são gerada
 
 ## Instalação rápida
 
-A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.87 em 29/12/2026<!-- versao:fim -->). Cada release traz:
+A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.88 em 29/12/2026<!-- versao:fim -->). Cada release traz:
 
 | Asset | Para quem |
 | --- | --- |
@@ -65,6 +65,10 @@ Os motores externos FFmpeg e N_m3u8DL-RE (e o yt-dlp para YouTube e outros sites
 As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGELOG.md).
 
 <!-- novidades:inicio -->
+### 1.1.88 - 29/12/2026
+
+- Adiciona instruções para agentes de IA no repositório, sem mudança no aplicativo ([#106](https://github.com/victoralecrim11/video-downloader-studio/pull/106))
+
 ### 1.1.87 - 29/12/2026
 
 - Adiciona ao capturador de cursos o reconhecimento de vídeos em arquivo direto (MP4, WebM, MOV e outros) e de players do YouTube, Vimeo, Dailymotion, Loom, Wistia e outras hospedagens ([#105](https://github.com/victoralecrim11/video-downloader-studio/pull/105))
@@ -94,12 +98,6 @@ As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGE
 - Corrige a ordem das aulas quando a numeração recomeça em cada subpasta. ([#101](https://github.com/victoralecrim11/video-downloader-studio/pull/101))
 - Melhora "Montar JSON com vídeos baixados": procura nas subpastas e usa o nome delas para separar aulas com o mesmo título. ([#101](https://github.com/victoralecrim11/video-downloader-studio/pull/101))
 - Corrige a tabela no Windows: Velocidade e Restante alinhados, e coluna Progresso sem bloco azul solto nem caixa escura. ([#101](https://github.com/victoralecrim11/video-downloader-studio/pull/101))
-
-### 1.1.81 - 29/12/2026
-
-- Corrige o aviso de atualização, que só era consultado ao abrir: agora o Studio também verifica enquanto está aberto e tenta de novo quando a rede falha ([#100](https://github.com/victoralecrim11/video-downloader-studio/pull/100))
-- Adiciona uma faixa no topo avisando da nova versão, com "Ver atualização" e "Depois" ([#100](https://github.com/victoralecrim11/video-downloader-studio/pull/100))
-- Corrige o campo vazio do nome da nova playlist, que agora tem título e explica o que acontece quando fica em branco ([#99](https://github.com/victoralecrim11/video-downloader-studio/pull/99))
 <!-- novidades:fim -->
 
 ## Visualização das tabelas
