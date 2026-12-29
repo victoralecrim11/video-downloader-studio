@@ -191,7 +191,9 @@ public static class VideoCompiler
                 string[] scale = ["-video_track_timescale", plan.VideoScale.ToString(System.Globalization.CultureInfo.InvariantCulture)];
                 if (plan.Convert[i]) await converter!.ConvertAsync(files[i], video, plan.Width, plan.Height, "", sound, scale, line => tracker.Observe(i, line), stop);
                 else await Run(ffmpeg, ["-v","error","-nostdin","-n","-i",files[i],"-map","0:v:0",.. sound,"-c:v","copy",.. scale,video], stop, true);
-                files[i] = plan.SameAudio ? video : await AddAudioAsync(ffmpeg, files[i], video, Path.Combine(work, $"{i:D6}.mp4"), frameGrid: false, stop);
+                files[i] = plan.SameAudio ? video : await AddAudioAsync(ffmpeg, files[i], video, Path.Combine(work, $"{i:D6}.mp4"), frameGrid: false, stop,
+                    // A conversão já informou o andamento da aula inteira; nas copiadas, refazer o áudio é a etapa que demora.
+                    plan.Convert[i] ? null : line => tracker.Observe(i, line));
                 tracker.Finish(i);
             }, token);
             double expected = 0;
@@ -234,7 +236,8 @@ public static class VideoCompiler
     }
 
     /// <summary>Junta ao vídeo pronto o áudio da origem (ou silêncio), com a duração exata do vídeo, e apaga o temporário.</summary>
-    private static async Task<string> AddAudioAsync(string ffmpeg, string source, string video, string dest, bool frameGrid, CancellationToken token)
+    private static async Task<string> AddAudioAsync(string ffmpeg, string source, string video, string dest, bool frameGrid, CancellationToken token,
+        Action<string>? progress = null)
     {
         var duration=(await UploadPreflight.ProbeAsync(ffmpeg,video,token)).TotalSeconds;
         // The encoded video is 30 fps; round the metadata duration to its frame grid.
@@ -247,7 +250,7 @@ public static class VideoCompiler
         // infinite audio stream (different FFmpeg versions may overrun).
         args.AddRange(["-map","0:v:0","-map","1:a:0","-c:v","copy",
             "-af",$"apad,atrim=duration={seconds}","-c:a","aac","-ar","48000","-ac","2","-b:a","160k",dest]);
-        await Run(ffmpeg,args,token,true);
+        await Run(ffmpeg,args,token,true,progress);
         File.Delete(video);
         return dest;
     }

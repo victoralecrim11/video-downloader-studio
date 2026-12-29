@@ -43,6 +43,8 @@ internal sealed class CompilationTracker(IProgress<CompilationProgress>? progres
     private readonly Lock gate = new();
     private double done;
     private TimeSpan reported;
+    // Ritmo da última amostra: vale até a aula seguinte ter a sua, para a velocidade não sumir na troca.
+    private double? lastRate;
 
     private static Func<TimeSpan> Elapsed() { var watch = Stopwatch.StartNew(); return () => watch.Elapsed; }
 
@@ -95,7 +97,8 @@ internal sealed class CompilationTracker(IProgress<CompilationProgress>? progres
         var total = costs.Sum();
         var share = total > 0 ? Math.Min(1, (done + active.Sum(s => costs[s.Key] * s.Value.Fraction)) / total) : 0;
         TimeSpan? eta = share > 0 ? now() * ((1 - share) / share) : null;
-        double? rate = active.Values.Any(s => s.Rate != null) ? active.Values.Sum(s => s.Rate ?? 0) : null;
+        double? rate = active.Values.Any(s => s.Rate != null) ? active.Values.Sum(s => s.Rate ?? 0) : lastRate;
+        lastRate = rate;
         progress?.Report(new(active.Values.Last().Message, share * 100, bytes ? null : rate, bytes ? rate : null, eta));
     }
 }

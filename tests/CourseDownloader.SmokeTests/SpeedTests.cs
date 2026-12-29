@@ -65,9 +65,12 @@ internal static class SpeedTests
 
         var (silent, late) = (await Lesson(3, "320x180", 2, null), await Lesson(4, "320x180", 2, 0.5));
         check(await Plan(720, a, silent) is { SameAudio: false } && await Plan(720, a, late) is { SameAudio: false }, "Aula sem áudio ou com áudio curto refaz só o áudio");
-        var mixed = await Compile("audio", 720, null, a, silent, late, b);
+        var sound = new List<CompilationProgress>();
+        var mixed = await Compile("audio", 720, new Samples(sound), a, silent, late, b);
         check(mixed.Frames.Length == originals.Length + 120 && mixed.Frames.Take(60).SequenceEqual(originals.Take(60)) && Math.Abs(mixed.Seconds - 9) < 0.3,
             "União refazendo o áudio copia o vídeo e mantém a duração");
+        var adjusting = sound.Where(s => s.Message.StartsWith("Ajustando o áudio")).SkipWhile(s => s.Pace == null).ToList();
+        check(adjusting.Any(s => s.Message.Contains("aula 4/4")) && adjusting.All(s => s.Pace > 0 && !s.Metrics.Contains("Velocidade: —")), "União refazendo o áudio informa a velocidade em todas as aulas");
 
         var (larger, matrix) = (await Lesson(5, "1920x1080", 1, 1), await Lesson(6, "320x180", 1, 1, "bt709"));
         check(await Plan(720, larger) == null && await Plan(1080, larger) != null, "Vídeo maior que a qualidade escolhida é recodificado");
@@ -124,7 +127,7 @@ internal static class SpeedTests
         tracker.Start(0, "x", 60); time = TimeSpan.FromSeconds(10); tracker.Observe(0, "out_time_us=30000000");
         check(samples[^1] is { Percent: 12.5, Pace: 3 } first && first.Eta == TimeSpan.FromSeconds(70), "Restante considera todas as conversões");
         tracker.Finish(0); time = TimeSpan.FromSeconds(20); tracker.Start(1, "y", 180); tracker.Observe(1, "out_time_us=N/A");
-        check(samples[^1] is { Percent: 25, Pace: null } second && second.Eta == TimeSpan.FromSeconds(60) && second.Metrics == "Progresso: 25% | Velocidade: — | Restante: 00:01:00", "Rodapé da união");
+        check(samples[^1] is { Percent: 25, Pace: 3 } second && second.Eta == TimeSpan.FromSeconds(60) && second.Metrics == "Progresso: 25% | Velocidade: 3.0x | Restante: 00:01:00", "Rodapé da união mantém a velocidade na troca de aula");
     }
 
     // Chip de vídeo simulado: um FFmpeg de fachada troca o Quick Sync por x264, ou falha, e anota o que foi pedido.
