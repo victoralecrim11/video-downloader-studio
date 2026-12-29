@@ -41,7 +41,7 @@ A edição Linux tem as mesmas abas. As capturas das duas interfaces são gerada
 
 ## Instalação rápida
 
-A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.84 em 29/12/2026<!-- versao:fim -->). Cada release traz:
+A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.85 em 29/12/2026<!-- versao:fim -->). Cada release traz:
 
 | Asset | Para quem |
 | --- | --- |
@@ -65,6 +65,13 @@ Os motores externos FFmpeg e N_m3u8DL-RE (e o yt-dlp para YouTube e outros sites
 As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGELOG.md).
 
 <!-- novidades:inicio -->
+### 1.1.85 - 29/12/2026
+
+- Adiciona captura de cursos em paralelo: cada janela do Studio captura o seu curso ao mesmo tempo que as outras. ([#104](https://github.com/victoralecrim11/video-downloader-studio/pull/104))
+- Adiciona o YouTube Studio, o botão de tema e o botão Atualizações nas janelas extras; cada janela tem a própria fila de envio. ([#104](https://github.com/victoralecrim11/video-downloader-studio/pull/104))
+- Corrige a leitura dos nomes do site no Windows, que travava também as outras janelas do Studio. ([#104](https://github.com/victoralecrim11/video-downloader-studio/pull/104))
+- Remove da aba Configurações o texto sobre a extensão Chrome / Edge. ([#104](https://github.com/victoralecrim11/video-downloader-studio/pull/104))
+
 ### 1.1.84 - 29/12/2026
 
 - Acelera o envio ao YouTube em redes que limitam cada conexão: até seis vídeos ao mesmo tempo, só quando isso aumenta a velocidade total. ([#103](https://github.com/victoralecrim11/video-downloader-studio/pull/103))
@@ -92,13 +99,6 @@ As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGE
 
 - Adiciona o texto "Conectado como: @conta" no YouTube Studio, para saber qual conta está em uso ([#98](https://github.com/victoralecrim11/video-downloader-studio/pull/98))
 - Melhora a lista de canais salvos, que agora mostra o @ de cada conta no lugar do ID ([#98](https://github.com/victoralecrim11/video-downloader-studio/pull/98))
-
-### 1.1.78 - 29/12/2026
-
-- Corrige a verificação automática do Windows que travava às vezes e atrasava a publicação de versões ([#97](https://github.com/victoralecrim11/video-downloader-studio/pull/97))
-- Corrige a troca de canal do YouTube: escolher outro canal, ou atualizar as playlists depois de escolher, agora troca de verdade ([#96](https://github.com/victoralecrim11/video-downloader-studio/pull/96))
-- Corrige a lista de playlists, que agora segue a visibilidade escolhida, e adiciona um filtro ao lado da busca ([#96](https://github.com/victoralecrim11/video-downloader-studio/pull/96))
-- Corrige o cursor, que aparecia dentro do texto de exemplo nos campos de busca do Windows ([#96](https://github.com/victoralecrim11/video-downloader-studio/pull/96))
 <!-- novidades:fim -->
 
 ## Visualização das tabelas
