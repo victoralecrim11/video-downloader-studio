@@ -89,6 +89,8 @@ public sealed class StudioApp : Application
             ["StudioTabSelectedHover"]=new SolidColorBrush(Color.Parse("#1E40AF")),
             ["TabItemHeaderSelectedPipeFill"]=Brushes.Transparent
         };
+        using(var icon=typeof(StudioApp).Assembly.GetManifestResourceStream("CourseStudio.Icon.png")!)
+            Styles.Add(new Style(s=>s.OfType<Window>()){Setters={new Setter(Window.IconProperty,new WindowIcon(icon))}});
         Styles.Add(new Style(s=>s.OfType<Window>()){Setters={new Setter(Window.BackgroundProperty,new DynamicResourceExtension("StudioBackground")),new Setter(Window.ForegroundProperty,new DynamicResourceExtension("StudioForeground"))}});
         Styles.Add(new Style(s=>s.OfType<DataGrid>()){Setters={new Setter(DataGrid.BackgroundProperty,new DynamicResourceExtension("StudioSurface")),new Setter(DataGrid.ForegroundProperty,new DynamicResourceExtension("StudioForeground")),new Setter(DataGrid.BorderBrushProperty,new DynamicResourceExtension("StudioBorder")),new Setter(DataGrid.BorderThicknessProperty,new Thickness(1))}});
         Styles.Add(new StyleInclude(new Uri("avares://CourseDownloaderStudio.Avalonia/"))

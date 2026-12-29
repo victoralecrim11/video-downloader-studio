@@ -28,6 +28,9 @@ public static class CourseJson
         return path;
     }
 
+    /// <summary>Nome sugerido em Exportar JSON: o do curso, sem os caracteres que o sistema não aceita.</summary>
+    public static string SuggestedFile(string? course) => (string.IsNullOrWhiteSpace(course) ? "curso" : CourseManifest.SafeName(course)) + ".json";
+
     private static string PathFor(string folder, string course)
     {
         var name = CourseManifest.SafeName(course);

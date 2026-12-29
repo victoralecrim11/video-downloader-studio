@@ -393,7 +393,6 @@ public partial class MainWindow : Window
         FitColumns();
         Summary.Text = $"{rows.Count} aula(s) importada(s){CourseManifestText.DuplicatesRemoved(manifest)}. Confira títulos e ordem.";
         Progress.Value = 0;
-        Metrics.Text = "Ativos: 0 | Velocidade: - | Restante: -";
         ScanExisting();
     }
     private void FitColumns()
@@ -493,7 +492,8 @@ public partial class MainWindow : Window
         ScanExisting(loadWhenEmpty: true);
     });
 
-    private void ScanExisting(bool loadWhenEmpty = false)
+    private void ScanExisting(bool loadWhenEmpty = false) { ScanFiles(loadWhenEmpty); ShowCounters(); }
+    private void ScanFiles(bool loadWhenEmpty)
     {
         if (!themeReady || cancellation != null || scanningDestination) return;
         scanningDestination=true;
@@ -585,6 +585,7 @@ public partial class MainWindow : Window
         Progress.Maximum = rows.Count;
         LessonGrid.Items.Refresh();
         Summary.Text = $"{LocalLibrary.Summary(rows.Select(r => r.ToLesson()))}: lista local carregada. Confira a ordem antes de organizar.";
+        ShowCounters();
         return true;
     }
     private void LoadFolderClick(object sender, RoutedEventArgs e) => Try(() =>
@@ -982,6 +983,7 @@ public partial class MainWindow : Window
     }
     internal void VerifyImportRendering(string path)
     {
+        WindowsUiRegression.VerifyExecutableIcon();
         VerifyUpdateNotice();
         WindowsUiRegression.Verify(this,StudioTabs,ApplyTheme,PublicationPanel,ThemeToggle.IsChecked==true);
         StudioTabs.SelectedItem=YouTubeDownloadsTab;UpdateLayout();
@@ -1080,10 +1082,13 @@ public partial class MainWindow : Window
         Dispatcher.Invoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, new Action(() => { }));
         if (!bar.IsVisible) throw new InvalidOperationException("Progress bar hidden with a percentage.");
         if (FailureTip() != null) throw new InvalidOperationException("Failure notice shown without failures.");
-        rows[1].Status = FailureReport.Status(DownloadFailures.ForStatus(403, false)); RefreshMetrics(); AddSummary(" | aviso");
-        if (FailureTip()?.Contains("HTTP 403") != true || Metrics.ToolTip is not System.Windows.Controls.TextBlock || Summary.ToolTip is not System.Windows.Controls.TextBlock || Summary.Inlines.Count < 6)
+        rows[1].Status = FailureReport.Status(DownloadFailures.ForStatus(403, false)); RefreshMetrics(); AddSummary(" | aviso"); UpdateLayout();
+        var chips = Counters.Children.OfType<System.Windows.Controls.Border>().ToArray();
+        if (chips.Length != 8 || chips.Any(c => c.CornerRadius.TopLeft != 6 || c.Padding.Left != 8 || StudioCounters.Tip(c)?.Contains("HTTP 403") != true) || Summary.Text != "aviso" || !Summary.IsVisible)
             throw new InvalidOperationException("Failure notice missing in the download totals.");
         rows[1].Status = "Baixando..."; RefreshMetrics();
+        if (Counters.Children.OfType<System.Windows.Controls.Border>().Any(c => StudioCounters.Tip(c) != null) || Summary.IsVisible)
+            throw new InvalidOperationException("Failure notice kept after the failure was cleared.");
         var telemetryShown = ShowDetails.IsChecked; var themeBefore = ThemeToggle.IsChecked == true;
         try
         {
@@ -1423,7 +1428,7 @@ public partial class MainWindow : Window
         var reserve=LessonGrid.Visibility==Visibility.Collapsed?0:80;
         var budget=Math.Max(0,height-viewHeight-actionsHeight-reserve);
         // Allocate full command rows when possible; status can scroll but actions stay pinned.
-        var status=Math.Clamp(budget*0.19,34,78);
+        var status=Math.Clamp(budget*0.19,34,112);
         var tools=Math.Clamp(budget*0.38,45,160);
         LibraryToolsScroll.MaxHeight=tools;
         LibraryFooterScroll.MaxHeight=status;
@@ -1498,7 +1503,7 @@ public partial class MainWindow : Window
         {
             var manifest = Current(organize: true);
             var paths = rows.Where(r => r.LocalPath != null).ToDictionary(r => r.Ordem, r => r.LocalPath);
-            var dialog = new SaveFileDialog { Filter = "JSON|*.json", FileName = "curso.json" };
+            var dialog = new SaveFileDialog { Filter = "JSON|*.json", FileName = CourseJson.SuggestedFile(CourseName.Text) };
             if (paths.Count > 0 && Directory.Exists(Root())) dialog.InitialDirectory = Root();
             if (dialog.ShowDialog() != true) return;
             manifest = LocalFiles.ForExport(manifest, Path.GetDirectoryName(dialog.FileName)!, a => paths.GetValueOrDefault(a.Ordem));
@@ -1595,7 +1600,7 @@ public partial class MainWindow : Window
                 {
                     if (token.IsCancellationRequested || !compiling) return;
                     Summary.Text = prefix + s.Message;
-                    StudioCounters.RenderText(Metrics, s.Metrics);
+                    ShowCounters(s.Metrics);
                     Progress.IsIndeterminate = s.Percent == null;
                     if (s.Percent is { } percent) { Progress.Maximum = 100; Progress.Value = percent; }
                 });
@@ -1621,7 +1626,7 @@ public partial class MainWindow : Window
         {
             compiling = false;
             Progress.IsIndeterminate = false; Progress.Maximum = maximum; Progress.Value = value;
-            StudioCounters.RenderText(Metrics, "Ativos: 0 | Velocidade medida: — | Restante dos ativos: —");
+            ShowCounters();
         }
     }
     private async void CompileExistingClick(object sender, RoutedEventArgs e)
@@ -1827,17 +1832,21 @@ public partial class MainWindow : Window
     private static string WorkspaceNotice(int remaining) => remaining == 0 ? "" :
         $" | {remaining} pasta(s) .incompletos mantida(s): fragmentos pendentes ou limpeza bloqueada.";
 
-    // Trocar Text apagaria as cores dos totais; o aviso entra depois deles.
-    private void AddSummary(string text) { if (text.Length > 0) Summary.Inlines.Add(new System.Windows.Documents.Run(text)); }
+    private void AddSummary(string text) => Summary.Text = (Summary.Text + text).TrimStart(' ', '|');
     private string? FailureTip() => FailureReport.Downloads(rows.Select(r => (r.Ordem, r.Titulo, r.Status)));
-    /// <summary>Passar o cursor nos totais mostra quais vídeos falharam e por quê; sem falhas, nada aparece.</summary>
-    private void FailureTipOpening(object sender, System.Windows.Controls.ToolTipEventArgs e)
-    {
-        if (FailureTip() is { } text && ((FrameworkElement)sender).ToolTip is System.Windows.Controls.TextBlock tip) tip.Text = text;
-        else e.Handled = true;
-    }
     private void RefreshMetrics()
     {
+        Progress.Value = rows.Count(r => DownloadStatus.IsCompleted(r.Status) || r.Status.StartsWith("Já existe") || FailureReport.IsFailure(r.Status) || r.Status == "Cancelado");
+        Summary.Text = "";
+        ShowCounters();
+    }
+    /// <summary>
+    /// Etiquetas dos totais, com o mesmo visual das do envio ao YouTube. Passar o cursor nelas mostra quais vídeos falharam e por quê.
+    /// Durante a união, <paramref name="metrics"/> traz a velocidade e o restante da conversão.
+    /// </summary>
+    private void ShowCounters(string? metrics = null)
+    {
+        if (Counters == null) return;
         int done = rows.Count(r => DownloadStatus.IsCompleted(r.Status));
         int skipped = rows.Count(r => r.Status.StartsWith("Já existe"));
         int failed = rows.Count(r => FailureReport.IsFailure(r.Status));
@@ -1846,11 +1855,9 @@ public partial class MainWindow : Window
         var active = rows.Where(r => r.Status == "Baixando..." || LiveStreams.IsRecordingStatus(r.Status)).ToArray();
         double? speed = active.Any(r => r.BytesPerSecond.HasValue) ? active.Sum(r => r.BytesPerSecond ?? 0) : null;
         var eta = active.Length > 0 && active.All(r => r.Eta.HasValue) ? active.Max(r => r.Eta) : null;
-        Progress.Value = done + skipped + failed + canceled;
-        Metrics.Text = $"Ativos: {active.Length} | Velocidade medida: {LessonRow.FormatSpeed(speed)} | Restante dos ativos: {(eta.HasValue ? eta.Value.ToString(@"hh\:mm\:ss") : "—")}";
-        StudioCounters.RenderText(Metrics,Metrics.Text);
-        Summary.Text = $"Concluídas: {done} | Existentes: {skipped} | Falhas: {failed} | Pausadas: {paused} | Canceladas: {canceled}";
-        StudioCounters.RenderText(Summary,Summary.Text);
+        metrics ??= $"Ativos: {active.Length} | Velocidade medida: {LessonRow.FormatSpeed(speed)} | Restante dos ativos: {(eta.HasValue ? eta.Value.ToString(@"hh\:mm\:ss") : "—")}";
+        var failures = FailureTip();
+        StudioCounters.Render(Counters, $"{metrics} | Concluídas: {done} | Existentes: {skipped} | Falhas: {failed} | Pausadas: {paused} | Canceladas: {canceled}", _ => failures);
     }
     private void PauseClick(object sender, RoutedEventArgs e)
     {

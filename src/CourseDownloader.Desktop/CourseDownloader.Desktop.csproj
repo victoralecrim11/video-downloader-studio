@@ -8,6 +8,7 @@
     <AssemblyName>CourseDownloaderStudio</AssemblyName>
     <Version>1.1.1</Version>
     <Product>Video Downloader Studio</Product>
+    <ApplicationIcon>../Shared/Icon/studio.ico</ApplicationIcon>
   </PropertyGroup>
   <PropertyGroup Condition="'$(PublishSingleFile)' == 'true'">
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>

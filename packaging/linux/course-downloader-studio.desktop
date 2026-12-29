@@ -4,5 +4,6 @@ Name=Video Downloader Studio (Preview)
 Comment=Download and organize authorized HLS videos
 Exec=video-downloader-studio
 Icon=course-downloader-studio
+StartupWMClass=CourseDownloaderStudio.Avalonia
 Terminal=false
 Categories=AudioVideo;Education;
