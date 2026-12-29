@@ -54,11 +54,38 @@ public static class DestinationClaims
     }
 }
 
+/// <summary>
+/// Envios ao YouTube desta sessão, somando todas as janelas: o mesmo arquivo não é publicado duas vezes
+/// quando está na fila de mais de uma.
+/// </summary>
+public static class UploadClaims
+{
+    public const string Busy = "Outra janela do Studio está enviando este arquivo.";
+    private static readonly object Gate = new();
+    private static readonly HashSet<string> Sending = new(StringComparer.Ordinal);
+    private static readonly Dictionary<string, string> Sent = new(StringComparer.Ordinal);
+
+    public static string Key(string channel, string path, long length, long lastWriteUtc) =>
+        $"{channel}|{(OperatingSystem.IsWindows() ? path.ToUpperInvariant() : path)}|{length}|{lastWriteUtc}";
+    /// <summary>false: outra janela está enviando agora (videoId null) ou já enviou (videoId preenchido).</summary>
+    public static bool TryStart(string key, out string? videoId)
+    {
+        lock (Gate) return !Sent.TryGetValue(key, out videoId) && Sending.Add(key);
+    }
+    public static void Finish(string key, string? videoId)
+    {
+        lock (Gate) { Sending.Remove(key); if (!string.IsNullOrEmpty(videoId)) Sent[key] = videoId; }
+    }
+}
+
 /// <summary>Regras das janelas extras, iguais no Windows e no Linux.</summary>
 public static class ExtraWindows
 {
     public const string ButtonLabel = "Nova janela";
-    public const string CloseBlocked = "Há downloads em andamento em outra janela do Studio. Aguarde ou cancele nela antes de continuar.";
+    public const string CaptureRunning = "Há uma captura ou leitura do site em andamento nesta janela. Pare ou aguarde antes de fechar.";
+    public const string CloseBlocked = "Há um download, uma captura ou um envio em andamento em outra janela do Studio. Aguarde ou cancele nela antes de continuar.";
+
+    public static string Subtitle(int number) => $"Janela {number} • funciona separada das outras";
 
     /// <summary>Pasta inicial: a mesma pasta-mãe da janela principal, onde o novo curso ganha uma subpasta própria.</summary>
     public static string InitialRoot(string root, bool direct) =>

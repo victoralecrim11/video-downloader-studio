@@ -14,6 +14,8 @@ public sealed record CaptureEvent(string Kind, int Current = 0, int Total = 0, s
     public IReadOnlyList<int> Missing { get; init; } = [];
     /// <summary>No "navegador": a captura usa uma aba do curso que já estava aberta, em vez de abrir outra.</summary>
     public bool ExistingTab { get; init; }
+    /// <summary>No "navegador": outra captura está em andamento e esta abriu uma janela própria no mesmo navegador.</summary>
+    public bool NewWindow { get; init; }
     /// <summary>No "fim": quando o primeiro link expira (ISO 8601), se o link informa.</summary>
     public DateTimeOffset? Expires { get; init; }
     public string Text => Kind switch
@@ -22,6 +24,7 @@ public sealed record CaptureEvent(string Kind, int Current = 0, int Total = 0, s
         "espera" => $"A plataforma pediu {Title}: resolva na janela do navegador. A leitura continua sozinha.",
         "permissao" => $"Procurando seu login no {Title} já aberto. Se ele perguntar \"Permitir a depuração remota?\" (Allow remote debugging?), clique em Permitir (Allow).",
         "navegador" => Ok ? $"Usando o {Title} que já estava aberto, " + (ExistingTab ? "na sua aba do curso. Não use nem feche essa aba até o fim; depois ela volta para a página em que estava. Outras duas abas abrem em segundo plano para acelerar e fecham sozinhas."
+                : NewWindow ? "numa janela nova, porque há outra captura em andamento. Não feche essa janela até o fim. Outras duas abas abrem em segundo plano para acelerar e fecham sozinhas."
                 : "numa aba nova, porque não havia aba da plataforma aberta. Não feche essa aba até o fim. Outras duas abrem em segundo plano para acelerar e fecham sozinhas.")
             : $"Não deu para usar o navegador já aberto: {Error}. Abrindo uma janela própria.",
         "modulo" => $"Módulo {Current}: {Title} ({Total} aulas).",
@@ -100,7 +103,7 @@ public static class CourseCapture
     public const string ListOnlyLabel = "Só buscar os módulos das aulas que já estão na tabela";
     public const string ListOnlyTip = "Lê a lista do curso e preenche a coluna Módulo da aula. Não captura links, não baixa e não move nada. Serve para um curso que você já baixou.";
     public const string OpenBrowserLabel = "Usar o Chrome ou o Edge já aberto, com o meu login";
-    public const string OpenBrowserTip = "O Studio procura um Chrome ou Edge aberto com a depuração remota ativada e captura na aba do curso que já estiver aberta (sem nenhuma, abre uma nova), sem novo login. O navegador pede sua permissão a cada captura. Se não encontrar, abre a janela própria do Studio.";
+    public const string OpenBrowserTip = "O Studio procura um Chrome ou Edge aberto com a depuração remota ativada e captura na aba do curso que já estiver aberta (sem nenhuma, abre uma nova), sem novo login. O navegador pede sua permissão a cada captura. Capturas em janelas diferentes do Studio rodam ao mesmo tempo, cada uma na sua aba. Se não encontrar, abre a janela própria do Studio.";
     public const string OpenBrowserSetup = "Ative uma vez: cole este endereço na barra do navegador e marque \"Allow remote debugging for this browser instance\". Permita só capturas que você iniciou.";
     /// <summary>Página do navegador onde se ativa a depuração remota (ele não deixa outro programa abri-la).</summary>
     public static string OpenBrowserSetupUrl(string browser) => SupportsOpenBrowser(browser) ? (browser == "msedge" ? "edge" : "chrome") + "://inspect/#remote-debugging" : "";
@@ -146,7 +149,8 @@ public static class CourseCapture
                 "espera" => new(kind, Title: Str("nome")),
                 "permissao" => new(kind, Title: Str("nome")),
                 "navegador" => new(kind, Title: Str("nome"), Ok: root.TryGetProperty("aberto", out var open) && open.ValueKind == JsonValueKind.True, Error: Str("motivo")) {
-                    ExistingTab = root.TryGetProperty("abaExistente", out var tab) && tab.ValueKind == JsonValueKind.True },
+                    ExistingTab = root.TryGetProperty("abaExistente", out var tab) && tab.ValueKind == JsonValueKind.True,
+                    NewWindow = root.TryGetProperty("janelaNova", out var window) && window.ValueKind == JsonValueKind.True },
                 "modulo" => new(kind, Int("pagina"), Int("aulas"), Str("nome")),
                 "trilhas" => new(kind, Total: Int("total")),
                 "trilha" => new(kind, Int("atual"), Int("total"), Str("nome"), Int("aulas") > 0, Str("erro")),
@@ -268,6 +272,15 @@ public static class CourseCapture
 
     /// <summary>Garante o scraper e o playwright-core numa pasta local e devolve a pasta.</summary>
     public static async Task<string> PrepareAsync(Version appVersion, IProgress<string> progress, CancellationToken token)
+    {
+        // Capturas em janelas diferentes: uma prepara a pasta, a outra espera e a encontra pronta.
+        await Preparing.WaitAsync(token);
+        try { return await PrepareFolderAsync(appVersion, progress, token); }
+        finally { Preparing.Release(); }
+    }
+    private static readonly SemaphoreSlim Preparing = new(1, 1);
+
+    private static async Task<string> PrepareFolderAsync(Version appVersion, IProgress<string> progress, CancellationToken token)
     {
         using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
         http.DefaultRequestHeaders.UserAgent.ParseAdd("VideoDownloaderStudio/1.0");
@@ -398,8 +411,7 @@ public static class CourseCapture
         var folder = await PrepareAsync(appVersion, log, token);
         var captures = Path.Combine(RootPath, "capturas");
         Directory.CreateDirectory(captures);
-        foreach (var old in Directory.EnumerateFiles(captures, "*.json")) TryDelete(old); // sobras com cookies de uma captura interrompida
-        var output = Path.Combine(captures, Guid.NewGuid().ToString("N") + ".json");
+        var output = StartOutput(captures);
         var info = new ProcessStartInfo(node) { WorkingDirectory = folder, UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true,
             RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8 };
         foreach (var arg in Arguments(Path.Combine(folder, "course-scraper.js"), options, output)) info.ArgumentList.Add(arg);
@@ -448,7 +460,26 @@ public static class CourseCapture
             var total = finished?.Total ?? manifest.Aulas.Count;
             return new(manifest, manifest.Aulas.Count, total, finished?.Missing ?? [], finished?.Expires) { ListOnly = options.ListOnly || options.Catalog };
         }
-        finally { TryDelete(output); } // o JSON tem cookies e links com token: o Studio guarda só o que importou
+        finally { FinishOutput(output); } // o JSON tem cookies e links com token: o Studio guarda só o que importou
+    }
+
+    // Arquivos das capturas em andamento, uma por janela do Studio.
+    private static readonly HashSet<string> Outputs = [];
+    /// <summary>Reserva o arquivo desta captura e apaga as sobras (com cookies) das interrompidas, sem tocar nas que outra janela está fazendo.</summary>
+    internal static string StartOutput(string folder)
+    {
+        lock (Outputs)
+        {
+            foreach (var old in Directory.EnumerateFiles(folder, "*.json")) if (!Outputs.Contains(old)) TryDelete(old);
+            var output = Path.Combine(folder, Guid.NewGuid().ToString("N") + ".json");
+            Outputs.Add(output);
+            return output;
+        }
+    }
+    internal static void FinishOutput(string output)
+    {
+        TryDelete(output);
+        lock (Outputs) Outputs.Remove(output);
     }
 
     /// <summary>Fecha a entrada do scraper, que então fecha a aba da captura e sai; se ele não sair em 5 s, encerra o processo.</summary>
