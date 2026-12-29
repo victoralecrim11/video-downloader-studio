@@ -600,7 +600,7 @@ public sealed partial class StudioWindow : Window
         Content = layout; Refresh();
         destinationReady=true;
         root.LostFocus+=(_,_)=>ScanDestination();
-        root.KeyDown+=(_,e)=>{if(e.Key==Avalonia.Input.Key.Enter){ScanDestination();e.Handled=true;}};
+        root.KeyDown+=(_,e)=>{if(e.Key==Avalonia.Input.Key.Enter){ScanDestination();e.Handled=true;_=OfferSubfolders();}};
         direct.IsCheckedChanged+=(_,_)=>ScanDestination(refreshLocal:true);
         moduleFolders.IsCheckedChanged+=(_,_)=>ScanDestination();
         course.LostFocus+=(_,_)=>ScanDestination();
@@ -758,7 +758,8 @@ public sealed partial class StudioWindow : Window
     private static Task RunSync(Action action) { action(); return Task.CompletedTask; }
     private void Refresh()
     {
-        StudioCounters.Render(counters,$"Aulas: {rows.Count} | Selecionadas: {list.SelectedItems.Count} | Ativas: {rows.Count(r=>r.State=="Baixando"||LiveStreams.IsRecordingStatus(r.State))} | Concluídas/locais: {rows.Count(r => r.Percent == 100)} | Falhas: {rows.Count(r => r.State.StartsWith("Falhou",StringComparison.Ordinal))} | Pausadas: {rows.Count(r=>r.State=="Pausado")}");
+        StudioCounters.Render(counters,$"Aulas: {rows.Count} | Selecionadas: {list.SelectedItems.Count} | Ativas: {rows.Count(r=>r.State=="Baixando"||LiveStreams.IsRecordingStatus(r.State))} | Concluídas/locais: {rows.Count(r => r.Percent == 100)} | Falhas: {rows.Count(r => FailureReport.IsFailure(r.State))} | Pausadas: {rows.Count(r=>r.State=="Pausado")}",
+            part=>part.StartsWith("Falhas")?FailureReport.Downloads(rows.Select(r=>(r.Order,r.Title,r.State))):null);
         totalProgress.Value = rows.Count == 0 ? 0 : rows.Average(r => r.Percent);
         FitTextColumns();
     }
@@ -784,7 +785,14 @@ public sealed partial class StudioWindow : Window
         IStorageFolder? start=null;
         try{var current=Root();if(Directory.Exists(current))start=await StorageProvider.TryGetFolderFromPathAsync(current);}catch(Exception ex) when(ex is IOException or FormatException or ArgumentException or UnauthorizedAccessException){}
         var selected=await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title="Escolher destino", AllowMultiple=false,SuggestedStartLocation=start });
-        if(selected.FirstOrDefault()?.TryGetLocalPath() is string path){root.Text=path;ScanDestination(refreshLocal:true);}
+        if(selected.FirstOrDefault()?.TryGetLocalPath() is string path){root.Text=path;ScanDestination(refreshLocal:true);await OfferSubfolders();}
+    }
+    /// <summary>Pasta raiz de um curso dividido em subpastas: pergunta antes de carregar tudo. Não mexe em aulas que ainda vão ser baixadas.</summary>
+    private async Task OfferSubfolders()
+    {
+        if(operation!=null||rows.Any(r=>r.LocalPath==null))return;
+        try{if(LocalLibrary.SubfolderPrompt(Root(),course.Text,direct.IsChecked==true) is {} prompt&&await ConfirmAction(LocalLibrary.SubfolderTitle,prompt,"Carregar tudo"))ScanDestination(force:true);}
+        catch(Exception ex) when(ex is IOException or FormatException or UnauthorizedAccessException or ArgumentException or NotSupportedException){status.Text="Não foi possível verificar a pasta: "+ex.Message;}
     }
     private async Task ImportFile()
     {
@@ -832,7 +840,7 @@ public sealed partial class StudioWindow : Window
     private async Task BuildFromTracks()
     {
         if(captureDialog!=null){WindowFocus.BringToFront(captureDialog);return;}
-        var (folder,_,videos)=LocalLibrary.Discover(Root(),course.Text,direct.IsChecked==true);
+        var (folder,_,videos)=LocalLibrary.Discover(Root(),course.Text,direct.IsChecked==true,subfolders:true);
         if(videos.Count==0){status.Text=CourseTracks.NoVideos;return;}
         videos=videos.Select(v=>v with{Lesson=v.Lesson with{Url=history.Read(v.Path)??""}}).ToList();
         var dialog=new TracksDialog(InstalledVersion,folder,videos);
@@ -890,7 +898,7 @@ public sealed partial class StudioWindow : Window
         {
             var selected=Root();
             SaveDestination();
-            var discovery=LocalLibrary.Discover(selected,course.Text,direct.IsChecked==true);
+            var discovery=LocalLibrary.Discover(selected,course.Text,direct.IsChecked==true,subfolders:force);
             if(force||refreshLocal||lastLocalFolder!=null&&lastLocalFolder!=discovery.Folder)suppressAutoDiscovery=false;
             if(suppressAutoDiscovery&&rows.Count==0&&!force){existingSummary.Text="Lista vazia; use Carregar MP4 da pasta para recuperar os arquivos.";return;}
             if(rows.Count==0||force||(localLibraryLoaded&&(refreshLocal||lastLocalFolder!=discovery.Folder)))
@@ -903,12 +911,12 @@ public sealed partial class StudioWindow : Window
                     direct.IsChecked=discovery.Direct;
                     if(string.IsNullOrWhiteSpace(course.Text)||discovery.Direct)
                         course.Text=Path.GetFileName(Path.TrimEndingDirectorySeparator(discovery.Folder)) is {Length:>0} name?name:"Curso";
-                    status.Text=$"{rows.Count} vídeos MP4 locais encontrados. Nenhum arquivo foi alterado.";
+                    status.Text=$"{LocalLibrary.Summary(rows.Select(r=>r.Lesson))}: lista local carregada. Nenhum arquivo foi alterado.";
                 }
                 else
                 {
                     if(localLibraryLoaded&&Directory.Exists(selected)){rows.Clear();lastLocalFolder=discovery.Folder;}
-                    status.Text=Directory.Exists(selected)?"Nenhum MP4 encontrado na pasta do curso.":"Pasta indisponível. O caminho escolhido foi mantido.";
+                    status.Text=Directory.Exists(selected)?(force?LocalLibrary.NoVideos:LocalLibrary.NoLooseVideos):"Pasta indisponível. O caminho escolhido foi mantido.";
                 }
             }
             else if(rows.Count>0)
@@ -937,7 +945,7 @@ public sealed partial class StudioWindow : Window
     }
     private async Task LoadLocalConfirmed()
     {
-        if(rows.Count>0&&!await ConfirmAction("Carregar vídeos","Substituir a lista atual pelos MP4 da pasta? Nenhum arquivo será excluído."))return;
+        if(rows.Count>0&&!await ConfirmAction("Carregar vídeos","Substituir a lista atual pelos MP4 da pasta e das subpastas? Nenhum arquivo será excluído."))return;
         ScanDestination(force:true);
     }
     private void RemoveSelected()
@@ -1265,8 +1273,7 @@ public sealed partial class StudioWindow : Window
                 catch(OperationCanceledException){row.Update("Cancelado");}
                 catch(Exception ex)
                 {
-                    var reason=ex is IOException or FormatException?ex.Message.ReplaceLineEndings(" "):"";
-                    row.Update(reason.Length==0?"Falhou":"Falhou: "+(reason.Length>300?reason[..300]+"…":reason));
+                    row.Update(FailureReport.Status(ex));
                 }
                 finally{gates.Remove(row);gate.Dispose();Refresh();}
             }
@@ -1646,6 +1653,16 @@ public sealed partial class StudioWindow : Window
             ScanDestination(force:true);
             if(rows.Count!=1)throw new InvalidOperationException("Load after clear table failed.");
             ClearTable();
+            // Pasta raiz sem vídeos soltos: a escolha da pasta só pergunta; o pedido carrega todas as subpastas como módulos.
+            var split=Path.Combine(localTest,"Curso em pastas");
+            foreach(var name in new[]{"Modulo 0 - Introdução/01 - Boas-vindas","Modulo 1 - Back End/01 - API","Modulo 1 - Back End/02 - RBAC"})
+            {var path=Path.Combine(split,name+".mp4");Directory.CreateDirectory(Path.GetDirectoryName(path)!);File.WriteAllText(path,name);}
+            course.Text="Curso anterior";root.Text=split;direct.IsChecked=false;ScanDestination(refreshLocal:true);
+            if(rows.Count!=0||LocalLibrary.SubfolderPrompt(Root(),course.Text,false)?.Contains("3 vídeos em 2 subpastas")!=true)throw new InvalidOperationException("Subfolder course not offered.");
+            ScanDestination(force:true);ScanDestination();
+            if(!rows.Select(r=>$"{r.Order} {r.Lesson.Modulo}/{r.Title}").SequenceEqual(["1 Modulo 0 - Introdução/Boas-vindas","2 Modulo 1 - Back End/API","3 Modulo 1 - Back End/RBAC"])||rows.Any(r=>r.Percent!=100)||course.Text!="Curso em pastas")
+                throw new InvalidOperationException("Subfolder course not loaded as modules.");
+            ClearTable();
             suppressAutoDiscovery=false;
             rows.Clear();localLibraryLoaded=false;lastLocalFolder=null;course.Text="";
             root.Text=Path.Combine(localTest,"missing");direct.IsChecked=false;
@@ -1657,6 +1674,13 @@ public sealed partial class StudioWindow : Window
         if(list.Columns.Count!=9||urlColumn?.IsVisible!=false||batchSettings?.IsExpanded!=false||courseSettings?.HorizontalContentAlignment!=HorizontalAlignment.Stretch)throw new InvalidOperationException("Library layout regression.");
         SetManifest(CourseManifest.FromText("Aula A | https://example.com/a.m3u8\nAula B | https://example.com/b.m3u8","Synthetic"));
         if(emptyLibrary.IsVisible||rows.Count!=2||Snapshot().Aulas[1].Ordem!=2)throw new InvalidOperationException("Importação da interface falhou.");
+        string? FailureTip()=>counters.Children.OfType<Border>().Select(StudioCounters.Tip).SingleOrDefault(t=>t!=null);
+        Refresh();var firstChip=counters.Children[0];
+        if(FailureTip()!=null)throw new InvalidOperationException("Failure notice shown without failures.");
+        rows[1].Update(FailureReport.Status(DownloadFailures.ForStatus(403,false)));Refresh();
+        if(FailureTip()?.Contains("HTTP 403")!=true||counters.Children[0]!=firstChip)throw new InvalidOperationException("Failure notice missing in the download totals.");
+        rows[1].Update("Aguardando");Refresh();
+        if(FailureTip()!=null)throw new InvalidOperationException("Failure notice kept after the failure was cleared.");
         VerifyLessonOrder(UpdateLayout);
         if(removeDuplicateUrls.IsChecked!=true||!removeDuplicateUrls.IsVisible)throw new InvalidOperationException("Opção de remover links repetidos ausente.");
         var pasted=paste.Text;paste.Text="https://example.com/a.m3u8\nhttps://example.com/a.m3u8\nhttps://example.com/b.m3u8";ImportPaste();paste.Text=pasted;

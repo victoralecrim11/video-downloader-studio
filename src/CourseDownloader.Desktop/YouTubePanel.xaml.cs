@@ -62,6 +62,7 @@ public sealed class UploadRow(int order, string title, string module, string pat
         _ => "Aguardando"
     };
     public string Detail { get; private set; } = "";
+    public string StatusTip => Detail.Length==0 ? Status : Detail;
     public long Sent { get; private set; }
     public long Total { get; private set; }
     public double Percent => VideoId != null ? 100 : Total > 0 ? Math.Clamp(100d * Sent / Total,0,100) : 0;
@@ -535,7 +536,12 @@ public partial class YouTubePanel : UserControl
         int limited=selected.Count(r=>r.State==UploadState.WaitingLimit);
         int active=selected.Count(r=>r.State==UploadState.Sending);
         counterSnapshot=$"Selecionados: {selected.Count} | Recebidos (total): {received} | Processados: {processed} | Processando: {pending} | Falhas/rejeições: {failed} | Não confirmados/cancelados: {uncertain} | Aguardando: {waiting} | Aguardando limite: {limited} | Enviando: {active} | Playlists pendentes: {selected.Count(r=>r.PlaylistPending&&r.VideoId!=null)}";
-        StudioCounters.Render(Counters,counterSnapshot);
+        IEnumerable<FailedItem> Why(Func<UploadRow,bool> match,Func<UploadRow,string> reason)=>selected.Where(match).Select(r=>new FailedItem(r.Ordem,r.Title,reason(r)));
+        StudioCounters.Render(Counters,counterSnapshot,part=>
+            part.StartsWith("Falhas")?FailureReport.Uploads(Why(r=>r.State is UploadState.Failed or UploadState.Rejected,r=>r.Detail)):
+            part.StartsWith("Não confirmados")?FailureReport.Unconfirmed(Why(r=>r.State is UploadState.Unconfirmed or UploadState.Cancelled,r=>r.Detail)):
+            part.StartsWith("Aguardando limite")?FailureReport.Limited(Why(r=>r.State==UploadState.WaitingLimit,r=>r.Detail)):
+            part.StartsWith("Playlists pendentes")?FailureReport.Playlists(Why(r=>r.PlaylistPending&&r.VideoId!=null,r=>r.PlaylistIssue)):null);
         OverallProgress.Value=selected.Count==0?0:selected.Average(r=>r.Percent);
         LimitNotice.Text=blockedUntil is DateTimeOffset until?$"Limite do canal: nova tentativa manual sugerida após {until.ToLocalTime():dd/MM HH:mm}. O horário é estimado, não confirmado pelo YouTube.":limited>0?"Há vídeos aguardando liberação de limite. Retome manualmente quando resolvido.":"";
     }
@@ -1457,6 +1463,8 @@ public partial class YouTubePanel : UserControl
             sample.SetState(UploadState.Rejected,UploadOutcome.Explain("length"));
             if (!counterSnapshot.Contains("Falhas/rejeições: 1") || !counterSnapshot.Contains("Processados: 0"))
                 throw new InvalidOperationException("Remote rejection counter regression.");
+            if (!Counters.Children.OfType<Border>().Any(c=>StudioCounters.Tip(c)?.Contains(UploadOutcome.Explain("length"))==true))
+                throw new InvalidOperationException("Failure notice missing in the upload totals.");
         }
         finally { rows.Remove(sample); Busy(false); RefreshCounters(); }
     }

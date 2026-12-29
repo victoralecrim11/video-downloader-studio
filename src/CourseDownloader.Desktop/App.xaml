@@ -154,5 +154,7 @@
       </ControlTemplate></Setter.Value></Setter>
     </Style>
     <Style TargetType="ListBox"><Setter Property="Background" Value="{DynamicResource StudioSurface}"/><Setter Property="Foreground" Value="{DynamicResource StudioText}"/><Setter Property="BorderBrush" Value="{DynamicResource StudioBorder}"/></Style>
+    <!-- The Fluent cell stretches its content, so plain text would sit at the top of the row. -->
+    <Style x:Key="GridCellText" TargetType="TextBlock"><Setter Property="Margin" Value="2,0"/><Setter Property="VerticalAlignment" Value="Center"/></Style>
   </Application.Resources>
 </Application>

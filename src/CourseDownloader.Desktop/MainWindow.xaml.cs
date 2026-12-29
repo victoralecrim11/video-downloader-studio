@@ -30,7 +30,7 @@ public sealed class LessonRow(Lesson lesson) : INotifyPropertyChanged
     public string EtaText => eta.HasValue ? eta.Value.ToString(@"hh\:mm\:ss") : "—";
     public double? BytesPerSecond => speed;
     public TimeSpan? Eta => eta;
-    public bool Indeterminate => (Status == "Baixando..." || LiveStreams.IsRecordingStatus(Status) || Status == LiveStreams.SavingStatus) && !percent.HasValue;
+    public bool HasPercent => percent.HasValue;
     public static string FormatSpeed(double? value) => value is not { } b ? "—" :
         b >= 1048576 ? $"{b / 1048576:0.##} MB/s" : $"{b / 1024:0.##} KB/s";
     public void UpdateTelemetry(DownloadTelemetry sample)
@@ -46,7 +46,7 @@ public sealed class LessonRow(Lesson lesson) : INotifyPropertyChanged
     }
     private void NotifyTelemetry()
     {
-        foreach (var name in new[] { nameof(PercentValue), nameof(PercentText), nameof(SpeedText), nameof(EtaText), nameof(Indeterminate) })
+        foreach (var name in new[] { nameof(PercentValue), nameof(PercentText), nameof(SpeedText), nameof(EtaText), nameof(HasPercent) })
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
     }
     private string status = "Na fila";
@@ -456,15 +456,31 @@ public partial class MainWindow : Window
             {
                 Destination.Text = dialog.FolderName;
                 ScanExisting(loadWhenEmpty:true);
+                OfferSubfolders();
             }
         });
+    }
+    /// <summary>Pasta raiz de um curso dividido em subpastas: pergunta antes de carregar tudo. Não mexe em aulas que ainda vão ser baixadas.</summary>
+    private void OfferSubfolders()
+    {
+        if (cancellation != null || rows.Any(r => r.LocalPath == null)) return;
+        var root = Root();
+        if (LocalLibrary.SubfolderPrompt(root, CourseName.Text, Direct) is not { } prompt || MessageBox.Show(this, prompt, LocalLibrary.SubfolderTitle,
+            MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        LoadWholeFolder(root);
+    }
+    private void LoadWholeFolder(string root)
+    {
+        var loaded = LoadLocalRows(root, subfolders: true);
+        ScanExisting();
+        if (!loaded) Summary.Text = LocalLibrary.NoVideos;
     }
     private void DestinationChanged(object sender, RoutedEventArgs e) => ScanExisting(loadWhenEmpty: ReferenceEquals(sender, Destination));
     private void DestinationModeChanged(object sender, RoutedEventArgs e) => ScanExisting(loadWhenEmpty: true);
     private void ModuleFoldersChanged(object sender, RoutedEventArgs e) => ScanExisting();
     private void DestinationKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
-        if (e.Key == System.Windows.Input.Key.Enter) { ScanExisting(loadWhenEmpty: true); e.Handled = true; }
+        if (e.Key == System.Windows.Input.Key.Enter) { ScanExisting(loadWhenEmpty: true); e.Handled = true; Try(OfferSubfolders); }
     }
     private void LessonEditEnding(object sender, System.Windows.Controls.DataGridCellEditEndingEventArgs e)
     {
@@ -548,11 +564,13 @@ public partial class MainWindow : Window
         if(!themeReady||verifyImport||primary!=null)return;
         try{LibraryPreferences.Save(new(Root(),Direct,CourseName.Text,RemoveDuplicates,ModuleFolders.IsChecked==true,KeepLessons.IsChecked==true));}catch(FormatException){}
     }
-    private void LoadLocalRows(string root)
+    private bool LoadLocalRows(string root, bool subfolders = false)
     {
-        var discovery=LocalLibrary.Discover(root,CourseName.Text,Direct);
+        var discovery=LocalLibrary.Discover(root,CourseName.Text,Direct,subfolders);
         var folder=discovery.Folder;var videos=discovery.Videos;
-        if(videos.Count==0)return;
+        if(videos.Count==0)return false;
+        // Outra pasta de curso carregada a pedido: o nome guardado é o do curso anterior.
+        var otherCourse=subfolders&&discovery.Direct&&!string.Equals(localFolderLoaded,root,StringComparison.OrdinalIgnoreCase);
         rows.Clear();localLibraryLoaded=true;localFolderLoaded=root;clearedRoot=null;
         foreach (var video in videos)
         {
@@ -560,21 +578,21 @@ public partial class MainWindow : Window
             row.ResetTelemetry(completed: true);
             rows.Add(row);
         }
-        if (string.IsNullOrWhiteSpace(CourseName.Text))
+        if (otherCourse || string.IsNullOrWhiteSpace(CourseName.Text))
             CourseName.Text = Path.GetFileName(Path.TrimEndingDirectorySeparator(folder)) is { Length: > 0 } name ? name : "Curso";
         if (discovery.Direct)
             DirectDestination.IsChecked = true;
         Progress.Maximum = rows.Count;
         LessonGrid.Items.Refresh();
-        Summary.Text = $"{rows.Count} vídeos locais carregados. Confira a ordem antes de organizar.";
+        Summary.Text = $"{LocalLibrary.Summary(rows.Select(r => r.ToLesson()))}: lista local carregada. Confira a ordem antes de organizar.";
+        return true;
     }
     private void LoadFolderClick(object sender, RoutedEventArgs e) => Try(() =>
     {
         var root = Root();
-        if (rows.Count > 0 && MessageBox.Show(this, "Substituir a lista atual pelos vídeos da pasta? Nenhum arquivo será excluído.",
+        if (rows.Count > 0 && MessageBox.Show(this, "Substituir a lista atual pelos vídeos da pasta e das subpastas? Nenhum arquivo será excluído.",
             "Carregar vídeos", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
-        LoadLocalRows(root);
-        ScanExisting();
+        LoadWholeFolder(root);
     });
     private int OrganizeFiles(string root, CourseManifest manifest, List<Lesson> updated, bool keepLocalFolder)
     {
@@ -659,7 +677,7 @@ public partial class MainWindow : Window
     {
         if (cancellation != null) { MessageBox.Show(this, "Aguarde o término dos downloads."); return; }
         if (captureWindow != null) { WindowFocus.BringToFront(captureWindow); return; }
-        var (folder, _, videos) = LocalLibrary.Discover(Root(), CourseName.Text, Direct);
+        var (folder, _, videos) = LocalLibrary.Discover(Root(), CourseName.Text, Direct, subfolders: true);
         if (videos.Count == 0) { Summary.Text = CourseTracks.NoVideos; MessageBox.Show(this, CourseTracks.NoVideos, CourseTracks.WindowTitle); return; }
         videos = videos.Select(v => v with { Lesson = v.Lesson with { Url = history.Read(v.Path) ?? "" } }).ToList();
         var dialog = new TracksWindow(InstalledVersion, folder, videos) { Owner = this };
@@ -1055,8 +1073,29 @@ public partial class MainWindow : Window
         var cell = LessonGrid.Columns[6].GetCellContent(rows[0])
             ?? throw new InvalidOperationException("Progress cell was not rendered.");
         var bar = FindProgressBar(cell) ?? throw new InvalidOperationException("ProgressBar missing.");
+        rows[0].Status = rows[1].Status = "Baixando...";
+        Dispatcher.Invoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, new Action(() => { }));
+        if (bar.IsVisible) throw new InvalidOperationException("Progress bar shown without a percentage.");
         rows[0].UpdateTelemetry(new DownloadTelemetry(42, 1048576, TimeSpan.FromSeconds(10)));
         Dispatcher.Invoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, new Action(() => { }));
+        if (!bar.IsVisible) throw new InvalidOperationException("Progress bar hidden with a percentage.");
+        if (FailureTip() != null) throw new InvalidOperationException("Failure notice shown without failures.");
+        rows[1].Status = FailureReport.Status(DownloadFailures.ForStatus(403, false)); RefreshMetrics(); AddSummary(" | aviso");
+        if (FailureTip()?.Contains("HTTP 403") != true || Metrics.ToolTip is not System.Windows.Controls.TextBlock || Summary.ToolTip is not System.Windows.Controls.TextBlock || Summary.Inlines.Count < 6)
+            throw new InvalidOperationException("Failure notice missing in the download totals.");
+        rows[1].Status = "Baixando..."; RefreshMetrics();
+        var telemetryShown = ShowDetails.IsChecked; var themeBefore = ThemeToggle.IsChecked == true;
+        try
+        {
+            ShowDetails.IsChecked = true;
+            LessonGrid.UnselectAllCells(); LessonGrid.SelectedItems.Add(rows[1]);
+            foreach (var dark in new[] { false, true })
+            {
+                ApplyTheme(dark);
+                WindowsUiRegression.VerifyCellText(this, LessonGrid, SpeedColumn, dark ? "progresso-escuro" : "progresso-claro");
+            }
+        }
+        finally { ApplyTheme(themeBefore); LessonGrid.UnselectAllCells(); ShowDetails.IsChecked = telemetryShown; rows[0].Status = rows[1].Status = "Na fila"; UpdateLayout(); }
         if (Math.Abs(bar.Value - 42) > 0.01)
             throw new InvalidOperationException("Progress binding did not update.");
         var testRoot = Path.Combine(Path.GetTempPath(), "course-studio-ui-" + Guid.NewGuid().ToString("N"));
@@ -1198,9 +1237,29 @@ public partial class MainWindow : Window
             if (rows[0].Url != sourceUrl) throw new InvalidOperationException("History lost on reload.");
             File.AppendAllText(finalPath, "changed");
             if (history.Read(finalPath) != null) throw new InvalidOperationException("Stale cache accepted.");
+            VerifySubfolders(Path.Combine(testRoot, "Curso em pastas"));
             VerifyUnitedDownloads();
         }
         finally { if (Directory.Exists(testRoot)) Directory.Delete(testRoot, true); }
+    }
+    // Pasta raiz sem vídeos soltos: a escolha da pasta só pergunta; o pedido carrega todas as subpastas como módulos.
+    private void VerifySubfolders(string folder)
+    {
+        void Require(bool ok, string message) { if (!ok) throw new InvalidOperationException($"Subfolders: {message} [{Summary.Text}]"); }
+        foreach (var name in new[] { "Modulo 0 - Introdução/01 - Boas-vindas", "Modulo 1 - Back End/01 - API", "Modulo 1 - Back End/02 - RBAC" })
+        {
+            var path = Path.Combine(folder, name + ".mp4");
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!); File.WriteAllText(path, name);
+        }
+        rows.Clear(); localLibraryLoaded = false; CourseName.Text = "Curso anterior"; Destination.Text = folder; DirectDestination.IsChecked = false;
+        ScanExisting(loadWhenEmpty: true);
+        Require(rows.Count == 0 && !Direct, "loaded without asking");
+        Require(LocalLibrary.SubfolderPrompt(Root(), CourseName.Text, Direct)?.Contains("3 vídeos em 2 subpastas") == true, "folder not offered");
+        LoadWholeFolder(Root());
+        Require(rows.Select(r => $"{r.Ordem} {r.Modulo}/{r.Titulo}").SequenceEqual(["1 Modulo 0 - Introdução/Boas-vindas", "2 Modulo 1 - Back End/API", "3 Modulo 1 - Back End/RBAC"])
+            && rows.All(r => r.PercentValue == 100) && Direct && CourseName.Text == "Curso em pastas", "modules not loaded in order");
+        ScanExisting(loadWhenEmpty: true);
+        Require(rows.Count == 3 && rows.All(r => r.PercentValue == 100), "rescan lost the videos");
     }
     // Baixa e une um curso sintético: as aulas ficam em .aulas até a união e só elas são apagadas.
     private void VerifyUnitedDownloads()
@@ -1737,21 +1796,20 @@ public partial class MainWindow : Window
                 catch (Exception ex)
                 {
                     // O motivo fica visível na coluna Situação (e no tooltip), não só "falhou".
-                    var reason = ex is IOException or FormatException or FileNotFoundException ? ex.Message.ReplaceLineEndings(" ") : "";
-                    row.Status = reason.Length == 0 ? "Falhou - tente novamente" : "Falhou: " + (reason.Length > 300 ? reason[..300] + "…" : reason);
+                    row.Status = FailureReport.Status(ex);
                     row.ResetTelemetry();
                 }
                 finally { RefreshMetrics(); }
             }, token);
             var remainingWorkspaces = PruneWorkspaces(manifest, root, direct);
             RefreshMetrics();
-            Summary.Text += WorkspaceNotice(remainingWorkspaces);
-            if (historyFailures > 0) Summary.Text += $" | {historyFailures} links não puderam ser salvos no histórico.";
+            AddSummary(WorkspaceNotice(remainingWorkspaces));
+            if (historyFailures > 0) AddSummary($" | {historyFailures} links não puderam ser salvos no histórico.");
             if (mode != CompilationMode.Separate && !token.IsCancellationRequested)
             {
                 if (rows.All(r => DownloadStatus.IsCompleted(r.Status) || r.Status.StartsWith("Já existe")))
                     await CompileFiles(manifest,root,direct,mode,height,token);
-                else Summary.Text += " | " + UnitedDownloads.PendingNotice;
+                else AddSummary(" | " + UnitedDownloads.PendingNotice);
             }
         }
         catch (OperationCanceledException) { Summary.Text = "Operação cancelada. MP4 concluídos preservados."; }
@@ -1769,11 +1827,20 @@ public partial class MainWindow : Window
     private static string WorkspaceNotice(int remaining) => remaining == 0 ? "" :
         $" | {remaining} pasta(s) .incompletos mantida(s): fragmentos pendentes ou limpeza bloqueada.";
 
+    // Trocar Text apagaria as cores dos totais; o aviso entra depois deles.
+    private void AddSummary(string text) { if (text.Length > 0) Summary.Inlines.Add(new System.Windows.Documents.Run(text)); }
+    private string? FailureTip() => FailureReport.Downloads(rows.Select(r => (r.Ordem, r.Titulo, r.Status)));
+    /// <summary>Passar o cursor nos totais mostra quais vídeos falharam e por quê; sem falhas, nada aparece.</summary>
+    private void FailureTipOpening(object sender, System.Windows.Controls.ToolTipEventArgs e)
+    {
+        if (FailureTip() is { } text && ((FrameworkElement)sender).ToolTip is System.Windows.Controls.TextBlock tip) tip.Text = text;
+        else e.Handled = true;
+    }
     private void RefreshMetrics()
     {
         int done = rows.Count(r => DownloadStatus.IsCompleted(r.Status));
         int skipped = rows.Count(r => r.Status.StartsWith("Já existe"));
-        int failed = rows.Count(r => r.Status.StartsWith("Falhou"));
+        int failed = rows.Count(r => FailureReport.IsFailure(r.Status));
         int canceled = rows.Count(r => r.Status == "Cancelado");
         int paused = rows.Count(r => r.Status == "Pausado");
         var active = rows.Where(r => r.Status == "Baixando..." || LiveStreams.IsRecordingStatus(r.Status)).ToArray();

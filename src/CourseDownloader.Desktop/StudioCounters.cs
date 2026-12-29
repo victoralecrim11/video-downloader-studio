@@ -6,19 +6,32 @@ namespace CourseDownloader.Desktop;
 
 internal static class StudioCounters
 {
-    internal static void Render(WrapPanel panel,string text)
+    internal static void Render(WrapPanel panel,string text,Func<string,string?>? tip=null)
     {
-        panel.Children.Clear();
-        foreach(var part in text.Split(" | ",StringSplitOptions.TrimEntries))
+        var parts=text.Split(" | ",StringSplitOptions.TrimEntries);
+        // Reaproveita os blocos: recriá-los a cada atualização fecharia o aviso que está aberto sob o cursor.
+        if(panel.Children.Count!=parts.Length)panel.Children.Clear();
+        for(var i=0;i<parts.Length;i++)
         {
-            var tone=Tone(part);
-            panel.Children.Add(new Border
+            var part=parts[i];
+            var brush=new SolidColorBrush((Color)ColorConverter.ConvertFromString(Tone(part)));
+            if(i==panel.Children.Count)panel.Children.Add(new Border
             {
-                Background=new SolidColorBrush((Color)ColorConverter.ConvertFromString(tone)),
                 CornerRadius=new CornerRadius(6),Padding=new Thickness(8,4,8,4),Margin=new Thickness(0,0,6,5),
-                Child=new TextBlock{Text=part,Foreground=Brushes.White,FontWeight=FontWeights.SemiBold}
+                Child=new TextBlock{Foreground=Brushes.White,FontWeight=FontWeights.SemiBold}
             });
+            var chip=(Border)panel.Children[i];
+            chip.Background=brush;((TextBlock)chip.Child).Text=part;
+            SetTip(chip,tip?.Invoke(part));
         }
+    }
+    internal static string? Tip(FrameworkElement element)=>(element.ToolTip as TextBlock)?.Text;
+    private static void SetTip(FrameworkElement element,string? text)
+    {
+        if(text==null){element.ToolTip=null;return;}
+        if(element.ToolTip is TextBlock current){current.Text=text;return;}
+        element.ToolTip=new TextBlock{Text=text,TextWrapping=TextWrapping.Wrap,MaxWidth=480};
+        ToolTipService.SetShowDuration(element,60000);ToolTipService.SetShowOnDisabled(element,true);
     }
     internal static void RenderText(TextBlock block,string text)
     {
