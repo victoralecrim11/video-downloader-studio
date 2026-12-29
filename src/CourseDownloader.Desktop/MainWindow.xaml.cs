@@ -1158,12 +1158,17 @@ public partial class MainWindow : Window
         void Require(bool ok, string message) { if (!ok) throw new InvalidOperationException($"United downloads: {message} [{Summary.Text}] [{string.Join(" | ", rows.Select(r => r.Status))}]"); }
         void Start()
         {
-            StartClick(this, new RoutedEventArgs());
-            var frame = new System.Windows.Threading.DispatcherFrame();
-            var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
-            timer.Tick += (_, _) => { if (cancellation == null) { timer.Stop(); frame.Continue = false; } };
-            timer.Start();
-            System.Windows.Threading.Dispatcher.PushFrame(frame);
+            // Espera pela própria fila. Um DispatcherTimer aqui às vezes não disparava quando não sobrava
+            // nenhuma outra mensagem na janela, e a verificação ficava parada para sempre.
+            var run = StartAsync();
+            if (!run.IsCompleted)
+            {
+                var frame = new System.Windows.Threading.DispatcherFrame();
+                run.ContinueWith(_ => frame.Continue = false, TaskScheduler.Default);
+                System.Windows.Threading.Dispatcher.PushFrame(frame);
+            }
+            run.GetAwaiter().GetResult();
+            Require(cancellation == null, "queue still running after it finished.");
         }
         string ffmpeg;
         try { ffmpeg = EnginePaths.ResolveFFmpeg(); }
@@ -1533,11 +1538,12 @@ public partial class MainWindow : Window
         finally { cancellation?.Dispose(); cancellation = null; SetBusy(false); }
     }
 
-    private async void StartClick(object sender, RoutedEventArgs e)
+    private async void StartClick(object sender, RoutedEventArgs e) => await StartAsync();
+    private async Task StartAsync()
     {
         if (cancellation != null) return;
         var local = rows.Count > 0 && rows.All(r => r.LocalPath != null && !UnitedDownloads.IsTemporary(r.LocalPath) && (string.IsNullOrWhiteSpace(r.Url) || HasFile(r)));
-        if (local && SelectedCompilation != CompilationMode.Separate) { CompileExistingClick(sender,e); return; }
+        if (local && SelectedCompilation != CompilationMode.Separate) { CompileExistingClick(this,new RoutedEventArgs()); return; }
         try
         {
             if (local) { ScanExisting(); Summary.Text = "Lista de vídeos locais. Use os botões de organização; não é necessário baixar novamente."; return; }
