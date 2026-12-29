@@ -6,11 +6,11 @@ namespace CourseDownloader.Core;
 /// <summary>Limites do envio ao YouTube: blocos grandes e mais de um vídeo por vez.</summary>
 public static class UploadTransfer
 {
-    /// <summary>Vídeos enviados ao mesmo tempo.</summary>
+    /// <summary>Vídeos enviados ao mesmo tempo no início; <see cref="UploadRamp"/> aumenta quando isso acelera o total.</summary>
     public const int Parallel = 3;
     /// <summary>
     /// O SDK do Google espera uma resposta do servidor a cada bloco, e o padrão é 10 MB.
-    /// O bloco inteiro fica na memória, então 64 MB por vídeo limita o uso a cerca de 192 MB.
+    /// O bloco inteiro fica na memória, então 64 MB por vídeo limita o uso a cerca de 384 MB com seis vídeos.
     /// O valor precisa ser múltiplo de 256 KB.
     /// </summary>
     public const int ChunkSize = 64 * 1024 * 1024;
@@ -30,9 +30,10 @@ public static class UploadTransfer
     /// e <paramref name="finish"/> um por vez, sempre na ordem da lista, para os itens em que a transferência devolveu true.
     /// Depois que <paramref name="stopped"/> fica verdadeiro, ou de um erro, nenhum item novo começa, mas os que já
     /// começaram terminam: ao retornar, não há transferência em andamento.
+    /// <paramref name="started"/> recebe uma função que começa mais um item ao mesmo tempo e devolve false se não houver outro.
     /// </summary>
     public static async Task RunAsync<T>(IReadOnlyList<T> items, int parallel, Func<T, Task<bool>> transfer,
-        Func<T, Task> finish, Func<bool> stopped)
+        Func<T, Task> finish, Func<bool> stopped, Action<Func<bool>>? started = null)
     {
         var results = items.Select(_ => new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously)).ToArray();
         int next = -1;
@@ -48,38 +49,59 @@ public static class UploadTransfer
                 catch (Exception ex) { Volatile.Write(ref failed, true); results[index].SetException(ex); }
             }
         }
-        var workers = Task.WhenAll(Enumerable.Range(0, Math.Clamp(parallel, 1, Math.Max(1, items.Count))).Select(_ => Worker()));
+        var workers = Enumerable.Range(0, Math.Clamp(parallel, 1, Math.Max(1, items.Count))).Select(_ => Worker()).ToList();
+        bool closed = false;
+        bool Add()
+        {
+            lock (workers)
+            {
+                if (closed || Volatile.Read(ref failed) || stopped() || Volatile.Read(ref next) >= items.Count - 1) return false;
+                workers.Add(Worker());
+                return true;
+            }
+        }
         try
         {
+            started?.Invoke(Add);
             for (int i = 0; i < items.Count; i++)
                 if (await results[i].Task) await finish(items[i]);
         }
         finally
         {
             Volatile.Write(ref failed, true);
-            await workers;
+            Task all;
+            lock (workers) { closed = true; all = Task.WhenAll(workers); }
+            await all;
             foreach (var result in results) _ = result.Task.Exception;
         }
     }
 }
 
+/// <summary>O computador passou a usar outra rede; o envio continua por ela, de onde parou.</summary>
+public sealed class UploadRouteChangedException(Exception inner) : IOException("A rede mudou durante o envio.", inner);
+
 /// <summary>
 /// Informa os bytes do arquivo conforme saem para a rede e interrompe a requisição que fica parada.
 /// Substitui o tempo limite total do HttpClient, que cortaria um bloco grande em uma internet lenta.
+/// <paramref name="route"/> também interrompe a requisição quando o computador passa a usar outra rede.
 /// </summary>
-public sealed class UploadMeterHandler(HttpMessageHandler inner, Action<long> sent, TimeSpan idle) : DelegatingHandler(inner)
+public sealed class UploadMeterHandler(HttpMessageHandler inner, Action<long> sent, TimeSpan idle, Func<CancellationToken>? route = null) : DelegatingHandler(inner)
 {
     private static readonly TimeSpan Interval = TimeSpan.FromMilliseconds(500);
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
     {
-        using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var network = route?.Invoke() ?? CancellationToken.None;
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(token, network);
         limit.CancelAfter(idle);
         var original = request.Content;
         if (original?.Headers.ContentRange?.From is long start) request.Content = new MeteredContent(original, start, this, limit);
         try { return await base.SendAsync(request, limit.Token).ConfigureAwait(false); }
         catch (Exception ex) when (limit.IsCancellationRequested && !token.IsCancellationRequested)
-        { throw new IOException("A conexão ficou parada durante o envio.", ex); }
+        {
+            if (network.IsCancellationRequested) throw new UploadRouteChangedException(ex);
+            throw new IOException("A conexão ficou parada durante o envio.", ex);
+        }
         // O SDK pode reenviar o mesmo pedido, por exemplo depois de renovar o acesso.
         finally { request.Content = original; }
     }

@@ -115,16 +115,16 @@ internal sealed class StudioCodeReceiver(string? executable) : LocalServerCodeRe
 internal static class YouTubeUploader
 {
     internal sealed record Outcome(IUploadProgress Progress,string? VideoId);
-    private sealed class MeteredFactory(Action<long> sent,HttpMessageHandler? network) : HttpClientFactory
+    private sealed class MeteredFactory(Action<long> sent,HttpMessageHandler? network,Func<CancellationToken>? route) : HttpClientFactory
     {
         protected override HttpMessageHandler CreateHandler(CreateHttpClientArgs args)=>
-            new UploadMeterHandler(network??base.CreateHandler(args),sent,UploadTransfer.Idle);
+            new UploadMeterHandler(network??base.CreateHandler(args),sent,UploadTransfer.Idle,route);
     }
     // Cada vídeo usa o próprio serviço, e portanto a própria conexão e o próprio progresso.
     internal static async Task<Outcome> SendAsync(IConfigurableHttpClientInitializer? credential,Video video,Stream file,
-        Action<long> sent,Action<string> notice,CancellationToken token,HttpMessageHandler? network=null,int chunkSize=UploadTransfer.ChunkSize,Func<int,TimeSpan?>? pause=null)
+        Action<long> sent,Action<string> notice,CancellationToken token,HttpMessageHandler? network=null,int chunkSize=UploadTransfer.ChunkSize,Func<int,TimeSpan?>? pause=null,Func<CancellationToken>? route=null)
     {
-        var settings=new BaseClientService.Initializer{HttpClientInitializer=credential,ApplicationName="Video Downloader Studio",HttpClientFactory=new MeteredFactory(sent,network)};
+        var settings=new BaseClientService.Initializer{HttpClientInitializer=credential,ApplicationName="Video Downloader Studio",HttpClientFactory=new MeteredFactory(sent,network,route)};
         using var service=new YouTubeService(settings);
         service.HttpClient.Timeout=Timeout.InfiniteTimeSpan;
         var request=service.Videos.Insert(video,"snippet,status",file,"video/mp4");
@@ -134,7 +134,7 @@ internal static class YouTubeUploader
         // A retomada consulta a mesma sessão de envio: se o vídeo já chegou inteiro, o YouTube devolve o ID e nada é repetido.
         while(result.Status==UploadStatus.Failed&&UploadTransfer.IsNetworkFailure(result.Exception)&&(pause??UploadTransfer.RetryPause)(failures) is TimeSpan wait)
         {
-            notice($"A conexão caiu. Retomando em {wait.TotalSeconds:0} s de onde parou.");
+            notice(result.Exception is UploadRouteChangedException?"A rede do computador mudou. Continuando pela nova rede de onde parou.":$"A conexão caiu. Retomando em {wait.TotalSeconds:0} s de onde parou.");
             await Task.Delay(wait,token);
             notice("Retomando o envio de onde parou.");
             result=await request.ResumeAsync(token);
@@ -153,6 +153,13 @@ internal static class YouTubeUploader
             _=>{},_=>notices++,CancellationToken.None,server,512*1024,failures=>failures<3?TimeSpan.Zero:null)).GetAwaiter().GetResult();
         if(sent.Progress.Status!=UploadStatus.Completed||sent.VideoId!="synthetic-id")throw new InvalidOperationException("Upload resume regression.");
         if(!server.Received.AsSpan().SequenceEqual(data)||server.Sessions!=1||server.Drops!=2||notices==0)throw new InvalidOperationException("Upload content regression.");
+        // A rede do computador muda no meio de um bloco: o envio continua na mesma sessão, sem repetir o que já chegou.
+        var route=new UploadRoute();route.Check(new([10,0,0,1]));
+        var switching=new SyntheticUploadServer(data.Length){SwitchRoute=()=>{route.Check(new([10,0,0,2]));route.Check(new([10,0,0,2]));}};
+        var continued=Task.Run(()=>SendAsync(null,new Video{Snippet=new VideoSnippet{Title="Synthetic"}},new MemoryStream(data),
+            _=>{},_=>{},CancellationToken.None,switching,512*1024,failures=>failures<3?TimeSpan.Zero:null,()=>route.Current)).GetAwaiter().GetResult();
+        if(continued.Progress.Status!=UploadStatus.Completed||!switching.Received.AsSpan().SequenceEqual(data)||switching.Sessions!=1||switching.Drops!=0)
+            throw new InvalidOperationException("Upload route change regression.");
         var refused=Task.Run(()=>SendAsync(null,new Video(),new MemoryStream(data),_=>{},_=>notices=-1,CancellationToken.None,
             new SyntheticUploadServer(data.Length){Refuse=true},512*1024,_=>TimeSpan.Zero)).GetAwaiter().GetResult();
         if(refused.Progress.Status!=UploadStatus.Failed||notices<0||(refused.Progress.Exception as Google.GoogleApiException)?.Error?.Errors?.FirstOrDefault()?.Reason!="uploadLimitExceeded")
@@ -164,6 +171,8 @@ internal static class YouTubeUploader
         internal int Sessions { get; private set; }
         internal int Drops { get; private set; }
         internal bool Refuse { get; init; }
+        internal Action? SwitchRoute { get; init; }
+        private bool switched;
         private int stored;
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token)
         {
@@ -180,12 +189,22 @@ internal static class YouTubeUploader
                 using var chunk=new MemoryStream();await request.Content.CopyToAsync(chunk,token);
                 var bytes=chunk.ToArray();
                 if(from!=stored)throw new InvalidOperationException("Unexpected upload offset.");
+                if(SwitchRoute!=null)
+                {
+                    int half=switched||from==0?bytes.Length:256*1024;
+                    bytes.AsSpan(0,half).CopyTo(Received.AsSpan(stored));stored+=half;
+                    // A conexão antiga nunca responde: só a troca de rede encerra o pedido.
+                    if(half<bytes.Length){switched=true;SwitchRoute();await Task.Delay(Timeout.Infinite,token);}
+                }
+                else
+                {
                 // Queda no meio do segundo bloco: só a primeira metade chegou.
                 bool partial=Drops==0&&from>0;
                 int accepted=partial?256*1024:bytes.Length;
                 bytes.AsSpan(0,accepted).CopyTo(Received.AsSpan(stored));stored+=accepted;
                 // O vídeo chegou inteiro, mas a resposta com o ID se perdeu.
                 if(partial||stored==length&&Drops==1){Drops++;offline=true;}
+                }
             }
             if(offline)
             {
