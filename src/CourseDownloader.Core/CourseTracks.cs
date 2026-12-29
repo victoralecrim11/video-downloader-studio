@@ -54,10 +54,10 @@ public sealed record TrackCatalog(string Url, DateTimeOffset LidoEm, List<Catalo
 }
 
 /// <param name="Seconds">Duração do vídeo; 0 quando não foi possível ler.</param>
-public sealed record TrackFile(string Path, string Titulo, double Seconds = 0, string Url = "")
+public sealed record TrackFile(string Path, string Titulo, double Seconds = 0, string Url = "", string? Modulo = null)
 {
     public static List<TrackFile> Read(IEnumerable<LocalVideo> videos) => videos.Select(v => new TrackFile(v.Path, v.Lesson.Titulo,
-        Mp4Tracks.Read(v.Path) is { } tracks ? Math.Max(tracks.VideoSeconds, tracks.AudioSeconds) : 0, v.Lesson.Url)).ToList();
+        Mp4Tracks.Read(v.Path) is { } tracks ? Math.Max(tracks.VideoSeconds, tracks.AudioSeconds) : 0, v.Lesson.Url, v.Lesson.Modulo)).ToList();
 }
 
 public enum TrackMatch { Found, Doubt, Missing }
@@ -154,7 +154,7 @@ public sealed class CourseTracks
             (tracks > 1 ? "MP4 único do curso (tudo em um arquivo) ou MP4 único por módulo (um por trilha ou módulo)" : "MP4 único do curso") + " e clique em Unir vídeos existentes.";
     }
     public string Summary(TrackCatalog catalog) => $"{Tracks.Count} {(Tracks.Count == 1 ? "trilha ou módulo lido" : "trilhas ou módulos lidos")} em {catalog.LidoEm.ToLocalTime():dd/MM/yyyy HH:mm}; {Tracks.Count(t => t.HasFiles)} com vídeos nesta pasta.";
-    public const string NoVideos = "Nenhum MP4 na pasta de destino. Escolha na Biblioteca a pasta dos vídeos que você já baixou e tente de novo.";
+    public const string NoVideos = "Nenhum MP4 na pasta de destino nem nas subpastas. Escolha na Biblioteca a pasta dos vídeos que você já baixou e tente de novo.";
     /// <summary>Diferença aceita entre a duração do site e a do arquivo.</summary>
     private const double Tolerance = 5;
     /// <summary>Quando o site só mostra minutos ("12min"), arredondados para cima ou para baixo.</summary>
@@ -282,10 +282,10 @@ public sealed class CourseTracks
     {
         var keys = files.Select(f => (File: f, Key: Key(f.Titulo))).ToList();
         var lessons = tracks.SelectMany((t, n) => t.Aulas.Select(a => (Track: n, Lesson: a, Seconds: Seconds(a.Duracao), Limit: OnlyMinutes(t) ? MinuteTolerance : Tolerance,
-            Files: keys.Where(k => SameTitle(a.Titulo, k.Key, k.File.Titulo)).Select(k => k.File).ToList()))).ToList();
+            Files: keys.Where(k => SameTitle(a.Titulo, k.Key, k.File.Titulo)).Select(k => k.File).ToList(), Module: t.Nome))).ToList();
         var results = lessons.Select(l =>
         {
-            var timed = l.Files.Where(f => Close(l.Seconds, f.Seconds, l.Limit)).ToList();
+            var timed = InModule(l.Module, l.Files.Where(f => Close(l.Seconds, f.Seconds, l.Limit)).ToList());
             if (timed.Count == 1) return new Result(TrackMatch.Found, "Título e duração conferem", Prefer(timed, l.Files));
             if (timed.Count > 1) return new(TrackMatch.Doubt, "há mais de um com esse título e essa duração", Prefer(timed, l.Files));
             if (l.Files.Count == 0)
@@ -294,8 +294,10 @@ public sealed class CourseTracks
                 var same = l.Seconds > 0 && l.Limit == Tolerance ? files.Where(f => Close(l.Seconds, f.Seconds, 2)).ToList() : [];
                 return new(TrackMatch.Missing, same.Count > 0 ? "Sem esse título na pasta; há arquivo com a mesma duração" : "Sem arquivo na pasta", same);
             }
-            if (l.Files.All(f => l.Seconds > 0 && f.Seconds > 0)) return new(TrackMatch.Doubt, "o título confere, mas a duração é outra", l.Files);
-            return l.Files.Count == 1 ? new(TrackMatch.Found, "Só o título confere", l.Files) : new(TrackMatch.Doubt, "há mais de um com esse título", l.Files);
+            var near = InModule(l.Module, l.Files);
+            if (near.All(f => l.Seconds > 0 && f.Seconds > 0)) return new(TrackMatch.Doubt, "o título confere, mas a duração é outra", Prefer(near, l.Files));
+            if (near.Count > 1) return new(TrackMatch.Doubt, "há mais de um com esse título", Prefer(near, l.Files));
+            return new(TrackMatch.Found, near.Count < l.Files.Count ? "O título e a pasta do módulo conferem" : "Só o título confere", Prefer(near, l.Files));
         }).ToList();
         // Um arquivo só pode ser de uma aula: o título repetido em outra trilha fica com quem tem a duração dele.
         foreach (var group in Enumerable.Range(0, results.Count).Where(i => results[i].Match == TrackMatch.Found).GroupBy(i => results[i].Files[0].Path).Where(g => g.Count() > 1).ToList())
@@ -308,6 +310,14 @@ public sealed class CourseTracks
             .Select(i => new TrackLesson(t.Nome, lessons[i].Lesson, results[i].Match, results[i].Reason, results[i].Files, files)).ToList())).ToList();
     }
 
+    /// <summary>Título repetido ("Introdução" em todo módulo): fica com o arquivo da subpasta que tem o nome do módulo, se houver.</summary>
+    private static List<TrackFile> InModule(string module, List<TrackFile> files)
+    {
+        if (files.Count < 2) return files;
+        var name = Key(module);
+        var inside = files.Where(f => Key(f.Modulo ?? "") is { Length: >= 3 } folder && name.Length >= 3 && (folder.EndsWith(name, StringComparison.Ordinal) || name.EndsWith(folder, StringComparison.Ordinal))).ToList();
+        return inside.Count > 0 ? inside : files;
+    }
     private static List<TrackFile> Prefer(List<TrackFile> first, List<TrackFile> all) => [.. first, .. all.Except(first)];
     private static bool OnlyMinutes(CatalogTrack track) => track.Aulas.Select(a => Seconds(a.Duracao)).Where(s => s > 0).ToList() is { Count: > 1 } times && times.All(s => s % 60 == 0);
     private static bool Close(double site, double file, double tolerance) => site > 0 && file > 0 && Math.Abs(site - file) <= tolerance;

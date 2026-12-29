@@ -148,6 +148,17 @@ try {
     var modules = CourseManifest.ApplyModules(named, "Modulo", 1, 1);
     Check(LessonFileRenamer.Organize(libraryRoot, local with { Aulas = named }, modules, newPaths, true, false) == 7, "Local video module batch moves all seven files");
     Check(LocalLibrary.Read(libraryRoot, true).Count == 7 && File.ReadAllText(Path.Combine(libraryRoot,"Modulo 7","007 - Titulo 7.mp4")) == "file 7", "Reload module folders without losing content");
+    // Curso dividido em subpastas, com a numeração recomeçando em cada uma.
+    var split=Path.Combine(libraryRoot,"Curso");
+    foreach(var name in new[]{"Modulo 10 - Extra/01 - Fim","Modulo 0 - Introdução/01 - Introdução","Modulo 0 - Introdução/02 - Projeto","Modulo 1 - Back End/02 - RBAC","Modulo 1 - Back End/01 - Introdução",
+        "Modulo 2 - Front End/Telas/Aula 10","Modulo 2 - Front End/Telas/Aula 2","Modulo 2 - Front End/01 - Next.js","Modulo 2 - Front End/.aulas/09 - Oculta"})
+    {var path=Path.Combine(split,name+".mp4");Directory.CreateDirectory(Path.GetDirectoryName(path)!);File.WriteAllText(path,name);}
+    var tree=LocalLibrary.Discover(split,"Curso anterior",false,subfolders:true);
+    Check(tree.Direct&&tree.Folder==split&&tree.Videos.Select(v=>$"{v.Lesson.Ordem} {v.Lesson.Modulo![..9].Trim()} {v.Lesson.Titulo}").SequenceEqual(["1 Modulo 0 Introdução","2 Modulo 0 Projeto","3 Modulo 1 Introdução","4 Modulo 1 RBAC","5 Modulo 2 Next.js","6 Modulo 2 Aula 2","7 Modulo 2 Aula 10","8 Modulo 10 Fim"]),"Root folder loads every subfolder as a module, in order");
+    Check(LocalLibrary.Discover(split,null,false).Videos.Count==0&&LocalLibrary.SubfolderPrompt(split,null,false) is {} ask&&ask.Contains("8 vídeos em 4 subpastas")&&ask.Contains("Modulo 1 - Back End: 2 vídeos")&&LocalLibrary.SubfolderPrompt(split,null,true)==null,"Choosing the root folder asks before loading subfolders");
+    var site=new CourseTracks(new TrackCatalog("https://exemplo",DateTimeOffset.Now,[new("Introdução",[new("Introdução")]),new("Back End",[new("Introdução"),new("RBAC")])]),TrackFile.Read(tree.Videos),split);
+    foreach(var track in site.Tracks)track.Marcada=true;
+    Check(site.Tracks.SelectMany(t=>t.Lessons).All(l=>l.Match==TrackMatch.Found)&&site.Build("C").Aulas.Select(a=>a.Arquivo).SequenceEqual(["Modulo 0 - Introdução/01 - Introdução.mp4","Modulo 1 - Back End/01 - Introdução.mp4","Modulo 1 - Back End/02 - RBAC.mp4"]),"Repeated titles are told apart by the module folder");
 } finally { Directory.Delete(libraryRoot,true); }
 var mixed = CourseManifest.FromText("Introducao | https://example.com/a.m3u8\nhttps://example.com/b.m3u8?x=1,2 | FastAPI\nhttps://example.com/c.m3u8", "Curso");
 Check(mixed.Aulas[0].Titulo == "Introducao" && mixed.Aulas[1].Titulo == "FastAPI" && mixed.Aulas[1].Url == "https://example.com/b.m3u8?x=1,2", "Both title and URL orders supported");

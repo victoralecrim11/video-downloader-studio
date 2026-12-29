@@ -456,15 +456,31 @@ public partial class MainWindow : Window
             {
                 Destination.Text = dialog.FolderName;
                 ScanExisting(loadWhenEmpty:true);
+                OfferSubfolders();
             }
         });
+    }
+    /// <summary>Pasta raiz de um curso dividido em subpastas: pergunta antes de carregar tudo. Não mexe em aulas que ainda vão ser baixadas.</summary>
+    private void OfferSubfolders()
+    {
+        if (cancellation != null || rows.Any(r => r.LocalPath == null)) return;
+        var root = Root();
+        if (LocalLibrary.SubfolderPrompt(root, CourseName.Text, Direct) is not { } prompt || MessageBox.Show(this, prompt, LocalLibrary.SubfolderTitle,
+            MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        LoadWholeFolder(root);
+    }
+    private void LoadWholeFolder(string root)
+    {
+        var loaded = LoadLocalRows(root, subfolders: true);
+        ScanExisting();
+        if (!loaded) Summary.Text = LocalLibrary.NoVideos;
     }
     private void DestinationChanged(object sender, RoutedEventArgs e) => ScanExisting(loadWhenEmpty: ReferenceEquals(sender, Destination));
     private void DestinationModeChanged(object sender, RoutedEventArgs e) => ScanExisting(loadWhenEmpty: true);
     private void ModuleFoldersChanged(object sender, RoutedEventArgs e) => ScanExisting();
     private void DestinationKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
-        if (e.Key == System.Windows.Input.Key.Enter) { ScanExisting(loadWhenEmpty: true); e.Handled = true; }
+        if (e.Key == System.Windows.Input.Key.Enter) { ScanExisting(loadWhenEmpty: true); e.Handled = true; Try(OfferSubfolders); }
     }
     private void LessonEditEnding(object sender, System.Windows.Controls.DataGridCellEditEndingEventArgs e)
     {
@@ -548,11 +564,13 @@ public partial class MainWindow : Window
         if(!themeReady||verifyImport||primary!=null)return;
         try{LibraryPreferences.Save(new(Root(),Direct,CourseName.Text,RemoveDuplicates,ModuleFolders.IsChecked==true,KeepLessons.IsChecked==true));}catch(FormatException){}
     }
-    private void LoadLocalRows(string root)
+    private bool LoadLocalRows(string root, bool subfolders = false)
     {
-        var discovery=LocalLibrary.Discover(root,CourseName.Text,Direct);
+        var discovery=LocalLibrary.Discover(root,CourseName.Text,Direct,subfolders);
         var folder=discovery.Folder;var videos=discovery.Videos;
-        if(videos.Count==0)return;
+        if(videos.Count==0)return false;
+        // Outra pasta de curso carregada a pedido: o nome guardado é o do curso anterior.
+        var otherCourse=subfolders&&discovery.Direct&&!string.Equals(localFolderLoaded,root,StringComparison.OrdinalIgnoreCase);
         rows.Clear();localLibraryLoaded=true;localFolderLoaded=root;clearedRoot=null;
         foreach (var video in videos)
         {
@@ -560,21 +578,21 @@ public partial class MainWindow : Window
             row.ResetTelemetry(completed: true);
             rows.Add(row);
         }
-        if (string.IsNullOrWhiteSpace(CourseName.Text))
+        if (otherCourse || string.IsNullOrWhiteSpace(CourseName.Text))
             CourseName.Text = Path.GetFileName(Path.TrimEndingDirectorySeparator(folder)) is { Length: > 0 } name ? name : "Curso";
         if (discovery.Direct)
             DirectDestination.IsChecked = true;
         Progress.Maximum = rows.Count;
         LessonGrid.Items.Refresh();
-        Summary.Text = $"{rows.Count} vídeos locais carregados. Confira a ordem antes de organizar.";
+        Summary.Text = $"{LocalLibrary.Summary(rows.Select(r => r.ToLesson()))}: lista local carregada. Confira a ordem antes de organizar.";
+        return true;
     }
     private void LoadFolderClick(object sender, RoutedEventArgs e) => Try(() =>
     {
         var root = Root();
-        if (rows.Count > 0 && MessageBox.Show(this, "Substituir a lista atual pelos vídeos da pasta? Nenhum arquivo será excluído.",
+        if (rows.Count > 0 && MessageBox.Show(this, "Substituir a lista atual pelos vídeos da pasta e das subpastas? Nenhum arquivo será excluído.",
             "Carregar vídeos", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
-        LoadLocalRows(root);
-        ScanExisting();
+        LoadWholeFolder(root);
     });
     private int OrganizeFiles(string root, CourseManifest manifest, List<Lesson> updated, bool keepLocalFolder)
     {
@@ -659,7 +677,7 @@ public partial class MainWindow : Window
     {
         if (cancellation != null) { MessageBox.Show(this, "Aguarde o término dos downloads."); return; }
         if (captureWindow != null) { WindowFocus.BringToFront(captureWindow); return; }
-        var (folder, _, videos) = LocalLibrary.Discover(Root(), CourseName.Text, Direct);
+        var (folder, _, videos) = LocalLibrary.Discover(Root(), CourseName.Text, Direct, subfolders: true);
         if (videos.Count == 0) { Summary.Text = CourseTracks.NoVideos; MessageBox.Show(this, CourseTracks.NoVideos, CourseTracks.WindowTitle); return; }
         videos = videos.Select(v => v with { Lesson = v.Lesson with { Url = history.Read(v.Path) ?? "" } }).ToList();
         var dialog = new TracksWindow(InstalledVersion, folder, videos) { Owner = this };
@@ -1198,9 +1216,29 @@ public partial class MainWindow : Window
             if (rows[0].Url != sourceUrl) throw new InvalidOperationException("History lost on reload.");
             File.AppendAllText(finalPath, "changed");
             if (history.Read(finalPath) != null) throw new InvalidOperationException("Stale cache accepted.");
+            VerifySubfolders(Path.Combine(testRoot, "Curso em pastas"));
             VerifyUnitedDownloads();
         }
         finally { if (Directory.Exists(testRoot)) Directory.Delete(testRoot, true); }
+    }
+    // Pasta raiz sem vídeos soltos: a escolha da pasta só pergunta; o pedido carrega todas as subpastas como módulos.
+    private void VerifySubfolders(string folder)
+    {
+        void Require(bool ok, string message) { if (!ok) throw new InvalidOperationException($"Subfolders: {message} [{Summary.Text}]"); }
+        foreach (var name in new[] { "Modulo 0 - Introdução/01 - Boas-vindas", "Modulo 1 - Back End/01 - API", "Modulo 1 - Back End/02 - RBAC" })
+        {
+            var path = Path.Combine(folder, name + ".mp4");
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!); File.WriteAllText(path, name);
+        }
+        rows.Clear(); localLibraryLoaded = false; CourseName.Text = "Curso anterior"; Destination.Text = folder; DirectDestination.IsChecked = false;
+        ScanExisting(loadWhenEmpty: true);
+        Require(rows.Count == 0 && !Direct, "loaded without asking");
+        Require(LocalLibrary.SubfolderPrompt(Root(), CourseName.Text, Direct)?.Contains("3 vídeos em 2 subpastas") == true, "folder not offered");
+        LoadWholeFolder(Root());
+        Require(rows.Select(r => $"{r.Ordem} {r.Modulo}/{r.Titulo}").SequenceEqual(["1 Modulo 0 - Introdução/Boas-vindas", "2 Modulo 1 - Back End/API", "3 Modulo 1 - Back End/RBAC"])
+            && rows.All(r => r.PercentValue == 100) && Direct && CourseName.Text == "Curso em pastas", "modules not loaded in order");
+        ScanExisting(loadWhenEmpty: true);
+        Require(rows.Count == 3 && rows.All(r => r.PercentValue == 100), "rescan lost the videos");
     }
     // Baixa e une um curso sintético: as aulas ficam em .aulas até a união e só elas são apagadas.
     private void VerifyUnitedDownloads()
