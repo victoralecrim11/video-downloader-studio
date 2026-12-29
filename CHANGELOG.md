@@ -2,6 +2,13 @@
 
 Versões publicadas do Video Downloader Studio, da mais nova para a mais antiga. Depois de cada release, o workflow **Changelog e README** acrescenta a versão aqui e atualiza o README. Números que faltam na sequência não tiveram release própria: as mudanças saíram na versão seguinte.
 
+## 1.1.85 - 29/12/2026
+
+- Adiciona captura de cursos em paralelo: cada janela do Studio captura o seu curso ao mesmo tempo que as outras. ([#104](https://github.com/victoralecrim11/video-downloader-studio/pull/104))
+- Adiciona o YouTube Studio, o botão de tema e o botão Atualizações nas janelas extras; cada janela tem a própria fila de envio. ([#104](https://github.com/victoralecrim11/video-downloader-studio/pull/104))
+- Corrige a leitura dos nomes do site no Windows, que travava também as outras janelas do Studio. ([#104](https://github.com/victoralecrim11/video-downloader-studio/pull/104))
+- Remove da aba Configurações o texto sobre a extensão Chrome / Edge. ([#104](https://github.com/victoralecrim11/video-downloader-studio/pull/104))
+
 ## 1.1.84 - 29/12/2026
 
 - Acelera o envio ao YouTube em redes que limitam cada conexão: até seis vídeos ao mesmo tempo, só quando isso aumenta a velocidade total. ([#103](https://github.com/victoralecrim11/video-downloader-studio/pull/103))

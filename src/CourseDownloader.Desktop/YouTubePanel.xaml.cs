@@ -249,8 +249,11 @@ public partial class YouTubePanel : UserControl
         }
     }
     private void Busy(bool value) { Options.IsEnabled=Authorized.IsEnabled=!value; Upload.IsEnabled=!value&&service!=null; Queue.IsReadOnly=value; Cancel.IsEnabled=value; }
-    internal async void InitializePersistence()
+    private int window=1;
+    /// <summary>A janela extra usa as mesmas contas salvas, com fila própria.</summary>
+    internal async void InitializePersistence(int windowNumber=1)
     {
+        window=windowNumber;
         disk=new(ProtectedStudioStore.DefaultDirectory);
         refreshTimer.Start();
         Busy(false);
@@ -260,7 +263,7 @@ public partial class YouTubePanel : UserControl
     private void Persist()
     {
         if(disk==null||string.IsNullOrEmpty(channelId)||loading)return;
-        disk.Save(ProtectedStudioStore.QueueName(channelId),new SavedQueue(rows.Select(r=>r.Snapshot()).ToList(),new(playlists),blockedUntil,Privacy.SelectedIndex,PlaylistMode.SelectedIndex,PlaylistName.Text,Audience.SelectedIndex,LongVideos.IsChecked==true,selectedPlaylistId,AutoOrder.IsChecked==true,cleared));
+        disk.Save(ProtectedStudioStore.QueueName(channelId,window),new SavedQueue(rows.Select(r=>r.Snapshot()).ToList(),new(playlists),blockedUntil,Privacy.SelectedIndex,PlaylistMode.SelectedIndex,PlaylistName.Text,Audience.SelectedIndex,LongVideos.IsChecked==true,selectedPlaylistId,AutoOrder.IsChecked==true,cleared));
     }
     private void SaveQuietly()
     {
@@ -275,7 +278,7 @@ public partial class YouTubePanel : UserControl
     private void LoadQueue(string id)
     {
         if(disk==null)return;
-        var saved=disk.Read<SavedQueue>(ProtectedStudioStore.QueueName(id));
+        var saved=disk.Read<SavedQueue>(ProtectedStudioStore.QueueName(id,window));
         loading=true;
         try
         {
@@ -334,7 +337,7 @@ public partial class YouTubePanel : UserControl
             if(disk!=null)
             {
                 Persist();
-                var savedQueue=disk.Read<SavedQueue>(ProtectedStudioStore.QueueName(channel.Id));
+                var savedQueue=disk.Read<SavedQueue>(ProtectedStudioStore.QueueName(channel.Id,window));
                 if(savedQueue?.Rows.Any(r=>r.ChannelId!=null&&r.ChannelId!=channel.Id)==true)throw new InvalidDataException("Fila de outro canal.");
                 store?.Activate(channel.Id,credential.Token,channel.Snippet.Title??channel.Id,channel.Snippet.CustomUrl??"");
                 LoadQueue(channel.Id);
@@ -481,7 +484,7 @@ public partial class YouTubePanel : UserControl
         try
         {
             Persist();
-            if(disk!=null)ProtectedOAuthStore.Forget(disk);
+            if(disk!=null)ProtectedOAuthStore.Forget(disk,channelId);
             oauth?.Deactivate();oauth=null;service?.Dispose();service=null;channelId="";
             rows.Clear();uploaded.Clear();playlists.Clear();blockedUntil=null;cleared=[];Authorized.IsChecked=false;catalog=[];selectedPlaylistId=null;UpdatePlaylistPicker();
             RefreshAccounts();Channel.Text="Nenhuma conta conectada";Status.Text="Sessão local removida. Fila preservada por canal. Revogue a concessão no Google se desejar.";
@@ -1139,6 +1142,15 @@ public partial class YouTubePanel : UserControl
                     if(stopped!=null)return false;
                     var key=$"{channelId}|{info.FullName}|{info.Length}|{info.LastWriteTimeUtc.Ticks}";
                     if(uploaded.TryGetValue(key,out var previous)){row.VideoId=previous;row.ChannelId=channelId;row.SetState(UploadState.Received,"Já recebido nesta sessão.");Persist();return false;}
+                    var claim=UploadClaims.Key(channelId,info.FullName,info.Length,info.LastWriteTimeUtc.Ticks);
+                    if(!UploadClaims.TryStart(claim,out var other))
+                    {
+                        if(other==null)row.SetState(UploadState.Waiting,UploadClaims.Busy);
+                        else{row.VideoId=other;row.ChannelId=channelId;row.SetState(UploadState.Received,"Já enviado por outra janela do Studio.");}
+                        Persist();return false;
+                    }
+                    try
+                    {
                     var elapsed=Stopwatch.StartNew();
                     row.SetProgress(0,info.Length,0);
                     row.SetState(UploadState.Sending,"Aguardando confirmação do servidor.");
@@ -1171,6 +1183,8 @@ public partial class YouTubePanel : UserControl
                     row.VideoId=sent.VideoId;row.ChannelId=channelId;uploaded[key]=row.VideoId;
                     row.SetProgress(info.Length,info.Length,info.Length/Math.Max(0.001,elapsed.Elapsed.TotalSeconds));
                     row.SetState(UploadState.Received,"Arquivo recebido; processamento remoto pendente.");Persist();
+                    }
+                    finally{UploadClaims.Finish(claim,row.VideoId);}
                 }
                 ShowSending();
                 return true;
@@ -1283,6 +1297,10 @@ public partial class YouTubePanel : UserControl
             if(ProtectedOAuthStore.Accounts(local).Count!=1||ProtectedOAuthStore.Load(local)!=null)throw new InvalidOperationException("Disconnect removed another account.");
             writer.Activate("channel-a",token,"First channel");
             if(ProtectedOAuthStore.Load(local)?.ChannelId!="channel-a")throw new InvalidOperationException("Account switch failed.");
+            // Janelas extras: fila própria por canal, e desconectar um canal não derruba o que outra janela ativou.
+            if(ProtectedStudioStore.QueueName("channel-a",2)==ProtectedStudioStore.QueueName("channel-a")||ProtectedStudioStore.QueueName("channel-a",1)!=ProtectedStudioStore.QueueName("channel-a"))throw new InvalidOperationException("Window queues are shared.");
+            ProtectedOAuthStore.Forget(local,"channel-b");
+            if(ProtectedOAuthStore.Load(local)?.ChannelId!="channel-a")throw new InvalidOperationException("Disconnecting another channel changed the active one.");
             writer.Deactivate();ProtectedOAuthStore.Forget(local);
             if(ProtectedOAuthStore.Load(local)!=null||local.Read<SavedQueue>(ProtectedStudioStore.QueueName("channel-a"))==null)throw new InvalidOperationException("Disconnect did not preserve queue.");
             if(ProtectedOAuthStore.ReadClient(local)?.ClientId!="synthetic-client")throw new InvalidOperationException("Client config lost on disconnect.");

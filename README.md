@@ -30,7 +30,7 @@ A edição Linux tem as mesmas abas. As capturas das duas interfaces são gerada
 | Biblioteca | Importação TXT, CSV e JSON (no Windows, também arrastando o arquivo), com remoção de links repetidos; edição em lote de títulos e módulos; organização e renomeação de MP4 locais. A tabela é preservada ao fechar e atualizar o Studio. |
 | Captura de cursos | **Capturar curso pelo navegador** lê a lista de aulas e os módulos no Chrome ou Edge já aberto com o seu login (ou numa janela própria em Chrome, Edge, Firefox do Playwright, Opera, Brave, Vivaldi e Chromium) e traz os links prontos para baixar. Requer Node.js 20 ou mais novo, sem instalação de extensão. No Firefox, o perfil persistente do Playwright é separado do Firefox instalado. |
 | Downloads | Fila simultânea configurável, progresso, velocidade, tempo restante, pausa, cancelamento e limpeza de temporários concluídos. HLS com até 16 conexões por aula. Subpastas por módulo são opcionais. |
-| Várias pastas ao mesmo tempo | O botão **Nova janela** abre outra janela com lista, pasta de destino e downloads próprios, enquanto as outras continuam baixando. Duas janelas não gravam na mesma pasta ao mesmo tempo. |
+| Várias pastas ao mesmo tempo | O botão **Nova janela** abre outra janela com lista, pasta de destino, downloads, captura de curso e fila do YouTube próprios, enquanto as outras continuam trabalhando. Duas janelas não gravam na mesma pasta ao mesmo tempo. |
 | Ao vivo | Detecta playlists HLS ao vivo (sem `#EXT-X-ENDLIST`), manifestos DASH ao vivo (`.mpd` com `type="dynamic"`) e lives do YouTube em andamento; grava em tempo real com N_m3u8DL-RE ou yt-dlp e salva com **Parar e salvar** ou quando a live termina. Veja [docs/LIVE-RECORDING.md](docs/LIVE-RECORDING.md). |
 | Outros sites | Na aba **YouTube e sites**, cole a página de um vídeo ou playlist de outro site (Vimeo, Twitch, Dailymotion e os demais suportados pelo [yt-dlp](https://github.com/yt-dlp/yt-dlp)); o yt-dlp acha o vídeo e baixa direto, sem precisar capturar o `.m3u8` com a extensão. Links de página colados na biblioteca (TXT/CSV/JSON) também vão para o yt-dlp, inclusive lives (gravadas com **Parar e salvar**). Conteúdo com DRM continua fora de escopo. |
 | Compilação | MP4 por aula, um MP4 por módulo ou um MP4 do curso, sem deixar aulas soltas na pasta (há a opção de mantê-las). Aulas compatíveis são unidas sem recodificar; só as diferentes são convertidas, com o chip de vídeo Intel (Quick Sync) quando existe. |
@@ -41,7 +41,7 @@ A edição Linux tem as mesmas abas. As capturas das duas interfaces são gerada
 
 ## Instalação rápida
 
-A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.84 em 29/12/2026<!-- versao:fim -->). Cada release traz:
+A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.85 em 29/12/2026<!-- versao:fim -->). Cada release traz:
 
 | Asset | Para quem |
 | --- | --- |
@@ -65,6 +65,13 @@ Os motores externos FFmpeg e N_m3u8DL-RE (e o yt-dlp para YouTube e outros sites
 As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGELOG.md).
 
 <!-- novidades:inicio -->
+### 1.1.85 - 29/12/2026
+
+- Adiciona captura de cursos em paralelo: cada janela do Studio captura o seu curso ao mesmo tempo que as outras. ([#104](https://github.com/victoralecrim11/video-downloader-studio/pull/104))
+- Adiciona o YouTube Studio, o botão de tema e o botão Atualizações nas janelas extras; cada janela tem a própria fila de envio. ([#104](https://github.com/victoralecrim11/video-downloader-studio/pull/104))
+- Corrige a leitura dos nomes do site no Windows, que travava também as outras janelas do Studio. ([#104](https://github.com/victoralecrim11/video-downloader-studio/pull/104))
+- Remove da aba Configurações o texto sobre a extensão Chrome / Edge. ([#104](https://github.com/victoralecrim11/video-downloader-studio/pull/104))
+
 ### 1.1.84 - 29/12/2026
 
 - Acelera o envio ao YouTube em redes que limitam cada conexão: até seis vídeos ao mesmo tempo, só quando isso aumenta a velocidade total. ([#103](https://github.com/victoralecrim11/video-downloader-studio/pull/103))
@@ -92,13 +99,6 @@ As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGE
 
 - Adiciona o texto "Conectado como: @conta" no YouTube Studio, para saber qual conta está em uso ([#98](https://github.com/victoralecrim11/video-downloader-studio/pull/98))
 - Melhora a lista de canais salvos, que agora mostra o @ de cada conta no lugar do ID ([#98](https://github.com/victoralecrim11/video-downloader-studio/pull/98))
-
-### 1.1.78 - 29/12/2026
-
-- Corrige a verificação automática do Windows que travava às vezes e atrasava a publicação de versões ([#97](https://github.com/victoralecrim11/video-downloader-studio/pull/97))
-- Corrige a troca de canal do YouTube: escolher outro canal, ou atualizar as playlists depois de escolher, agora troca de verdade ([#96](https://github.com/victoralecrim11/video-downloader-studio/pull/96))
-- Corrige a lista de playlists, que agora segue a visibilidade escolhida, e adiciona um filtro ao lado da busca ([#96](https://github.com/victoralecrim11/video-downloader-studio/pull/96))
-- Corrige o cursor, que aparecia dentro do texto de exemplo nos campos de busca do Windows ([#96](https://github.com/victoralecrim11/video-downloader-studio/pull/96))
 <!-- novidades:fim -->
 
 ## Visualização das tabelas

@@ -123,7 +123,14 @@ Cada aula HLS usa até 16 conexões ao mesmo tempo com 1 ou 2 downloads simultâ
 
 Clique em **Nova janela**, no cabeçalho, para baixar outro curso em outra pasta enquanto a janela atual continua baixando. Cada janela tem lista, pasta de destino, fila, pausa e cancelamento próprios, e o título mostra a pasta escolhida. O limite de downloads simultâneos vale para cada janela: duas janelas com limite 2 baixam até 4 aulas ao mesmo tempo.
 
-A nova janela começa vazia. Se a janela de origem usa a própria pasta do curso, a nova sugere a pasta acima dela; escolha outra em Procurar. O Studio recusa iniciar um download, união ou renomeação numa pasta que outra janela está usando. YouTube Studio, atualizações, dependências e a pasta lembrada para a próxima abertura ficam só na janela principal. Fechar a principal fecha as extras; se alguma ainda estiver baixando, o Studio avisa e mantém tudo aberto.
+A nova janela começa vazia. Se a janela de origem usa a própria pasta do curso, a nova sugere a pasta acima dela; escolha outra em Procurar. O Studio recusa iniciar um download, união ou renomeação numa pasta que outra janela está usando. Fechar a principal fecha as extras; se alguma ainda estiver baixando, capturando ou enviando, o Studio avisa e mantém tudo aberto.
+
+Cada janela também tem:
+
+- **Captura de curso própria.** Duas janelas capturam ao mesmo tempo. Com o Chrome ou o Edge já aberto, a segunda captura usa outra aba do curso dela ou abre uma janela nova do navegador, com o mesmo login; nunca a aba da primeira. Sem o navegador já aberto, a segunda usa um perfil separado: se a plataforma pedir login, entre uma vez nele.
+- **YouTube Studio próprio**, com as mesmas contas salvas e uma fila de envio por janela. A fila da janela 2 volta quando você abrir a janela 2 de novo. O mesmo arquivo não é enviado por duas janelas na mesma sessão.
+
+As atualizações e as dependências valem para o Studio inteiro: o botão Atualizações de uma janela extra abre as Configurações da principal. A pasta lembrada para a próxima abertura também é a da principal.
 
 ### Edição de títulos e tema claro
 

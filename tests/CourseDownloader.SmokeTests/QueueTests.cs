@@ -24,6 +24,26 @@ internal static class QueueTests
             using (DestinationClaims.Claim(a, root, false)) check(true, "Folder can be reserved again");
         }
         finally { Directory.Delete(root, true); }
+        // Capturas e envios de janelas diferentes ao mesmo tempo.
+        var captures = Directory.CreateTempSubdirectory("captures-").FullName;
+        try
+        {
+            var stale = Path.Combine(captures, "sobra.json"); File.WriteAllText(stale, "{}");
+            var one = CourseCapture.StartOutput(captures); File.WriteAllText(one, "{}");
+            var two = CourseCapture.StartOutput(captures); File.WriteAllText(two, "{}");
+            check(one != two && File.Exists(one) && !File.Exists(stale), "A second capture keeps the file of the first and removes leftovers");
+            CourseCapture.FinishOutput(two);
+            check(File.Exists(one) && !File.Exists(two), "A finished capture removes only its own file");
+            CourseCapture.FinishOutput(one);
+        }
+        finally { Directory.Delete(captures, true); }
+        check(CourseCapture.ParseEvent("::studio::{\"tipo\":\"navegador\",\"nome\":\"Microsoft Edge\",\"aberto\":true,\"abaExistente\":false,\"janelaNova\":true}")!.Text.Contains("janela nova"), "A parallel capture says it opened its own window");
+        var upload = UploadClaims.Key("canal", "/a/1.mp4", 10, 20);
+        check(UploadClaims.TryStart(upload, out _) && !UploadClaims.TryStart(upload, out var sending) && sending == null, "The same file is not sent by two windows at once");
+        UploadClaims.Finish(upload, null);
+        check(UploadClaims.TryStart(upload, out _), "A failed upload can be retried from another window");
+        UploadClaims.Finish(upload, "video-1");
+        check(!UploadClaims.TryStart(upload, out var sent) && sent == "video-1" && UploadClaims.TryStart(UploadClaims.Key("outro", "/a/1.mp4", 10, 20), out _), "A sent file is recognised in other windows, per channel");
         check(ExtraWindows.NextNumber([]) == 2 && ExtraWindows.NextNumber([2, 4]) == 3, "Extra window numbers fill gaps");
         var course = Path.Combine(root, "Curso");
         check(ExtraWindows.InitialRoot(course, true) == root && ExtraWindows.InitialRoot(course, false) == course && ExtraWindows.InitialRoot("", true) == "", "New window starts in the parent folder");

@@ -43,6 +43,15 @@ O Studio usa este scraper no botão **Capturar curso pelo navegador**: roda `nod
 
 O Studio baixa estes arquivos (`course-scraper.js`, `lesson_list.js`, `package.json`, `package-lock.json`) da tag da sua versão e instala o `playwright-core` direto do registro do npm, conferindo o SHA-512 do lock; por isso mudanças aqui chegam ao Studio na próxima release.
 
+## Duas capturas ao mesmo tempo
+
+Cada captura marca em `~/.video-downloader-scraper/em-uso` as abas e o perfil que está usando. Outra captura iniciada enquanto isso:
+
+- com `--navegador-aberto`, usa outra aba aberta do curso dela ou abre uma janela nova no mesmo navegador, já com o seu login;
+- na janela própria, usa um perfil separado (`perfil-janela2`, `perfil-janela3`...), que pede login na primeira vez e depois o lembra.
+
+A marca de uma captura encerrada deixa de valer sozinha. Com `--perfil`, a pasta é sempre a informada.
+
 ## Por que existe
 
 A extensão depende de permissão por origem (player e CDN) e da playlist não voltar do cache (304). O scraper

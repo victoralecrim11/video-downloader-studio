@@ -34,7 +34,8 @@ internal sealed class ProtectedStudioStore(string directory)
         finally { if(File.Exists(temp))File.Delete(temp); }
     }
     internal void Delete(string name){var path=Path.Combine(directory,name);if(File.Exists(path))File.Delete(path);}
-    internal static string QueueName(string channel)=>"queue-"+Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(channel)))+".bin";
+    // Cada janela do Studio tem a própria fila por canal; a principal (1) mantém o nome de sempre.
+    internal static string QueueName(string channel,int window=1)=>"queue-"+Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(channel)))+(window==1?"":"-janela"+window)+".bin";
 }
 internal sealed record SavedOAuth(string ClientId,string ClientSecret,string ChannelId,string TokenJson,string Title="",string Handle="");
 internal sealed record OAuthAccounts(string? Active,List<SavedOAuth> Accounts);
@@ -42,17 +43,21 @@ internal sealed class ProtectedOAuthStore(ProtectedStudioStore disk,ClientSecret
 {
     internal const string User="current-session";
     private const string FileName="oauth.bin";
-    private readonly object gate=new();
+    // Um só para todas as janelas: elas leem e gravam o mesmo cofre de contas.
+    private static readonly object gate=new();
     private string? json;
     private string? channel;
     private string title="";
     private string handle="";
     private static OAuthAccounts Vault(ProtectedStudioStore disk)
     {
-        var vault=disk.Read<OAuthAccounts>(FileName);
-        if(vault?.Accounts!=null)return vault;
-        var legacy=disk.Read<SavedOAuth>(FileName);
-        return legacy==null?new(null,[]):new(legacy.ChannelId,[legacy]);
+        lock(gate)
+        {
+            var vault=disk.Read<OAuthAccounts>(FileName);
+            if(vault?.Accounts!=null)return vault;
+            var legacy=disk.Read<SavedOAuth>(FileName);
+            return legacy==null?new(null,[]):new(legacy.ChannelId,[legacy]);
+        }
     }
     internal static IReadOnlyList<SavedOAuth> Accounts(ProtectedStudioStore disk)=>Vault(disk).Accounts;
     internal static SavedOAuth? Load(ProtectedStudioStore disk)
@@ -71,14 +76,18 @@ internal sealed class ProtectedOAuthStore(ProtectedStudioStore disk,ClientSecret
     }
     internal static void SaveClient(ProtectedStudioStore disk,DesktopOAuthConfig config)=>disk.Save(ClientFile,config);
     internal static void ForgetClient(ProtectedStudioStore disk)=>disk.Delete(ClientFile);
-    internal static void Forget(ProtectedStudioStore disk)
+    /// <summary>Remove a conta indicada (por padrão, a ativa). Outra janela pode ter ativado outro canal: ele continua salvo e ativo.</summary>
+    internal static void Forget(ProtectedStudioStore disk,string? channelId=null)
     {
-        var vault=Vault(disk);
-        if(disk.Read<DesktopOAuthConfig>(ClientFile)==null&&vault.Accounts.FirstOrDefault(a=>a.ChannelId==vault.Active) is { } active)
-            SaveClient(disk,new(active.ClientId,active.ClientSecret));
-        var remaining=vault.Accounts.Where(a=>a.ChannelId!=vault.Active).ToList();
-        if(remaining.Count==0)disk.Delete(FileName);
-        else disk.Save(FileName,new OAuthAccounts(null,remaining));
+        lock(gate)
+        {
+            var vault=Vault(disk);var target=string.IsNullOrEmpty(channelId)?vault.Active:channelId;
+            if(disk.Read<DesktopOAuthConfig>(ClientFile)==null&&vault.Accounts.FirstOrDefault(a=>a.ChannelId==target) is { } account)
+                SaveClient(disk,new(account.ClientId,account.ClientSecret));
+            var remaining=vault.Accounts.Where(a=>a.ChannelId!=target).ToList();
+            if(remaining.Count==0)disk.Delete(FileName);
+            else disk.Save(FileName,new OAuthAccounts(vault.Active==target?null:vault.Active,remaining));
+        }
     }
     internal void Activate(string channelId,TokenResponse token,string channelTitle="",string channelHandle="")
     {

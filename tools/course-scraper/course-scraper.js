@@ -1220,9 +1220,99 @@ function tabRank(tabUrl, url) {
   } catch { return 0; }
 }
 
-/** A sua aba do curso que já está aberta (na dúvida, a que está à mostra); null quando não há nenhuma. */
-async function findTab(browser, url) {
-  let tabs = browser.contexts().flatMap((c) => c.pages()).map((page) => ({ page, rank: tabRank(page.url(), url) }));
+/** Marcas do que cada captura está usando (abas e perfis): capturas simultâneas não podem dividir a mesma aba nem o mesmo perfil. */
+const CLAIMS = path.join(path.dirname(DEFAULT_PROFILE), "em-uso");
+const claimed = new Set();
+process.on("exit", () => { for (const name of claimed) release(name); });
+
+/** Processo da captura que marcou o arquivo; 0 quando ela já terminou (ou foi encerrada sem apagar a marca). */
+function claimOwner(file) {
+  let pid = 0;
+  try { pid = Number(fs.readFileSync(file, "utf8")); } catch { return 0; }
+  if (!Number.isInteger(pid) || pid <= 0) return 0;
+  try { process.kill(pid, 0); return pid; } catch (error) { return error.code === "EPERM" ? pid : 0; }
+}
+
+/** Marca um nome para esta captura. Devolve false quando outra captura em andamento já o usa. */
+function claim(name, dir = CLAIMS) {
+  const file = path.join(dir, name);
+  fs.mkdirSync(dir, { recursive: true });
+  for (let attempt = 0; attempt < 2; attempt++) {
+    // O arquivo já nasce com o número do processo: quem o lê nunca o encontra vazio.
+    const draft = `${file}.${process.pid}.tmp`;
+    try {
+      fs.writeFileSync(draft, String(process.pid));
+      try { fs.linkSync(draft, file); }
+      catch (error) {
+        if (error.code === "EEXIST") throw error;
+        fs.writeFileSync(file, String(process.pid), { flag: "wx" }); // disco sem suporte a links (exFAT, algumas redes)
+      }
+      if (dir === CLAIMS) claimed.add(name);
+      return true;
+    } catch (error) {
+      if (error.code !== "EEXIST") throw error;
+      const owner = claimOwner(file);
+      if (owner) { if (owner === process.pid && dir === CLAIMS) claimed.add(name); return owner === process.pid; }
+      try { fs.unlinkSync(file); } catch { /* outra captura já apagou a sobra */ }
+    } finally { try { fs.unlinkSync(draft); } catch { /* não chegou a ser criado */ } }
+  }
+  return false;
+}
+
+function release(name, dir = CLAIMS) {
+  claimed.delete(name);
+  const file = path.join(dir, name);
+  if (claimOwner(file) === process.pid) try { fs.unlinkSync(file); } catch { /* já apagada */ }
+}
+
+/** Se outra captura está usando alguma aba do navegador do dia a dia agora. */
+function othersCapturing(dir = CLAIMS) {
+  let names = [];
+  try { names = fs.readdirSync(dir); } catch { return false; }
+  return names.some((name) => /^aba-\w+$/.test(name) && ![0, process.pid].includes(claimOwner(path.join(dir, name))));
+}
+
+/** Marca da aba, igual para todas as capturas ligadas ao mesmo navegador; null se ela não responder (aba suspensa). */
+async function tabClaim(page) {
+  const read = async () => {
+    const session = await page.context().newCDPSession(page);
+    try { return "aba-" + (await session.send("Target.getTargetInfo")).targetInfo.targetId; }
+    finally { await session.detach().catch(() => {}); }
+  };
+  return Promise.race([read().catch(() => null), sleep(2000).then(() => null)]);
+}
+
+/**
+ * Perfil próprio desta captura: o de sempre ou, se outra captura estiver com ele aberto, o seguinte (perfil-janela2,
+ * perfil-janela3...), porque o navegador não abre o mesmo perfil duas vezes. Cada um guarda o próprio login.
+ */
+function freeProfile(base, dir = CLAIMS) {
+  for (let n = 1; n <= 9; n++) {
+    const folder = n === 1 ? base : `${base}-janela${n}`;
+    if (claim("perfil-" + path.basename(folder), dir)) return { folder, number: n };
+  }
+  throw new Error("Há capturas demais ao mesmo tempo. Aguarde uma delas terminar.");
+}
+
+/**
+ * A sua aba do curso que já está aberta (na dúvida, a que está à mostra), já marcada para esta captura; null quando não há
+ * nenhuma livre. Com outra captura em andamento, só serve uma aba deste mesmo curso: a da plataforma pode ser a dela.
+ */
+async function findTab(browser, url, least = 1) {
+  const refused = new Set();
+  for (;;) {
+    const page = await pickTab(browser, url, least, refused);
+    if (!page) return null;
+    const name = await tabClaim(page);
+    // Sem resposta não dá para saber se outra captura a usa: com outra em andamento, fica de fora.
+    if (name ? claim(name) : least === 1) return page;
+    refused.add(page);
+  }
+}
+
+async function pickTab(browser, url, least, refused) {
+  let tabs = browser.contexts().flatMap((c) => c.pages()).filter((page) => !refused.has(page))
+    .map((page) => ({ page, rank: tabRank(page.url(), url) })).filter((t) => t.rank >= least);
   const best = Math.max(0, ...tabs.map((t) => t.rank));
   if (!best) return null;
   tabs = tabs.filter((t) => t.rank === best);
@@ -1267,10 +1357,12 @@ async function connectOpenBrowser(playwright, opts) {
     if (context) break;
   }
   if (chosen) {
-    chosen.page = await findTab(chosen.browser, opts.url);
-    emit({ tipo: "navegador", nome: chosen.label, aberto: true, abaExistente: !!chosen.page, motivo: "" });
+    chosen.parallel = othersCapturing();
+    chosen.page = await findTab(chosen.browser, opts.url, chosen.parallel ? 2 : 1);
+    emit({ tipo: "navegador", nome: chosen.label, aberto: true, abaExistente: !!chosen.page, ...(chosen.parallel && !chosen.page ? { janelaNova: true } : {}), motivo: "" });
     log(`Usando o ${chosen.label} que já estava aberto${chosen.tab ? ", onde a plataforma do curso já está aberta" : ""}. `
-      + (chosen.page ? "A captura roda na sua aba do curso, que volta para a página em que estava no fim." : "A captura roda numa aba nova."));
+      + (chosen.page ? "A captura roda na sua aba do curso, que volta para a página em que estava no fim."
+        : chosen.parallel ? "Outra captura está em andamento: esta roda numa janela nova do navegador, em paralelo." : "A captura roda numa aba nova."));
     return chosen;
   }
   const setup = reason ? "" : ` Para ativar, abra ${opts.navegador === "msedge" ? "edge" : "chrome"}://inspect/#remote-debugging no seu navegador`
@@ -1307,14 +1399,14 @@ async function ensureFirefox(playwright) {
   if (!fs.existsSync(playwright.firefox.executablePath())) throw new Error("Firefox do Playwright não encontrado depois da instalação.");
 }
 
-/** Aba nova no navegador do dia a dia sem tirar da frente a que você está usando. */
-async function openInBackground(browser, context) {
+/** Aba nova no navegador do dia a dia: em segundo plano, sem tirar da frente a que você está usando, ou numa janela nova. */
+async function openTarget(browser, context, place) {
   const session = await browser.newBrowserCDPSession();
   try {
     const marker = `about:blank#studio-${Date.now()}-${Math.random().toString(36).slice(2)}`;
     const opened = context.waitForEvent("page", { predicate: (p) => p.url() === marker, timeout: 10_000 });
     opened.catch(() => {});
-    await session.send("Target.createTarget", { url: marker, background: true });
+    await session.send("Target.createTarget", { url: marker, ...place });
     return await opened;
   } finally { await session.detach().catch(() => {}); }
 }
@@ -1333,10 +1425,12 @@ async function launch(playwright, opts) {
   if (shared) {
     // É o seu navegador do dia a dia: escuta e intercepta só a aba da captura. A sua aba volta para onde estava; a nova fecha.
     const { browser, page: yours } = shared;
-    const page = yours || (await shared.context.newPage());
+    const page = yours || (shared.parallel ? await openTarget(browser, shared.context, { newWindow: true }) : await shared.context.newPage());
     const context = page.context();
     const before = page.url();
     const prepare = async (tab) => {
+      const name = tab === yours ? null : await tabClaim(tab); // a sua aba já foi marcada ao ser escolhida
+      if (name) claim(name);
       await tab.route(MEDIA_URL, passThrough);
       await tab.route(SEGMENT_URL, block);
       return tab.addInitScript(silenceMedia);
@@ -1344,7 +1438,7 @@ async function launch(playwright, opts) {
     const silence = await prepare(page);
     if (yours) await page.bringToFront(); // numa aba escondida o navegador adia o vídeo
     const newTab = async () => {
-      const tab = await openInBackground(browser, context);
+      const tab = await openTarget(browser, context, { background: true });
       extras.add(tab);
       await prepare(tab);
       return tab;
@@ -1365,6 +1459,12 @@ async function launch(playwright, opts) {
       await closing;
       await browser.close(); // numa conexão CDP só desconecta; o navegador continua aberto
     } };
+  }
+  if (opts.perfilPadrao) {
+    const { folder, number } = freeProfile(opts.perfil);
+    opts.perfil = folder;
+    if (number > 1) log(`Outra captura está usando o perfil de sempre: esta abre uma janela com um perfil separado (${number}). Se a plataforma pedir login,`
+      + " entre uma vez nesta janela; ele fica salvo para as próximas capturas em paralelo.");
   }
   fs.mkdirSync(opts.perfil, { recursive: true });
   const options = { headless: opts.headless, viewport: null };
@@ -1552,7 +1652,7 @@ function parseCli(argv) {
   if (values.formato && !FORMATS.includes(values.formato)) throw new Error(`--formato: use ${FORMATS.join(", ")}.`);
   return {
     url: positionals[0], curso: values.curso, saida: values.saida, aulas: values.aulas, login: !!values.login,
-    perfil: path.resolve(values.perfil || defaultProfile(navegador)), navegador, executavel: values.executavel, cdp: values.cdp,
+    perfil: path.resolve(values.perfil || defaultProfile(navegador)), perfilPadrao: !values.perfil, navegador, executavel: values.executavel, cdp: values.cdp,
     headless: !!values.headless, tempo: number("tempo", 25), tempoLista: number("tempo-lista", undefined), pausa: number("pausa", 0.3), abas,
     seletorAulas: values["seletor-aulas"], seletorModulos: values["seletor-modulos"], expandirModulos: !!values["expandir-modulos"],
     tituloDaPagina: !!values["titulo-da-pagina"], formato: values.formato, somenteLista: !!values["somente-lista"], semModulos: !!values["sem-modulos"],
@@ -1584,7 +1684,7 @@ async function main(argv = process.argv.slice(2)) {
 module.exports = {
   mediaKind, directKind, embedSource, sameMediaPath, isMasterPlaylist, hasDrm, pickHeaders, cookieHeader, tokenExpiry, normalizeTitle,
   courseFromTitle, parseRange, buildManifest, cleanModules, safeFileName, parseCli, main, EVENT_PREFIX, pageModule, sameCourse, moduleKey, orderModules,
-  trackName, filterCards, userDataDir, activePort, openBrowsers, sameSite, tabRank, courseModules, repeatedMedia, browserExecutable, defaultProfile, supportsOpenBrowser,
+  trackName, filterCards, userDataDir, activePort, openBrowsers, sameSite, tabRank, claim, release, othersCapturing, freeProfile, courseModules, repeatedMedia, browserExecutable, defaultProfile, supportsOpenBrowser,
 };
 
 if (require.main === module) {
