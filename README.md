@@ -41,7 +41,7 @@ A edição Linux tem as mesmas abas. As capturas das duas interfaces são gerada
 
 ## Instalação rápida
 
-A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.82 em 29/12/2026<!-- versao:fim -->). Cada release traz:
+A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.84 em 29/12/2026<!-- versao:fim -->). Cada release traz:
 
 | Asset | Para quem |
 | --- | --- |
@@ -65,6 +65,15 @@ Os motores externos FFmpeg e N_m3u8DL-RE (e o yt-dlp para YouTube e outros sites
 As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGELOG.md).
 
 <!-- novidades:inicio -->
+### 1.1.84 - 29/12/2026
+
+- Acelera o envio ao YouTube em redes que limitam cada conexão: até seis vídeos ao mesmo tempo, só quando isso aumenta a velocidade total. ([#103](https://github.com/victoralecrim11/video-downloader-studio/pull/103))
+- Continua o envio pela nova rede quando o cabo é conectado no meio do caminho, sem recomeçar o vídeo. ([#103](https://github.com/victoralecrim11/video-downloader-studio/pull/103))
+- Mostra a velocidade atual e a total do envio, e avisa quando o Wi-Fi está lento. ([#103](https://github.com/victoralecrim11/video-downloader-studio/pull/103))
+- Corrige "Exportar JSON": o arquivo sugerido leva o nome do curso. ([#102](https://github.com/victoralecrim11/video-downloader-studio/pull/102))
+- Adiciona um ícone próprio do Studio no executável, nas janelas, na barra de tarefas e no menu de aplicativos do Linux. ([#102](https://github.com/victoralecrim11/video-downloader-studio/pull/102))
+- Melhora os totais do download no Windows: etiquetas com cantos arredondados e espaçamento, iguais às do envio ao YouTube. ([#102](https://github.com/victoralecrim11/video-downloader-studio/pull/102))
+
 ### 1.1.82 - 29/12/2026
 
 - Adiciona o motivo das falhas ao passar o cursor nos totais de download e de envio ao YouTube. ([#101](https://github.com/victoralecrim11/video-downloader-studio/pull/101))
@@ -90,12 +99,6 @@ As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGE
 - Corrige a troca de canal do YouTube: escolher outro canal, ou atualizar as playlists depois de escolher, agora troca de verdade ([#96](https://github.com/victoralecrim11/video-downloader-studio/pull/96))
 - Corrige a lista de playlists, que agora segue a visibilidade escolhida, e adiciona um filtro ao lado da busca ([#96](https://github.com/victoralecrim11/video-downloader-studio/pull/96))
 - Corrige o cursor, que aparecia dentro do texto de exemplo nos campos de busca do Windows ([#96](https://github.com/victoralecrim11/video-downloader-studio/pull/96))
-
-### 1.1.76 - 28/12/2026
-
-- Acelera o envio ao YouTube: até três vídeos ao mesmo tempo, em blocos maiores e com menos esperas. ([#95](https://github.com/victoralecrim11/video-downloader-studio/pull/95))
-- Adiciona a retomada do envio de onde parou quando a conexão cai, sem duplicar o vídeo. ([#95](https://github.com/victoralecrim11/video-downloader-studio/pull/95))
-- Corrige o progresso e a velocidade do envio, que só eram atualizados ao fim de cada bloco. ([#95](https://github.com/victoralecrim11/video-downloader-studio/pull/95))
 <!-- novidades:fim -->
 
 ## Visualização das tabelas
