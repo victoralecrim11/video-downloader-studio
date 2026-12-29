@@ -41,7 +41,7 @@ A edição Linux tem as mesmas abas. As capturas das duas interfaces são gerada
 
 ## Instalação rápida
 
-A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.79 em 29/12/2026<!-- versao:fim -->). Cada release traz:
+A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.81 em 29/12/2026<!-- versao:fim -->). Cada release traz:
 
 | Asset | Para quem |
 | --- | --- |
@@ -65,6 +65,12 @@ Os motores externos FFmpeg e N_m3u8DL-RE (e o yt-dlp para YouTube e outros sites
 As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGELOG.md).
 
 <!-- novidades:inicio -->
+### 1.1.81 - 29/12/2026
+
+- Corrige o aviso de atualização, que só era consultado ao abrir: agora o Studio também verifica enquanto está aberto e tenta de novo quando a rede falha ([#100](https://github.com/victoralecrim11/video-downloader-studio/pull/100))
+- Adiciona uma faixa no topo avisando da nova versão, com "Ver atualização" e "Depois" ([#100](https://github.com/victoralecrim11/video-downloader-studio/pull/100))
+- Corrige o campo vazio do nome da nova playlist, que agora tem título e explica o que acontece quando fica em branco ([#99](https://github.com/victoralecrim11/video-downloader-studio/pull/99))
+
 ### 1.1.79 - 29/12/2026
 
 - Adiciona o texto "Conectado como: @conta" no YouTube Studio, para saber qual conta está em uso ([#98](https://github.com/victoralecrim11/video-downloader-studio/pull/98))
@@ -86,12 +92,6 @@ As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGE
 ### 1.1.75 - 28/12/2026
 
 - Corrige os campos sem explicação na janela de montar JSON: a busca, o filtro de catálogo e o nome da lista agora dizem para que servem
-
-### 1.1.74 - 28/12/2026
-
-- Adiciona a leitura dos nomes de módulos e aulas de outras plataformas (Alura, Udemy, DIO, Coursera, Domestika, balta.io, Platzi, Hotmart, YouTube e parecidas) em "Montar JSON com vídeos baixados". ([#94](https://github.com/victoralecrim11/video-downloader-studio/pull/94))
-- Adiciona "Marcar todos" e a opção de usar o Chrome ou o Edge já aberto nessa janela. ([#94](https://github.com/victoralecrim11/video-downloader-studio/pull/94))
-- Corrige a comparação de duração quando o site só mostra minutos inteiros. ([#94](https://github.com/victoralecrim11/video-downloader-studio/pull/94))
 <!-- novidades:fim -->
 
 ## Visualização das tabelas
