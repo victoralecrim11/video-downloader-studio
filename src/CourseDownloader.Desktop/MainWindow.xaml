@@ -59,9 +59,18 @@
   </Window.Resources>
   <Grid Margin="12" Background="{DynamicResource StudioBackground}">
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+    <StackPanel>
     <Border Background="{DynamicResource StudioHeader}" CornerRadius="10" Padding="12,6" Margin="0,0,0,8">
       <DockPanel LastChildFill="True"><ToggleButton x:Name="ThemeToggle" Style="{StaticResource ThemeSwitchStyle}" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="12,0,0,0" Content="Tema escuro" ToolTip="Alternar entre tema claro e escuro" AutomationProperties.Name="Tema escuro" Checked="ThemeChanged" Unchecked="ThemeChanged"/><Button x:Name="UpdatesHeader" Content="Atualizações" DockPanel.Dock="Right" VerticalAlignment="Center" Click="UpdatesOpenClick" Margin="8,0"/><Button x:Name="NewWindowButton" Content="Nova janela" DockPanel.Dock="Right" VerticalAlignment="Center" Click="NewWindowClick" Margin="8,0,0,0" ToolTip="Abre outra janela com lista, pasta de destino e downloads próprios, para baixar em várias pastas ao mesmo tempo. O limite de downloads simultâneos vale para cada janela."/><StackPanel><TextBlock Text="VIDEO DOWNLOADER STUDIO" Foreground="White" FontSize="20" FontWeight="Bold"/><TextBlock x:Name="HeaderVersion" Text="Biblioteca de aulas • .NET 10" Foreground="#B8C5DB" Margin="0,5,0,0"/></StackPanel></DockPanel>
     </Border>
+    <Border x:Name="UpdateNotice" Visibility="Collapsed" Background="#166534" CornerRadius="10" Padding="12,4" Margin="0,0,0,8">
+      <DockPanel LastChildFill="True">
+        <Button x:Name="UpdateNoticeLater" Content="{x:Static core:UpdateWatch.LaterLabel}" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="8,0,0,0" Click="DismissUpdateClick" ToolTip="{x:Static core:UpdateWatch.LaterTip}"/>
+        <Button x:Name="UpdateNoticeOpen" Content="{x:Static core:UpdateWatch.ShowLabel}" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="8,0,0,0" Click="UpdatesOpenClick" Background="{DynamicResource StudioActionBlue}" Foreground="White" ToolTip="{x:Static core:UpdateWatch.ShowTip}"/>
+        <TextBlock x:Name="UpdateNoticeText" Foreground="White" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+      </DockPanel>
+    </Border>
+    </StackPanel>
     <TabControl x:Name="StudioTabs" Grid.Row="1" Background="{DynamicResource StudioBackground}" Foreground="{DynamicResource StudioText}">
       <TabItem Header="Biblioteca e Downloads" ToolTip="Importe, organize e baixe aulas autorizadas; acompanhe a fila.">
         <Grid x:Name="LibraryLayout" Margin="0,6,0,0">
