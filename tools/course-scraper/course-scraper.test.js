@@ -555,6 +555,91 @@ test("navegador já aberto: captura na aba do curso e a devolve; sem ela, usa um
   assert.deepEqual(await targets(), foreign);
 });
 
+test("claim: uma captura por aba e por perfil; a marca de uma captura encerrada não vale", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "scraper-uso-"));
+  const other = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+  const gone = new Promise((resolve) => other.once("exit", resolve));
+  t.after(() => { other.kill(); fs.rmSync(dir, { recursive: true, force: true }); });
+  assert.ok(cs.claim("aba-A", dir));
+  assert.ok(!cs.othersCapturing(dir)); // a desta própria captura não conta
+  fs.writeFileSync(path.join(dir, "aba-B"), String(other.pid));
+  fs.writeFileSync(path.join(dir, "perfil-perfil"), String(other.pid));
+  assert.ok(cs.othersCapturing(dir));
+  assert.ok(!cs.claim("aba-B", dir));
+  cs.release("aba-B", dir); // só quem marcou pode soltar
+  assert.ok(fs.existsSync(path.join(dir, "aba-B")));
+  assert.deepEqual(cs.freeProfile(path.join("p", "perfil"), dir), { folder: path.join("p", "perfil") + "-janela2", number: 2 });
+  other.kill(); await gone;
+  assert.ok(!cs.othersCapturing(dir));
+  assert.ok(cs.claim("aba-B", dir));
+  assert.deepEqual(cs.freeProfile(path.join("p", "perfil"), dir), { folder: path.join("p", "perfil"), number: 1 });
+  cs.release("aba-A", dir);
+  assert.deepEqual(fs.readdirSync(dir).sort(), ["aba-B", "perfil-perfil", "perfil-perfil-janela2"]);
+});
+
+test("duas capturas ao mesmo tempo: abas próprias no navegador já aberto e perfis próprios sem ele",
+  { skip: (!hasPlaywright() && "playwright-core não instalado") || (!chromium && "defina COURSE_SCRAPER_CHROMIUM") || (process.platform !== "linux" && "só Linux") }, async (t) => {
+  let playerOrigin = "";
+  const player = await listen((req, res) => {
+    const id = req.url.split("?")[0].split("/")[2];
+    const media = req.url.startsWith("/v/");
+    res.writeHead(200, { "Content-Type": media ? "application/vnd.apple.mpegurl" : "text/html" });
+    res.end(media ? "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000\n720p/video.m3u8\n" : EMBED_HTML.replace(/N/g, id));
+  });
+  playerOrigin = `http://localhost:${player.address().port}`;
+  // Dois cursos da mesma plataforma; os vídeos de cada um têm o nome do curso.
+  const site = await listen((req, res) => {
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+    const course = req.url.split("/")[2] || "";
+    res.end(course ? COURSE_HTML.replaceAll("/curso/aula/", `/jornada/${course}/aula/`).replaceAll("PLAYER/embed/", `PLAYER/embed/${course}-`).replaceAll("PLAYER", playerOrigin) : "<title>Início</title>");
+  });
+  const origin = `http://127.0.0.1:${site.address().port}`;
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "scraper-duas-"));
+  const data = path.join(tmp, "dados");
+  const browser = spawn(chromium, ["--headless", "--no-sandbox", "--no-first-run", "--remote-debugging-port=0", `--user-data-dir=${data}`, `${origin}/jornada/alfa/aula/1`], { stdio: "ignore" });
+  const exited = new Promise((resolve) => browser.once("exit", resolve));
+  t.after(async () => { browser.kill(); await exited; player.close(); site.close(); fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); });
+  const portFile = path.join(data, "DevToolsActivePort");
+  for (let i = 0; i < 100 && !fs.existsSync(portFile); i++) await new Promise((r) => setTimeout(r, 100));
+  const port = cs.activePort(fs.readFileSync(portFile, "utf8"));
+  const targets = async () => (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).filter((x) => x.type === "page").map((x) => `${x.id} ${x.url}`).sort();
+  for (let i = 0; i < 50 && !(await targets()).some((x) => x.includes("/jornada/")); i++) await new Promise((r) => setTimeout(r, 100));
+  const opened = await targets();
+
+  // HOME próprio: as marcas e os perfis das capturas ficam na pasta do teste.
+  const start = (course, extra, env = {}) => {
+    const out = path.join(tmp, `${course}.json`);
+    const child = spawn(process.execPath, [path.join(__dirname, "course-scraper.js"), `${origin}/jornada/${course}/aula/1`, "--eventos", "--tempo", "8", "--saida", out, ...extra],
+      { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, HOME: tmp, CHROME_USER_DATA_DIR: data, ...env } });
+    const run = { text: "", out };
+    let begun;
+    run.begun = new Promise((resolve) => { begun = resolve; });
+    child.stdout.on("data", (d) => { run.text += d; if (run.text.includes('"tipo":"aula"')) begun(); });
+    child.stderr.on("data", (d) => { run.text += d; });
+    run.ended = new Promise((resolve) => child.once("exit", (code) => { begun(); resolve(code); }));
+    run.videos = () => JSON.parse(fs.readFileSync(out, "utf8")).aulas.map((a) => new URL(a.url).pathname.split("/")[2]);
+    return run;
+  };
+  const both = async (extra) => {
+    const first = start("alfa", [...extra, "--pausa", "3"]);
+    await first.begun;
+    const second = start("beta", [...extra, "--pausa", "0.1"]);
+    assert.equal(await second.ended, 0, second.text);
+    assert.equal(await first.ended, 0, first.text);
+    assert.deepEqual(first.videos(), ["alfa-1", "alfa-2", "alfa-4"]);
+    assert.deepEqual(second.videos(), ["beta-1", "beta-2", "beta-4"]);
+    assert.deepEqual(fs.readdirSync(path.join(tmp, ".video-downloader-scraper", "em-uso")), []);
+    return [first.text, second.text];
+  };
+  const [, parallel] = await both(["--navegador-aberto"]);
+  assert.match(parallel, /numa janela nova do navegador, em paralelo/);
+  assert.deepEqual(await targets(), opened); // a aba do primeiro voltou e a janela do segundo fechou
+
+  const [, separate] = await both(["--headless", "--navegador", "chromium", "--executavel", chromium]);
+  assert.match(separate, /perfil separado \(2\)/);
+  assert.ok(fs.existsSync(path.join(tmp, ".video-downloader-scraper", "perfil-chromium-janela2")));
+});
+
 test("navegador já aberto: arquivo de porta que sobrou não conta", async (t) => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "scraper-porta-"));
   t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));

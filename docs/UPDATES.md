@@ -98,7 +98,7 @@ Desde a v1.1.52, a tabela da biblioteca (títulos, ordem, módulos, links, aulas
 - Ao reabrir, o Studio confere os arquivos na pasta e recalcula a situação de cada aula; downloads interrompidos voltam para a fila.
 - **Limpar tabela** apaga também a cópia guardada. Na abertura seguinte, os MP4 da pasta voltam a ser procurados.
 - Se a cópia não puder ser lida, ela é preservada e o Studio avisa; só é substituída ao importar outra lista ou limpar a tabela.
-- As janelas extras (**Nova janela**) não são guardadas.
+- A tabela das janelas extras (**Nova janela**) não é guardada; a fila do YouTube delas é.
 - As versões anteriores não gravavam a tabela: ao sair de uma delas, exporte a lista em JSON antes de atualizar.
 
 ## Interface da biblioteca

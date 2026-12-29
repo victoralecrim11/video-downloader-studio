@@ -14,6 +14,7 @@ public partial class CaptureWindow : Window
     private readonly bool removeDuplicates;
     private CancellationTokenSource? running;
     private readonly (string Folder, bool Direct) initial;
+    internal bool IsRunning => running != null;
     public CaptureResult? Result { get; private set; }
     /// <summary>Destino escolhido nesta janela; null quando não mudou (vale o que estiver na Biblioteca).</summary>
     public (string Folder, bool Direct)? NewDestination => Chosen == initial ? null : Chosen;

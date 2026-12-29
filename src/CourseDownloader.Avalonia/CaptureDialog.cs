@@ -14,6 +14,7 @@ internal sealed class CaptureDialog : Window
     private readonly TextBox destination=new();
     private readonly Button browse=new(){Content="Procurar...",Margin=new Thickness(8,0,0,0)};
     private readonly CheckBox direct=new(){Content="Pasta escolhida já é a pasta do curso"};
+    internal bool IsRunning=>running!=null;
     private readonly ComboBox browser=new(){ItemsSource=CourseCapture.BrowserLabels,SelectedIndex=0,MinWidth=180};
     private readonly CheckBox number=new(){Content=CourseCapture.NumberModulesLabel,IsChecked=true};
     private readonly CheckBox listOnly=new(){Content=CourseCapture.ListOnlyLabel};
