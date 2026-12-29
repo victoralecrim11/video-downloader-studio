@@ -298,6 +298,17 @@ internal static class WindowsUiRegression
         Require(((DataGrid)panel.FindName("Preview")).Items.Count==2&&((Button)panel.FindName("Accept")).IsEnabled,"Received list not shown.");
         Save(window,$"{(dark?"dark":"light")}-received-lists");
     }
+    internal static void VerifyUpdateNotice(Window window,FrameworkElement notice,FrameworkElement[] buttons)
+    {
+        Layout(window);
+        Require(notice.IsVisible&&notice.ActualHeight is >=30 and <90,$"Update notice height: {notice.ActualHeight}");
+        foreach(var button in buttons)
+        {
+            var at=button.TranslatePoint(new Point(0,0),notice);
+            Require(button.ActualHeight>=24&&at.X>=0&&at.Y>=0&&at.X+button.ActualWidth<=notice.ActualWidth+1&&at.Y+button.ActualHeight<=notice.ActualHeight+1,"Update notice button clipped.");
+        }
+        Save(window,"update-notice");
+    }
     internal static void Verify(Window window,TabControl tabs,Action<bool> theme,FrameworkElement youtube,bool originalTheme)
     {
         var oldWidth=window.Width;var oldHeight=window.Height;var oldState=window.WindowState;var oldTab=tabs.SelectedIndex;

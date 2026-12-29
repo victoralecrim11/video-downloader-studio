@@ -39,8 +39,33 @@ static class UpdateCheckTests
         return (await ReleaseUpdater.CheckDirectAsync(current ?? new Version(1, 1, 0, 0), Asset, CancellationToken.None, client, client), stub.Seen);
     }
 
+    private static void Watch(Action<bool, string> check)
+    {
+        var start = new DateTimeOffset(2026, 12, 29, 12, 52, 0, TimeSpan.Zero);
+        var installed = new Version(1, 1, 78, 0);
+        ReleaseCheckResult Found(int build) => new(ReleaseCheckState.Available, new(new Version(1, 1, build), Asset, new Uri(Folder + Asset), Hash, 42));
+        var watch = new UpdateWatch();
+        check(!watch.Due(start) && watch.Notice(installed) == null, "Update watch waits for the startup check");
+        watch.Record(new(ReleaseCheckState.NoCompatibleUpdate), start);
+        check(!watch.Due(start.AddMinutes(14)) && watch.Due(start.AddMinutes(15)), "Update check repeats while the Studio stays open");
+        check(!watch.Due(start.AddMinutes(4), true) && watch.Due(start.AddMinutes(5), true), "Returning to the window checks sooner");
+        check(watch.Due(start.AddHours(-3)), "Clock moved back does not stop update checks");
+        watch.Record(new(ReleaseCheckState.NetworkError), start);
+        check(!watch.Due(start.AddMinutes(1)) && watch.Due(start.AddMinutes(2)), "Failed update check is retried soon");
+        watch.Record(Found(79), start);
+        check(watch.HasUpdate && watch.Notice(installed) == "Nova versão 1.1.79 disponível. Você está na 1.1.78.", "Version published while open is announced");
+        watch.Record(new(ReleaseCheckState.TimedOut), start);
+        check(watch.Notice(installed) != null, "Transient failure keeps the update notice");
+        watch.Dismiss();
+        watch.Record(Found(79), start);
+        check(watch.HasUpdate && watch.Notice(installed) == null, "Dismissed version stays hidden");
+        watch.Record(Found(80), start);
+        check(watch.Notice(installed) != null, "Newer version shows the notice again");
+    }
+
     public static async Task RunAsync(Action<bool, string> check)
     {
+        Watch(check);
         const string latest = Folder + "SHA256SUMS.txt";
         var sums = $"{OtherHash}  video-downloader-studio-linux-amd64.deb\n{Hash}  {Asset}\n";
 

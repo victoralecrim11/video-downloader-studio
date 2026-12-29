@@ -66,7 +66,7 @@ public partial class App : Application
         uiMutex=new System.Threading.Mutex(true,@"Local\CourseDownloaderStudio.PersistentSession",out var first);
         if(!first){MessageBox.Show("O Studio já está aberto. Para baixar em outra pasta ao mesmo tempo, use o botão Nova janela na janela existente.");uiMutex.Dispose();uiMutex=null;Shutdown(0);return;}
         base.OnStartup(e);
-        var main=new MainWindow(); MainWindow=main; main.Show(); main.InitializeYouTube(); _=main.CheckUpdatesAsync();
+        var main=new MainWindow(); MainWindow=main; main.Show(); main.InitializeYouTube(); _=main.WatchUpdatesAsync();
     }
     protected override void OnExit(ExitEventArgs e){if(uiMutex!=null){uiMutex.ReleaseMutex();uiMutex.Dispose();}base.OnExit(e);}
 }

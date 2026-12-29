@@ -245,7 +245,39 @@ public sealed partial class StudioWindow : Window
             new TextBlock{Text="Somente versões estáveis oficiais. O pacote é baixado do GitHub e verificado automaticamente no cache local. Arquivos portáteis ZIP/TAR.GZ exigem um destino de instalação separado. Ao clicar em Instalar atualização, guarde alterações da biblioteca: nos formatos não portáteis, o aplicativo fechará e abrirá o instalador. Pacotes Arch/DEB substituem a versão instalada, removendo os arquivos obsoletos, e pedem confirmação e senha pelo gerenciador do sistema. Com o repositório assinado configurado, a instalação nativa também atualiza pelo terminal: sudo pacman -Syu (Arch/CachyOS), sudo apt update && sudo apt full-upgrade (Debian, Ubuntu, Kubuntu, Mint) ou sudo dnf upgrade --refresh video-downloader-studio (Fedora); feche o Studio antes. Executável único e AppImage mantêm backup. TAR.GZ instala em uma nova pasta ao lado do pacote baixado, preservando a edição atual.",TextWrapping=Avalonia.Media.TextWrapping.Wrap}
         }}};
     }
-    private async Task CheckUpdatesAsync()
+    private readonly UpdateWatch updateWatch=new();
+    /// <summary>Repete a consulta com o Studio aberto; não mexe em transferência nem em pacote já baixado.</summary>
+    private async Task WatchUpdatesAsync()
+    {
+        using var stop=new CancellationTokenSource();
+        Closed+=(_,_)=>stop.Cancel();
+        Activated+=(_,_)=>_=RecheckUpdatesAsync(true);
+        await CheckUpdatesAsync();
+        using var timer=new PeriodicTimer(UpdateWatch.Tick);
+        try{while(await timer.WaitForNextTickAsync(stop.Token))await RecheckUpdatesAsync(false);}
+        catch(OperationCanceledException){}
+    }
+    private Task RecheckUpdatesAsync(bool activated)=>
+        updateOperation==null&&downloadedUpdate==null&&updateWatch.Due(DateTimeOffset.UtcNow,activated)?CheckUpdatesAsync(background:true):Task.CompletedTask;
+    private readonly TextBlock updateNoticeText=new(){FontSize=15,FontWeight=Avalonia.Media.FontWeight.SemiBold,Foreground=Avalonia.Media.Brushes.White,TextWrapping=Avalonia.Media.TextWrapping.Wrap,VerticalAlignment=VerticalAlignment.Center};
+    private readonly Border updateNotice=new(){IsVisible=false,Background=new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#166534")),CornerRadius=new CornerRadius(10),Padding=new Thickness(12,6),Margin=new Thickness(14,0,14,8)};
+    private Border BuildUpdateNotice(TabControl tabs)
+    {
+        var open=new Button{Content=UpdateWatch.ShowLabel,Margin=new Thickness(8,0,0,0)};open.Classes.Add("blue");ToolTip.SetTip(open,UpdateWatch.ShowTip);
+        open.Click+=(_,_)=>tabs.SelectedIndex=2;
+        var later=new Button{Content=UpdateWatch.LaterLabel,Margin=new Thickness(8,0,0,0)};ToolTip.SetTip(later,UpdateWatch.LaterTip);
+        later.Click+=(_,_)=>{updateWatch.Dismiss();ShowUpdateNotice();};
+        var row=new DockPanel{LastChildFill=true};
+        foreach(var button in new[]{later,open}){DockPanel.SetDock(button,Dock.Right);row.Children.Add(button);}
+        row.Children.Add(updateNoticeText);updateNotice.Child=row;return updateNotice;
+    }
+    private void ShowUpdateNotice()
+    {
+        var notice=updateWatch.Notice(InstalledVersion);
+        updateNoticeText.Text=notice??"";updateNotice.IsVisible=notice!=null;
+        updatesHeader.Content=updateWatch.HasUpdate?"Atualização disponível":"Atualizações";
+    }
+    private async Task CheckUpdatesAsync(bool background=false)
     {
         if(updateOperation!=null)return;
         ReleaseUpdater.PruneAutomaticCache(InstalledVersion);
@@ -261,15 +293,18 @@ public sealed partial class StudioWindow : Window
         try
         {
             var result=await ReleaseUpdater.CheckAsync(InstalledVersion,asset,updateOperation.Token);
-            availableUpdate=terminalOnly?null:result.Update;
+            updateWatch.Record(result,DateTimeOffset.UtcNow);
+            ShowUpdateNotice();
+            // Uma falha passageira em segundo plano não esconde a versão já encontrada.
+            if(UpdateWatch.Failed(result.State)&&background&&updateWatch.HasUpdate)return;
+            if(!UpdateWatch.Failed(result.State))availableUpdate=terminalOnly?null:result.Update;
             updateStatus.Text=result.Message(InstalledVersion);
             if(manager is LinuxPackageManager m&&result.State is ReleaseCheckState.Available or ReleaseCheckState.NoCompatibleUpdate)
                 updateStatus.Text+=terminalOnly
                     ?(result.State==ReleaseCheckState.Available?" Instalação RPM: feche o Studio e atualize pelo terminal: ":" Instalação RPM: as próximas versões chegam pelo terminal: ")+ReleaseUpdater.TerminalUpdateCommand(m)
                     :(result.State==ReleaseCheckState.Available?" Com o repositório assinado configurado, também dá para atualizar pelo terminal: "+ReleaseUpdater.TerminalUpdateCommand(m):"");
-            updatesHeader.Content=availableUpdate==null&&!(terminalOnly&&result.State==ReleaseCheckState.Available)?"Atualizações":"Atualização disponível";
         }
-        catch{availableUpdate=null;updatesHeader.Content="Atualizações";updateStatus.Text="Não foi possível validar a consulta de atualizações. Nenhum pacote será baixado.";}
+        catch{updateWatch.Record(new(ReleaseCheckState.InvalidResponse),DateTimeOffset.UtcNow);updateStatus.Text="Não foi possível validar a consulta de atualizações. Nenhum pacote será baixado.";}
         finally{updateOperation.Dispose();updateOperation=null;checkUpdate.IsEnabled=true;downloadUpdate.IsEnabled=availableUpdate!=null;}
     }
     private async Task DownloadUpdateAsync()
@@ -420,7 +455,7 @@ public sealed partial class StudioWindow : Window
             ?rows.Count==0?[]:UnitedDownloads.FindAny(Snapshot(true),Root(),direct.IsChecked==true).Values.Distinct().Order(StringComparer.Ordinal).Select((p,i)=>new UploadRow(i+1,Path.GetFileNameWithoutExtension(p),"",p))
             :rows.Where(r=>r.LocalPath!=null&&ExistingVideos.IsUsable(r.LocalPath)&&!OutputFormats.IsAudioFile(r.LocalPath)&&LocalLibrary.IsInside(Root(),r.LocalPath)).Select(r=>new UploadRow(r.Lesson.Ordem,r.Lesson.Titulo,r.Lesson.Modulo??"",r.LocalPath!));
         youtube.Course=CourseName;youtube.Ffmpeg=()=>ffmpeg.Text;
-        if(!Program.VerifyUi&&primary==null)Opened+=(_,_)=>{youtube.InitializePersistence();_=CheckUpdatesAsync();};
+        if(!Program.VerifyUi&&primary==null)Opened+=(_,_)=>{youtube.InitializePersistence();_=WatchUpdatesAsync();};
         var folderRow=new Grid{ColumnDefinitions=new ColumnDefinitions("*,Auto")};
         folderRow.Children.Add(Labeled("Pasta de destino",root));
         var browse=ActionButton("Procurar...",PickFolder);browse.VerticalAlignment=VerticalAlignment.Bottom;browse.Margin=new Thickness(10,0,0,0);
@@ -559,7 +594,9 @@ public sealed partial class StudioWindow : Window
         theme.IsVisible=updatesHeader.IsVisible=primary==null;
         updatesHeader.Click+=(_,_)=>tabs.SelectedIndex=2;DockPanel.SetDock(updatesHeader,Dock.Right);header.Children.Add(updatesHeader);
         header.Children.Add(new StackPanel{Spacing=2,Children={new TextBlock { Text = "VIDEO DOWNLOADER STUDIO", FontSize = 19, FontWeight = Avalonia.Media.FontWeight.Bold },new TextBlock{Text=primary==null?"Versão "+InstalledVersion.ToString(3)+" • Linux • Prévia multiplataforma":$"Janela {number} • lista, pasta e downloads independentes",FontSize=12}}});
-        var layout = new DockPanel(); DockPanel.SetDock(header,Dock.Top); layout.Children.Add(header); layout.Children.Add(tabs);
+        var layout = new DockPanel(); DockPanel.SetDock(header,Dock.Top); layout.Children.Add(header);
+        if(primary==null){var notice=BuildUpdateNotice(tabs);DockPanel.SetDock(notice,Dock.Top);layout.Children.Add(notice);}
+        layout.Children.Add(tabs);
         Content = layout; Refresh();
         destinationReady=true;
         root.LostFocus+=(_,_)=>ScanDestination();
@@ -1527,6 +1564,38 @@ public sealed partial class StudioWindow : Window
         }
         Console.WriteLine("PASS: single MP4 removes only the temporary lessons, resumes and is not downloaded again");
     }
+    // Versão publicada com o Studio aberto: a faixa aparece inteira, some em Depois e volta na próxima versão.
+    private void VerifyUpdateNotice()
+    {
+        ReleaseCheckResult Found(int major)=>new(ReleaseCheckState.Available,new(new Version(major,0,0),"",new Uri(ReleaseUpdater.ReleasesPage),"",1));
+        void Press(string label)=>((DockPanel)updateNotice.Child!).Children.OfType<Button>().Single(b=>(string?)b.Content==label).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        var (tabs,width,height)=(mainTabs!,Width,Height);var tab=tabs.SelectedIndex;
+        try
+        {
+            Width=1000;Height=600;tabs.SelectedIndex=0;
+            updateWatch.Record(Found(98),DateTimeOffset.UtcNow);ShowUpdateNotice();UpdateLayout();
+            if(updateNotice.Bounds.Height is <30 or >90||updateNoticeText.Text?.Contains("98.0.0",StringComparison.Ordinal)!=true)throw new InvalidOperationException("Update notice not displayed: "+updateNotice.Bounds);
+            var shots=Environment.GetEnvironmentVariable("COURSE_STUDIO_TEST_SCREENSHOTS");
+            if(!string.IsNullOrWhiteSpace(shots))
+            {
+                Directory.CreateDirectory(shots);var visual=(Control)Content!;
+                using var bitmap=new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize((int)Math.Ceiling(visual.Bounds.Width),(int)Math.Ceiling(visual.Bounds.Height)),new Vector(96,96));
+                bitmap.Render(visual);bitmap.Save(Path.Combine(shots,"linux-update-notice.png"));
+            }
+            Press(UpdateWatch.ShowLabel);
+            if(tabs.SelectedIndex!=2)throw new InvalidOperationException("Update notice did not open the settings.");
+            Press(UpdateWatch.LaterLabel);
+            if(updateNotice.IsVisible)throw new InvalidOperationException("Dismissed update notice still visible.");
+            updateWatch.Record(Found(99),DateTimeOffset.UtcNow);ShowUpdateNotice();
+            if(!updateNotice.IsVisible)throw new InvalidOperationException("Newer version did not show the notice.");
+        }
+        finally
+        {
+            updateWatch.Record(new(ReleaseCheckState.NoCompatibleUpdate),DateTimeOffset.UtcNow);ShowUpdateNotice();
+            Width=width;Height=height;tabs.SelectedIndex=tab;UpdateLayout();
+        }
+        Console.WriteLine("PASS: update notice for a version published while open");
+    }
     internal void VerifyUi()
     {
         ToolPaths.Verify();
@@ -1680,6 +1749,7 @@ public sealed partial class StudioWindow : Window
             youtube.VerifyCompactWindow();
             UpdateLayout();
         }
+        VerifyUpdateNotice();
         VerifySavedTable();
         VerifyTracks();
         VerifyExtraWindow();

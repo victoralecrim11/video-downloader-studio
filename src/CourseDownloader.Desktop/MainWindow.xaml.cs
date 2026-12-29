@@ -117,7 +117,29 @@ public partial class MainWindow : Window
     private Version InstalledVersion=>typeof(MainWindow).Assembly.GetName().Version??new Version(1,1,1);
     private void UpdatesOpenClick(object sender,RoutedEventArgs e)=>StudioTabs.SelectedItem=SettingsTab;
     private async void CheckUpdateClick(object sender,RoutedEventArgs e)=>await CheckUpdatesAsync();
-    internal async Task CheckUpdatesAsync()
+    private readonly UpdateWatch updateWatch=new();
+    /// <summary>Repete a consulta com o Studio aberto; não mexe em transferência nem em pacote já baixado.</summary>
+    internal async Task WatchUpdatesAsync()
+    {
+        using var stop=new CancellationTokenSource();
+        Closed+=(_,_)=>stop.Cancel();
+        Activated+=(_,_)=>_=RecheckUpdatesAsync(true);
+        await CheckUpdatesAsync();
+        using var timer=new PeriodicTimer(UpdateWatch.Tick);
+        try{while(await timer.WaitForNextTickAsync(stop.Token))await RecheckUpdatesAsync(false);}
+        catch(OperationCanceledException){}
+    }
+    private Task RecheckUpdatesAsync(bool activated)=>
+        updateOperation==null&&downloadedUpdate==null&&updateWatch.Due(DateTimeOffset.UtcNow,activated)?CheckUpdatesAsync(background:true):Task.CompletedTask;
+    private void ShowUpdateNotice()
+    {
+        var notice=updateWatch.Notice(InstalledVersion);
+        UpdateNoticeText.Text=notice??"";
+        UpdateNotice.Visibility=notice==null?Visibility.Collapsed:Visibility.Visible;
+        UpdatesHeader.Content=updateWatch.HasUpdate?"Atualização disponível":"Atualizações";
+    }
+    private void DismissUpdateClick(object sender,RoutedEventArgs e){updateWatch.Dismiss();ShowUpdateNotice();}
+    private async Task CheckUpdatesAsync(bool background=false)
     {
         if(updateOperation!=null)return;
         ReleaseUpdater.PruneAutomaticCache(InstalledVersion);
@@ -129,11 +151,14 @@ public partial class MainWindow : Window
         try
         {
             var result=await ReleaseUpdater.CheckAsync(InstalledVersion,asset,updateOperation.Token);
-            availableUpdate=result.Update;
+            updateWatch.Record(result,DateTimeOffset.UtcNow);
+            ShowUpdateNotice();
+            // Uma falha passageira em segundo plano não esconde a versão já encontrada.
+            if(UpdateWatch.Failed(result.State)&&background&&updateWatch.HasUpdate)return;
+            if(!UpdateWatch.Failed(result.State))availableUpdate=result.Update;
             UpdateStatus.Text=result.Message(InstalledVersion);
-            UpdatesHeader.Content=availableUpdate==null?"Atualizações":"Atualização disponível";
         }
-        catch{availableUpdate=null;UpdatesHeader.Content="Atualizações";UpdateStatus.Text="Não foi possível validar a consulta de atualizações. Nenhum pacote será baixado.";}
+        catch{updateWatch.Record(new(ReleaseCheckState.InvalidResponse),DateTimeOffset.UtcNow);UpdateStatus.Text="Não foi possível validar a consulta de atualizações. Nenhum pacote será baixado.";}
         finally{updateOperation.Dispose();updateOperation=null;CheckUpdate.IsEnabled=true;DownloadUpdate.IsEnabled=availableUpdate!=null;}
     }
     private async void DownloadUpdateClick(object sender,RoutedEventArgs e)
@@ -913,8 +938,33 @@ public partial class MainWindow : Window
         Require(ReceivedListsButton.Visibility == Visibility.Collapsed, "button stayed after import");
     }
 
+    // Versão publicada com o Studio aberto: a faixa aparece inteira na janela mínima, some em Depois e volta na próxima versão.
+    private void VerifyUpdateNotice()
+    {
+        ReleaseCheckResult Found(int major)=>new(ReleaseCheckState.Available,new(new Version(major,0,0),"",new Uri(ReleaseUpdater.ReleasesPage),"",1));
+        var (width,height,tab)=(Width,Height,StudioTabs.SelectedIndex);
+        try
+        {
+            Width=1000;Height=600;StudioTabs.SelectedIndex=0;
+            updateWatch.Record(Found(98),DateTimeOffset.UtcNow);ShowUpdateNotice();
+            WindowsUiRegression.VerifyUpdateNotice(this,UpdateNotice,[UpdateNoticeOpen,UpdateNoticeLater]);
+            if(!UpdateNoticeText.Text.Contains("98.0.0"))throw new InvalidOperationException("Update notice without the new version.");
+            UpdatesOpenClick(this,new RoutedEventArgs());
+            if(StudioTabs.SelectedItem!=SettingsTab)throw new InvalidOperationException("Update notice did not open the settings.");
+            DismissUpdateClick(this,new RoutedEventArgs());
+            if(UpdateNotice.Visibility!=Visibility.Collapsed)throw new InvalidOperationException("Dismissed update notice still visible.");
+            updateWatch.Record(Found(99),DateTimeOffset.UtcNow);ShowUpdateNotice();
+            if(UpdateNotice.Visibility!=Visibility.Visible)throw new InvalidOperationException("Newer version did not show the notice.");
+        }
+        finally
+        {
+            updateWatch.Record(new(ReleaseCheckState.NoCompatibleUpdate),DateTimeOffset.UtcNow);ShowUpdateNotice();
+            Width=width;Height=height;StudioTabs.SelectedIndex=tab;UpdateLayout();
+        }
+    }
     internal void VerifyImportRendering(string path)
     {
+        VerifyUpdateNotice();
         WindowsUiRegression.Verify(this,StudioTabs,ApplyTheme,PublicationPanel,ThemeToggle.IsChecked==true);
         StudioTabs.SelectedItem=YouTubeDownloadsTab;UpdateLayout();
         ((YouTubeImportPanel)YouTubeDownloadsTab.Content).VerifyUi();
