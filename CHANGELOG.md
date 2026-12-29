@@ -2,6 +2,11 @@
 
 Versões publicadas do Video Downloader Studio, da mais nova para a mais antiga. Depois de cada release, o workflow **Changelog e README** acrescenta a versão aqui e atualiza o README. Números que faltam na sequência não tiveram release própria: as mudanças saíram na versão seguinte.
 
+## 1.1.79 - 29/12/2026
+
+- Adiciona o texto "Conectado como: @conta" no YouTube Studio, para saber qual conta está em uso ([#98](https://github.com/victoralecrim11/video-downloader-studio/pull/98))
+- Melhora a lista de canais salvos, que agora mostra o @ de cada conta no lugar do ID ([#98](https://github.com/victoralecrim11/video-downloader-studio/pull/98))
+
 ## 1.1.78 - 29/12/2026
 
 - Corrige a verificação automática do Windows que travava às vezes e atrasava a publicação de versões ([#97](https://github.com/victoralecrim11/video-downloader-studio/pull/97))
