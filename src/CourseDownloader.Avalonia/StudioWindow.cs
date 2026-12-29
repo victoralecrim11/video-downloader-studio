@@ -871,7 +871,7 @@ public sealed partial class StudioWindow : Window
         var paths=rows.Where(r=>r.LocalPath!=null).ToDictionary(r=>r.Order,r=>r.LocalPath);
         IStorageFolder? start=null;
         if(paths.Count>0&&Directory.Exists(Root()))start=await StorageProvider.TryGetFolderFromPathAsync(Root());
-        var file=await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions { Title="Exportar manifesto", SuggestedStartLocation=start, SuggestedFileName="curso.json", DefaultExtension="json", FileTypeChoices=[new FilePickerFileType("JSON"){Patterns=["*.json"]}] });
+        var file=await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions { Title="Exportar manifesto", SuggestedStartLocation=start, SuggestedFileName=CourseJson.SuggestedFile(course.Text), DefaultExtension="json", FileTypeChoices=[new FilePickerFileType("JSON"){Patterns=["*.json"]}] });
         if(file==null)return;
         // Sem caminho local (ex.: pasta remota), só servem as aulas com link.
         manifest=file.TryGetLocalPath() is {} saved?LocalFiles.ForExport(manifest,Path.GetDirectoryName(saved)!,a=>paths.GetValueOrDefault(a.Ordem)):CourseManifest.Validate(manifest);

@@ -24,6 +24,8 @@ internal static class CourseCaptureTests
             check(CourseJson.Save(course with { Aulas = [.. course.Aulas, new(2, "B", "https://x/b.m3u8")] }, root, false) == path && CourseManifest.Import(path).Aulas.Count == 2,
                 "A new capture updates the JSON of the same course");
             File.WriteAllText(path, "{\"meu\":\"arquivo\"}");
+            check(CourseJson.SuggestedFile("IA para produto - Rocketseat") == "IA para produto - Rocketseat.json" && CourseJson.SuggestedFile("Node: do 0 ao 1?") == "Node_ do 0 ao 1_.json" && CourseJson.SuggestedFile(" ") == "curso.json",
+                "Export suggests the course name");
             var second = CourseJson.Save(course, root, false);
             check(second.EndsWith(" (2).json", StringComparison.Ordinal) && File.ReadAllText(path) == "{\"meu\":\"arquivo\"}" && CourseJson.Save(course, root, false) == second,
                 "Course JSON never replaces a file that is not from the same course");

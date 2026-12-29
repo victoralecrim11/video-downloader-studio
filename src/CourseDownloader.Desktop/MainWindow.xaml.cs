@@ -1503,7 +1503,7 @@ public partial class MainWindow : Window
         {
             var manifest = Current(organize: true);
             var paths = rows.Where(r => r.LocalPath != null).ToDictionary(r => r.Ordem, r => r.LocalPath);
-            var dialog = new SaveFileDialog { Filter = "JSON|*.json", FileName = "curso.json" };
+            var dialog = new SaveFileDialog { Filter = "JSON|*.json", FileName = CourseJson.SuggestedFile(CourseName.Text) };
             if (paths.Count > 0 && Directory.Exists(Root())) dialog.InitialDirectory = Root();
             if (dialog.ShowDialog() != true) return;
             manifest = LocalFiles.ForExport(manifest, Path.GetDirectoryName(dialog.FileName)!, a => paths.GetValueOrDefault(a.Ordem));
