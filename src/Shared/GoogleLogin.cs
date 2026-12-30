@@ -72,11 +72,12 @@ internal static class GoogleLogin
 // Servidor do autoteste: o token de acesso é o próprio ID do canal e a renovação é sempre recusada.
 internal sealed class SyntheticYouTube : HttpMessageHandler
 {
+    internal string LongUploads="longUploadsUnspecified";
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token)
     {
         var path=request.RequestUri!.AbsolutePath;var channel=request.Headers.Authorization?.Parameter;
         var (code,json)=path.EndsWith("/token")?(400,"""{"error":"invalid_grant"}"""):
-            path.EndsWith("/channels")?(200,"{\"items\":["+string.Join(",",Channels(request.RequestUri,channel).Select(id=>$$$"""{"id":"{{{id}}}","snippet":{"title":"Title {{{id}}}","customUrl":"@handle-{{{id}}}"}}"""))+"]}"):
+            path.EndsWith("/channels")?(200,"{\"items\":["+string.Join(",",Channels(request.RequestUri,channel).Select(id=>$$$"""{"id":"{{{id}}}","snippet":{"title":"Title {{{id}}}","customUrl":"@handle-{{{id}}}"},"status":{"longUploadsStatus":"{{{LongUploads}}}"}}"""))+"]}"):
             path.EndsWith("/playlists")?(200,"{\"items\":["+string.Join(",",new[]{"private","unlisted","public"}.Select(p=>$$$"""{"id":"{{{channel}}}-{{{p}}}","snippet":{"title":"{{{p}}}","channelId":"{{{channel}}}"},"status":{"privacyStatus":"{{{p}}}"}}"""))+"]}"):
             (404,"{}");
         return Task.FromResult(new HttpResponseMessage((System.Net.HttpStatusCode)code){RequestMessage=request,Content=new StringContent(json,System.Text.Encoding.UTF8,"application/json")});

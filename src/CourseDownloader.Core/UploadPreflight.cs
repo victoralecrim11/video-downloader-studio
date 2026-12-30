@@ -7,11 +7,20 @@ public static class UploadPreflight
 {
     public static bool IsLimit(string? reason)=>reason is "uploadLimitExceeded" or "quotaExceeded" or "dailyLimitExceeded" or "rateLimitExceeded" or "userRateLimitExceeded";
     public static DateTimeOffset? SuggestedRetry(string? reason,DateTimeOffset now)=>reason=="uploadLimitExceeded"?now.AddHours(24):null;
-    public static string? Validate(long bytes,TimeSpan duration,bool longVideos)
+    public const string LongAllowed="allowed";
+    // status.longUploadsStatus do canal. Quando o YouTube responde, vale a resposta dele; a opção da tela só decide sem resposta.
+    public static bool? LongVideos(string? channelStatus)=>channelStatus switch{LongAllowed=>true,"eligible" or "disallowed"=>false,_=>null};
+    public static string LongVideosHelp(string? channelStatus)=>channelStatus switch
+    {
+        "eligible"=>"O canal ainda não foi verificado no YouTube. Clique em Verificar canal, confirme o telefone e envie de novo.",
+        "disallowed"=>"O YouTube não libera vídeos longos neste canal. Veja o motivo no YouTube Studio, em Configurações > Canal > Qualificação para recursos.",
+        _=>"Se o canal já foi verificado no YouTube, marque \"Canal autorizado para vídeos acima de 15 minutos\" e envie de novo."
+    };
+    public static string? Validate(long bytes,TimeSpan duration,bool longVideos,string? channelStatus=null)
     {
         if(bytes<=0||duration<=TimeSpan.Zero)return "Arquivo vazio ou duração inválida.";
         if(bytes>256_000_000_000L||duration>TimeSpan.FromHours(12))return "Acima do limite de 256 GB ou 12 horas.";
-        if(!longVideos&&duration>TimeSpan.FromMinutes(15))return "Vídeo acima de 15 minutos. Confirme recursos intermediários do canal.";
+        if(duration>TimeSpan.FromMinutes(15)&&!(LongVideos(channelStatus)??longVideos))return "Vídeo acima de 15 minutos. "+LongVideosHelp(channelStatus);
         return null;
     }
     public static TimeSpan? ParseDuration(string stderr)

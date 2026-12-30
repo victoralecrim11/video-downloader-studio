@@ -279,12 +279,14 @@ public partial class YouTubePanel : UserControl
     {
         if(disk==null)return;
         var saved=disk.Read<SavedQueue>(ProtectedStudioStore.QueueName(id,window));
+        // Opção marcada antes da primeira conexão: o canal novo ainda não tem fila salva e não pode desmarcá-la.
+        bool longVideos=channelId==""&&LongVideos.IsChecked==true;
         loading=true;
         try
         {
             rows.Clear();uploaded.Clear();playlists.Clear();blockedUntil=null;cleared=[];
             Authorized.IsChecked=false;
-            selectedPlaylistId=null;catalog=[];Privacy.SelectedIndex=0;PlaylistMode.SelectedIndex=0;PlaylistName.Text="";Audience.SelectedIndex=0;LongVideos.IsChecked=false;AutoOrder.IsChecked=true;
+            selectedPlaylistId=null;catalog=[];Privacy.SelectedIndex=0;PlaylistMode.SelectedIndex=0;PlaylistName.Text="";Audience.SelectedIndex=0;LongVideos.IsChecked=longVideos;AutoOrder.IsChecked=true;
             if(saved!=null)
             {
                 foreach(var entry in saved.Rows)
@@ -330,7 +332,7 @@ public partial class YouTubePanel : UserControl
         bool accepted=false;
         try
         {
-            var request=candidate.Channels.List("snippet");request.Mine=true;
+            var request=candidate.Channels.List("snippet,status");request.Mine=true;
             var result=await request.ExecuteAsync(token);
             var channel=result.Items?.SingleOrDefault()??throw new InvalidOperationException("Canal não identificado.");
             if(expected!=null&&expected!=channel.Id)throw new InvalidOperationException("Canal diferente da sessão salva.");
@@ -345,11 +347,13 @@ public partial class YouTubePanel : UserControl
             bool switched=service!=null&&channelId!=channel.Id;
             oauth?.Deactivate();service?.Dispose();
             oauth=store;service=candidate;channelId=channel.Id;accepted=true;
+            ShowLongUploads(channel.Status?.LongUploadsStatus);
             RefreshAccounts();
             connectedAs=ChannelName.Label(channel.Snippet.Title,channel.Snippet.CustomUrl,channel.Id);
             Channel.Text=ChannelName.Connected(connectedAs);Channel.ToolTip="ID do canal: "+channel.Id;
             Status.Text=switched?$"Canal trocado para {connectedAs}. A fila deste canal foi aberta; nenhum envio automático.":restoring?"Sessão restaurada. Fila recuperada; nenhum envio automático.":"Conta conectada. Sessão protegida no Windows.";
             if(string.IsNullOrEmpty(credential.Token.RefreshToken))Status.Text+=" Google não forneceu token de renovação. Use Renovar permissões se precisar manter a sessão após reiniciar.";
+            if(UploadPreflight.LongVideos(longUploads)==false)Status.Text+=" Vídeos acima de 15 minutos: "+UploadPreflight.LongVideosHelp(longUploads);
             await DescribeOtherAccounts(token);
             try{await RefreshCatalog(token);Status.Text+=$" {catalog.Count} playlists carregadas.";}
             catch(Exception){Status.Text+=" Não foi possível carregar as playlists; atualize a lista de playlists.";}
@@ -357,6 +361,24 @@ public partial class YouTubePanel : UserControl
             catch(Exception){Status.Text+=" Consulta de processamento indisponível; use Atualizar situação.";}
         }
         finally{if(!accepted)candidate.Dispose();}
+    }
+    // O próprio YouTube informa se o canal aceita vídeos acima de 15 minutos; a opção da tela acompanha a resposta.
+    private string? longUploads;
+    private void ShowLongUploads(string? status)
+    {
+        longUploads=status;
+        if(UploadPreflight.LongVideos(status) is bool allowed)LongVideos.IsChecked=allowed;
+    }
+    // O canal pode ter sido verificado depois da conexão: consulta de novo antes de enviar.
+    private async Task RefreshLongUploads(CancellationToken token)
+    {
+        if(service==null||longUploads==UploadPreflight.LongAllowed)return;
+        try
+        {
+            var request=service.Channels.List("status");request.Mine=true;
+            ShowLongUploads((await request.ExecuteAsync(token)).Items?.SingleOrDefault()?.Status?.LongUploadsStatus);
+        }
+        catch(Exception) when(!token.IsCancellationRequested){/* Sem resposta, vale a última situação conhecida. */}
     }
     // Contas salvas por versões antigas não têm o @. O canal conectado consulta o nome público das outras.
     private async Task DescribeOtherAccounts(CancellationToken token)
@@ -486,7 +508,7 @@ public partial class YouTubePanel : UserControl
             Persist();
             if(disk!=null)ProtectedOAuthStore.Forget(disk,channelId);
             oauth?.Deactivate();oauth=null;service?.Dispose();service=null;channelId="";
-            rows.Clear();uploaded.Clear();playlists.Clear();blockedUntil=null;cleared=[];Authorized.IsChecked=false;catalog=[];selectedPlaylistId=null;UpdatePlaylistPicker();
+            rows.Clear();uploaded.Clear();playlists.Clear();blockedUntil=null;cleared=[];Authorized.IsChecked=false;LongVideos.IsChecked=false;longUploads=null;catalog=[];selectedPlaylistId=null;UpdatePlaylistPicker();
             RefreshAccounts();Channel.Text="Nenhuma conta conectada";Status.Text="Sessão local removida. Fila preservada por canal. Revogue a concessão no Google se desejar.";
             Busy(false);RefreshCounters();
         }
@@ -1094,6 +1116,7 @@ public partial class YouTubePanel : UserControl
         try
         {
             var resolved=new Dictionary<string,string>(StringComparer.Ordinal);
+            await RefreshLongUploads(token);
             // Resolve every destination before transferring any file. No upload on invalid playlist.
             if(mode>0)
             {
@@ -1128,7 +1151,7 @@ public partial class YouTubePanel : UserControl
                     {row.SetState(UploadState.Unconfirmed,"Arquivo alterado desde a inclusão. Confira e adicione o novo arquivo com outro nome.");Persist();return false;}
                     duration=await UploadPreflight.ProbeAsync(EnginePaths.Resolve().FFmpeg,row.Path,token);
                     row.SetDuration(duration);
-                    var validation=UploadPreflight.Validate(info.Length,duration,LongVideos.IsChecked==true);
+                    var validation=UploadPreflight.Validate(info.Length,duration,LongVideos.IsChecked==true,longUploads);
                     if(validation!=null){row.SetState(UploadState.Failed,validation);Persist();return false;}
                     row.Length=info.Length;row.LastWriteUtc=info.LastWriteTimeUtc.Ticks;
                     stream=new FileStream(row.Path,FileMode.Open,FileAccess.Read,FileShare.Read,1<<20,FileOptions.Asynchronous|FileOptions.SequentialScan);
@@ -1237,7 +1260,7 @@ public partial class YouTubePanel : UserControl
             catch(OperationCanceledException){throw;}
             catch(Exception ex){if(IsAuthenticationError(ex))InvalidateConnection();stopped=(stopped==null?"":stopped+" | ")+"Consulta de processamento indisponível: "+Describe(ex);}
             Persist();
-            Status.Text=(stopped==null?"Fila finalizada. Atualize a situação para acompanhar o processamento.":"Fila interrompida: "+stopped+" Vídeos restantes não foram enviados.")+orderNotice;
+            Status.Text=(stopped==null?UploadOutcome.QueueDone(selected.Where(r=>r.State==UploadState.Failed).Select(r=>r.Detail).ToList()):"Fila interrompida: "+stopped+" Vídeos restantes não foram enviados.")+orderNotice;
         }
         catch(OperationCanceledException)
         {
@@ -1400,12 +1423,20 @@ public partial class YouTubePanel : UserControl
         }
         try
         {
-            disk=new(folder);network=new SyntheticYouTube();
+            var youtube=new SyntheticYouTube();disk=new(folder);network=youtube;
+            LongVideos.IsChecked=true;
             var secrets=new ClientSecrets{ClientId="synthetic-client",ClientSecret="synthetic-secret"};
             foreach(var id in new[]{"channel-expired","channel-b","channel-a"})
                 new ProtectedOAuthStore(disk,secrets).Activate(id,new TokenResponse{AccessToken=id,RefreshToken="refresh-"+id,ExpiresInSeconds=3600,IssuedUtc=DateTime.UtcNow.AddHours(id=="channel-expired"?-3:0)},"Title "+id);
             RefreshAccounts();Wait(RestoreConnection());
             if(channelId!="channel-a"||catalog.Count!=3||catalog.Any(p=>!p.Id.StartsWith("channel-a")))throw new InvalidOperationException("Saved channel was not restored: "+Status.Text);
+            if(LongVideos.IsChecked!=true)throw new InvalidOperationException("Connecting a new channel must keep the long video option chosen before.");
+            foreach(var (status,allowed) in new[]{("eligible",false),("longUploadsUnspecified",false),("allowed",true)})
+            {
+                youtube.LongUploads=status;Wait(RefreshLongUploads(CancellationToken.None));
+                if(longUploads!=status||LongVideos.IsChecked!=allowed)throw new InvalidOperationException("Long video option must follow YouTube: "+status);
+            }
+            youtube.LongUploads="eligible";
             // As contas que não estão conectadas também mostram o @, sem perder a própria credencial.
             if(!SavedAccounts.ItemsSource!.Cast<AccountChoice>().Select(a=>a.Label).SequenceEqual(new[]{"a","b","expired"}.Select(x=>$"@handle-channel-{x} — Title channel-{x}"))||
                 ProtectedOAuthStore.Accounts(disk).Any(a=>!a.TokenJson.Contains("refresh-"+a.ChannelId))||ProtectedOAuthStore.Load(disk)?.ChannelId!="channel-a")
@@ -1416,6 +1447,7 @@ public partial class YouTubePanel : UserControl
             Wait(ReloadPlaylists());
             if(channelId!="channel-b"||PendingChannel!=null||catalog.Count!=3||catalog.Any(p=>!p.Id.StartsWith("channel-b"))||ProtectedOAuthStore.Load(disk)?.ChannelId!="channel-b"||Channel.Text!="Conectado como: @handle-channel-b — Title channel-b")
                 throw new InvalidOperationException("Refreshing playlists did not switch to the selected channel: "+Status.Text);
+            if(LongVideos.IsChecked!=false||!Status.Text!.Contains("Verificar canal"))throw new InvalidOperationException("Unverified channel must be reported on connection: "+Status.Text);
             // Sessão expirada: continua no canal atual, avisa e mantém a escolha para Renovar permissões.
             SavedAccounts.SelectedValue="channel-expired";
             Wait(ReloadPlaylists());
@@ -1425,7 +1457,7 @@ public partial class YouTubePanel : UserControl
         }
         finally
         {
-            oauth?.Deactivate();oauth=null;service?.Dispose();service=null;channelId="";network=null;disk=previousDisk;
+            oauth?.Deactivate();oauth=null;service?.Dispose();service=null;channelId="";network=null;disk=previousDisk;LongVideos.IsChecked=false;longUploads=null;
             rows.Clear();uploaded.Clear();playlists.Clear();cleared=[];catalog=[];selectedPlaylistId=null;UpdatePlaylistPicker();
             SavedAccounts.ItemsSource=null;Channel.Text="Nenhuma conta conectada";Status.Text="";Busy(false);RefreshCounters();
             if(Directory.Exists(folder))Directory.Delete(folder,true);
