@@ -1669,6 +1669,16 @@ public sealed partial class StudioWindow : Window
         SetManifest(new CourseManifest(string.IsNullOrWhiteSpace(savedCourse)?"Curso":savedCourse,string.IsNullOrWhiteSpace(savedModule)?null:savedModule,before));
         Console.WriteLine("PASS: received lists button, preview window and import");
     }
+    private void VerifyAccents()
+    {
+        const string name="Programação é fácil: C# & UX/UI (1ª edição)";
+        var typed=course.Text;
+        mainTabs!.SelectedIndex=0;UpdateLayout();course.Text="";course.Focus();
+        foreach(var letter in name)course.RaiseEvent(new TextInputEventArgs{RoutedEvent=TextInputEvent,Text=letter.ToString(),Source=course});
+        if(course.Text!=name||CourseName()!=name)throw new InvalidOperationException("Course name lost accents: "+course.Text);
+        course.Text=typed;
+        Console.WriteLine("PASS: accents and symbols in the course name");
+    }
     private void VerifyTabKeys()
     {
         var tabs=mainTabs!;var typed=course.Text;
@@ -2095,6 +2105,7 @@ public sealed partial class StudioWindow : Window
                     }
                 }
             }
+            VerifyAccents();
             VerifyTabKeys();
             mainTabs.SelectedIndex=0;UpdateLayout();
             VerifyCompactLayout("Biblioteca",libraryGrid!,libraryTableArea!,libraryFooter!,ResizeLibrarySettings,MinimumTableHeight);

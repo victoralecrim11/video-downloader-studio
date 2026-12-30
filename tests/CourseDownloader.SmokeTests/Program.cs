@@ -483,6 +483,7 @@ await LiveStreamTests.RunAsync(Check);
 await HeaderProbeTests.RunAsync(Check);
 DownloadFailureTests.Run(Check);
 FailureReportTests.Run(Check);
+LinuxInputMethodTests.Run(Check);
 SearchAndPackageTests.Run(Check);
 await PageSourceTests.RunAsync(Check);
 Console.WriteLine($"{count} testes passaram.");

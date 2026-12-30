@@ -372,6 +372,17 @@ internal static class WindowsUiRegression
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool GetKeyboardState(byte[] keys);
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool SetKeyboardState(byte[] keys);
     /// <summary>Pressiona as teclas com Ctrl marcado no estado de teclado desta thread, o mesmo que o WPF consulta.</summary>
+    internal static void Accents(TextBox field)
+    {
+        const string name="Programação é fácil: C# & UX/UI (1ª edição)";
+        var typed=field.Text;
+        field.Text="";field.Focus();
+        foreach(var letter in name)
+            field.RaiseEvent(new TextCompositionEventArgs(Keyboard.PrimaryDevice,new TextComposition(InputManager.Current,field,letter.ToString())){RoutedEvent=TextCompositionManager.TextInputEvent});
+        Require(field.Text==name,"Course name lost accents: "+field.Text);
+        field.Text=typed;
+        Console.WriteLine("PASS: accents and symbols in the course name");
+    }
     internal static void TabShortcuts(Window window,TabControl tabs,TextBox field)
     {
         var original=new byte[256];GetKeyboardState(original);

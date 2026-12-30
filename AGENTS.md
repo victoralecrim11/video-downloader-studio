@@ -121,6 +121,7 @@ Windows (WPF):
 
 Linux (Avalonia):
 - Trocar de aba com o cursor num campo de texto derruba o app. Dê foco ao `TabItem` antes de mudar o `SelectedIndex`.
+- Com o IBus, o Avalonia 11.3 perde as teclas de acento. `LinuxInputMethod` desliga essa ponte; para testar digitação de verdade, use `xdotool` com `ibus-daemon` e teclado `br`.
 - Lista suspensa usa `Placement=BottomEdgeAlignedLeft`; `Bottom` a deixa fora do lugar.
 - Arrastar arquivos para a janela só existe no Windows. O Avalonia 11.3 não recebe arquivos no X11, e migrar para o 12 aciona a trava de licenças.
 

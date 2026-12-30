@@ -1152,6 +1152,7 @@ public partial class MainWindow : Window
         StudioTabs.SelectedIndex=0;UpdateLayout();
         VerifyDialogThemes();
         VerifyTracks();
+        WindowsUiRegression.Accents(CourseName);
         WindowsUiRegression.TabShortcuts(this,StudioTabs,CourseName);
         VerifyFileDrop();
         VerifyListImport();
