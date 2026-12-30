@@ -432,7 +432,7 @@ public partial class YouTubePanel : UserControl
             var saved=expected==null?null:ProtectedOAuthStore.Accounts(disk).SingleOrDefault(a=>a.ChannelId==expected);
             var config=saved!=null?new DesktopOAuthConfig(saved.ClientId,saved.ClientSecret):
                 ProtectedOAuthStore.ReadClient(disk)??DesktopOAuthConfig.Bundled(typeof(YouTubePanel).Assembly);
-            if(config==null){Status.Text="Configure o cliente OAuth uma única vez em Configurar OAuth (.json).";return;}
+            if(config==null){Status.Text=DesktopOAuthConfig.Missing;return;}
             await AuthorizeNew(new ClientSecrets{ClientId=config.ClientId,ClientSecret=config.ClientSecret},renew,expected);
         }
         catch{Status.Text="Não foi possível ler a configuração protegida. Confira o cofre ou configure o cliente OAuth.";}

@@ -328,6 +328,8 @@ using(var configStream=new MemoryStream(System.Text.Encoding.UTF8.GetBytes("""{"
     Check(DesktopOAuthConfig.Parse(configStream).ClientId=="test.apps.googleusercontent.com","Desktop OAuth config accepted");
 using(var webStream=new MemoryStream(System.Text.Encoding.UTF8.GetBytes("""{"web":{"client_id":"test.apps.googleusercontent.com","client_secret":"fake-web"}}""")))
     try{DesktopOAuthConfig.Parse(webStream);Check(false,"Web OAuth rejected");}catch(FormatException){Check(true,"Web OAuth rejected");}
+foreach(var bad in new[]{"123-abc.apps.googleusercontent.com","","{}","[]","""{"installed":{}}""","""{"web":{"client_id":"test.apps.googleusercontent.com","client_secret":"fake-web"}}"""})
+    using(var bundle=new MemoryStream(System.Text.Encoding.UTF8.GetBytes(bad)))Check(DesktopOAuthConfig.FromBundle(bundle)==null,"Malformed bundled OAuth config is ignored: "+bad);
 var updateBytes=System.Text.Encoding.UTF8.GetBytes("synthetic package");
 var digest=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(updateBytes)).ToLowerInvariant();
 var assetName="CourseDownloaderStudio-linux-x64.tar.gz";
