@@ -1137,6 +1137,7 @@ public partial class YouTubePanel : UserControl
         Queue.CommitEdit(DataGridEditingUnit.Cell,true);Queue.CommitEdit(DataGridEditingUnit.Row,true);
         if(OtherChannelSelected())return;
         if(UploadSources.Blocked(service!=null,rows.Count,Authorized.IsChecked==true,Audience.SelectedIndex>0) is { } blocked){Refuse(blocked);return;}
+        if(service==null)return;
         if(blockedUntil is DateTimeOffset until&&until>DateTimeOffset.UtcNow)
         {Refuse("Aguardando o intervalo sugerido após limite diário. Nenhum upload iniciado.");return;}
         var selected=rows.Where(r=>r.Selected&&r.VideoId==null&&r.State is UploadState.Waiting or UploadState.Failed or UploadState.WaitingLimit).OrderBy(r=>r.Ordem).ToList();

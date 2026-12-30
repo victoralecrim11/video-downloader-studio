@@ -1210,6 +1210,7 @@ public partial class YouTubePanel : UserControl
 
         if(OtherChannelSelected())return;
         if(UploadSources.Blocked(service!=null,rows.Count,Authorized.IsChecked==true,Audience.SelectedIndex>0) is { } blocked){await Refuse(blocked);return;}
+        if(service==null)return;
         if(blockedUntil is DateTimeOffset until&&until>DateTimeOffset.UtcNow)
         {await Refuse("Aguardando o intervalo sugerido após limite diário. Nenhum upload iniciado.");return;}
         var selected=rows.Where(r=>r.Selected&&r.VideoId==null&&r.State is UploadState.Waiting or UploadState.Failed or UploadState.WaitingLimit).OrderBy(r=>r.Ordem).ToList();
