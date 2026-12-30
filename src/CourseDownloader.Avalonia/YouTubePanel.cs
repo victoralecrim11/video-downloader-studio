@@ -102,6 +102,7 @@ public partial class YouTubePanel : UserControl
     private readonly ObservableCollection<UploadRow> rows = new();
     private readonly Dictionary<string,string> uploaded = new(StringComparer.Ordinal);
     private readonly Dictionary<string,string> playlists = new(StringComparer.Ordinal);
+    private NewPlaylists newPlaylists = new();
     // Envios já feitos de linhas apagadas por "Limpar tabela": evita publicar o mesmo MP4 de novo.
     private List<SavedUpload> cleared = [];
     private YouTubeService? service;
@@ -865,11 +866,18 @@ public partial class YouTubePanel : UserControl
     }
     private async Task ValidatePlaylist(string id,CancellationToken token)
     {
+        if(!await PlaylistExists(id,token)&&!newPlaylists.MayBeHidden(id))throw new InvalidOperationException(ForeignPlaylist);
+    }
+    private const string ForeignPlaylist="Playlist não pertence ao canal conectado ou não existe. Atualize a lista e selecione outra.";
+    private async Task<bool> PlaylistExists(string id,CancellationToken token)
+    {
         var check=service!.Playlists.List("id,snippet,status");check.Id=id;
         var result=await check.ExecuteAsync(token);
         var actual=result.Items?.SingleOrDefault(p=>p.Id==id);
-        if(actual?.Snippet?.ChannelId!=channelId)
-            throw new InvalidOperationException("Playlist não pertence ao canal conectado ou não existe. Atualize a lista e selecione outra.");
+        if(actual==null)return false;
+        if(actual.Snippet?.ChannelId!=channelId)throw new InvalidOperationException(ForeignPlaylist);
+        newPlaylists.Seen(id);
+        return true;
     }
     private async Task<string> ResolvePlaylist(UploadRow row,CancellationToken token,bool allowCreate)
     {
@@ -878,7 +886,12 @@ public partial class YouTubePanel : UserControl
             throw new InvalidOperationException("Playlist não selecionada. Atualize a lista e escolha o destino.");
         var key=row.PlaylistKey;
         if(playlists.TryGetValue(key,out var known)&&!string.IsNullOrEmpty(known))
-        {await ValidatePlaylist(known,token);return known;}
+        {
+            if(!allowCreate){await ValidatePlaylist(known,token);return known;}
+            if(await PlaylistExists(known,token)||newPlaylists.MayBeHidden(known))return known;
+            // A playlist criada em outro envio foi excluída no YouTube: o pedido é por uma nova, então o registro antigo não vale mais.
+            playlists.Remove(key);Persist();
+        }
         await RefreshCatalog(token);
         var matches=catalog.Where(p=>p.Title==row.PlaylistTitle&&p.Privacy==row.PlaylistPrivacy).ToList();
         if(matches.Count>1)throw new InvalidOperationException("Há playlists com o mesmo nome. Selecione a playlist existente pelo identificador exibido.");
@@ -894,9 +907,10 @@ public partial class YouTubePanel : UserControl
         playlists[key]="";Persist();
         var created=await service!.Playlists.Insert(new Playlist{Snippet=new PlaylistSnippet{Title=row.PlaylistTitle},Status=new PlaylistStatus{PrivacyStatus=row.PlaylistPrivacy}},"id,snippet,status").ExecuteAsync(token);
         if(string.IsNullOrWhiteSpace(created.Id))throw new IOException("Criação de playlist não confirmada.");
+        if(created.Snippet?.ChannelId is { } owner&&owner!=channelId)throw new InvalidOperationException(ForeignPlaylist);
+        // A resposta já confirma a criação; consultar agora pode não encontrar a playlist, que demora a aparecer.
+        newPlaylists.Add(created.Id);
         playlists[key]=created.Id;Persist();
-        // Verify before the first upload; a new playlist may not yet be visible.
-        await ValidatePlaylist(created.Id,token);
         return created.Id;
     }
     private async Task<bool> PlaylistContains(string id,string videoId,CancellationToken token)
@@ -910,11 +924,13 @@ public partial class YouTubePanel : UserControl
     {
         var id=await ResolvePlaylist(row,token,allowCreate);
         row.PlaylistId=id;Persist();
-        if(!await PlaylistContains(id,row.VideoId!,token))
+        await newPlaylists.RunAsync(id,async()=>
         {
+            if(await PlaylistContains(id,row.VideoId!,token))return true;
             var inserted=await service!.PlaylistItems.Insert(new PlaylistItem{Snippet=new PlaylistItemSnippet{PlaylistId=id,ResourceId=new ResourceId{Kind="youtube#video",VideoId=row.VideoId}}},"id,snippet").ExecuteAsync(token);
             if(string.IsNullOrWhiteSpace(inserted.Id))throw new IOException("Associação não confirmada.");
-        }
+            return true;
+        },ex=>Reason(ex) is "playlistNotFound" or "HTTP_404",token);
         row.PlaylistPending=false;row.PlaylistIssue="";row.SetState(row.State,"Vídeo associado à playlist.");Persist();
     }
     private async Task RefreshPendingMembership(CancellationToken token)
@@ -1517,6 +1533,34 @@ public partial class YouTubePanel : UserControl
         }
         finally{File.Delete(file);}
     }
+    // "Uma nova por curso": playlist que demora a aparecer no YouTube e playlist de um envio anterior já excluída.
+    private void VerifyNewPlaylist(SyntheticYouTube youtube,Action<Task> wait)
+    {
+        var original=newPlaylists;
+        try
+        {
+            newPlaylists=new(_=>TimeSpan.Zero);
+            var row=new UploadRow(1,"Aula","","synthetic.mp4"){VideoId="video-1",ChannelId=channelId,PlaylistPending=true,PlaylistTitle="Curso novo",PlaylistPrivacy="unlisted",PlaylistKey=channelId+"|unlisted|1|Curso novo"};
+            string Resolve(bool allowCreate=true){row.PlaylistId=null;var task=ResolvePlaylist(row,CancellationToken.None,allowCreate);wait(task);return task.Result;}
+            youtube.HiddenReads=4;
+            var first=Resolve();
+            if(youtube.Created.Count!=1||Resolve()!=first||youtube.Created.Count!=1)throw new InvalidOperationException("A playlist just created must be accepted once, even before YouTube shows it.");
+            row.PlaylistId=first;wait(EnsurePlaylistItem(row,CancellationToken.None,true));
+            if(youtube.HiddenReads!=0||row.PlaylistPending||!youtube.Items.SequenceEqual(new[]{(first,"video-1")}))throw new InvalidOperationException("The video must join the new playlist once it appears.");
+            if(Resolve()!=first)throw new InvalidOperationException("The playlist of an earlier upload must be reused.");
+            // Excluída no YouTube: o envio cria outra; a regularização não cria nada.
+            youtube.Created.Clear();
+            try{Resolve(false);throw new InvalidOperationException("A deleted playlist must not be recreated when repairing.");}
+            catch(InvalidOperationException ex) when(ex.Message==ForeignPlaylist){}
+            var second=Resolve();
+            if(second==first||youtube.Created.Count!=1||playlists[row.PlaylistKey]!=second)throw new InvalidOperationException("A deleted playlist must be replaced by a new one.");
+            // Playlist escolhida na lista continua exigindo que ela exista.
+            try{row.PlaylistId="deleted";wait(ResolvePlaylist(row,CancellationToken.None,true));throw new InvalidOperationException("A missing chosen playlist must be refused.");}
+            catch(InvalidOperationException ex) when(ex.Message==ForeignPlaylist){}
+            Console.WriteLine("PASS: new playlist accepted before YouTube shows it; deleted playlist replaced by a new one");
+        }
+        finally{newPlaylists=original;youtube.Created.Clear();youtube.Items.Clear();youtube.HiddenReads=0;playlists.Clear();}
+    }
     // Troca de canal com o SDK real do Google contra um servidor simulado, sem rede.
     internal void VerifyChannelSwitch()
     {
@@ -1549,6 +1593,7 @@ public partial class YouTubePanel : UserControl
             if(!SavedAccounts.ItemsSource!.Cast<AccountChoice>().Select(a=>a.Label).SequenceEqual(new[]{"a","b","expired"}.Select(x=>$"@handle-channel-{x} — Title channel-{x}"))||
                 ProtectedOAuthStore.Accounts(disk).Any(a=>!a.TokenJson.Contains("refresh-"+a.ChannelId))||ProtectedOAuthStore.Load(disk)?.ChannelId!="channel-a")
                 throw new InvalidOperationException("Saved channels must show their handle: "+string.Join(" | ",SavedAccounts.ItemsSource!.Cast<AccountChoice>().Select(a=>a.Label)));
+            VerifyNewPlaylist(youtube,Wait);
             // Escolher outro canal e atualizar as playlists precisa trocar o canal.
             SavedAccounts.SelectedValue="channel-b";
             if(!OtherChannelSelected())throw new InvalidOperationException("Publishing must be refused while another channel is selected.");
