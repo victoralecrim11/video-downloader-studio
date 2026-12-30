@@ -2,6 +2,11 @@
 
 Versões publicadas do Video Downloader Studio, da mais nova para a mais antiga. Depois de cada release, o workflow **Changelog e README** acrescenta a versão aqui e atualiza o README. Números que faltam na sequência não tiveram release própria: as mudanças saíram na versão seguinte.
 
+## 1.1.95 - 30/12/2026
+
+- Corrige a Biblioteca, que mantinha as aulas baixadas, o nome do curso e as caixas marcadas da pasta anterior ao trocar de pasta. ([#113](https://github.com/victoralecrim11/video-downloader-studio/pull/113))
+- Corrige a fila do YouTube Studio, que mantinha os vídeos da pasta anterior. ([#113](https://github.com/victoralecrim11/video-downloader-studio/pull/113))
+
 ## 1.1.94 - 30/12/2026
 
 - Corrige a criação de playlist que ficava bloqueada depois de uma recusa do YouTube, como a de limite de cota ([#112](https://github.com/victoralecrim11/video-downloader-studio/pull/112))
