@@ -64,6 +64,8 @@ SCREENS = [
     ("Atalhos de aba", "TabShortcuts(", "browser-style tab shortcuts"),
     ("Curso em subpastas", "folder not offered", "Subfolder course not offered."),
     ("Curso unido baixado de novo", "united course downloaded again.", "resumes and is not downloaded again"),
+    ("Curso anterior e caixa marcada ao trocar de pasta", "previous course stayed", "previous course stayed"),
+    ("Fila do YouTube com vídeos da pasta anterior", "old videos stayed", "old videos stayed"),
     ("Janelas do Studio disputando a mesma pasta", "Same folder accepted twice.", "Same folder accepted twice."),
     ("Uma captura por janela", "Extra window does not have its own capture.", "Extra window does not have its own capture."),
     ("Trocar de canal não trocava", "Refreshing playlists did not switch to the selected channel", "Refreshing playlists did not switch to the selected channel"),
