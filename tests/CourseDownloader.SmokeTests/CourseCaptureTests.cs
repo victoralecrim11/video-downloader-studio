@@ -78,8 +78,29 @@ internal static class CourseCaptureTests
         finally { Directory.Delete(root, true); }
     }
 
+    private static void DetectsVideos(Action<bool, string> check)
+    {
+        var args = CourseCapture.Arguments("s.js", new("https://www.site.com/v ", "firefox", Detect: true), "o.json");
+        check(args.TakeLast(2).SequenceEqual(["--detectar", "--curso=Vídeos de site.com"]) && !args.Contains("--somente-lista") && !args.Contains("--catalogo"), "Detection arguments");
+        check(MediaDetection.Problem("abc") == MediaDetection.InvalidUrl && MediaDetection.Problem("https://youtu.be/x") == MediaDetection.YouTubeUrl && MediaDetection.Problem(" https://site.com/v ") == null, "Detection address");
+        check(MediaDetection.Choice([1, 3], 720) == "usar 1,3 720" && MediaDetection.Choice([2], 0) == "usar 2" && MediaDetection.Heights.Length == MediaDetection.HeightLabels.Length, "Detection choice line");
+        var e = CourseCapture.ParseEvent(CourseCapture.EventPrefix + """{"tipo":"midias","itens":[{"id":1,"titulo":"Aula","formato":"hls","site":"cdn.site","alturas":[720,1080],"duracao":"00:01:05","aoVivo":false,"drm":false,"bytes":0},{"id":2,"titulo":"B","formato":"video","site":"s","bytes":1572864},{"id":3,"titulo":"C","formato":"dash","site":"s","drm":true},{"titulo":"sem id"},7]}""")!;
+        check(e.Items.Select(i => i.Detalhes).SequenceEqual(["até 1080p · 00:01:05 · HLS · cdn.site", "1,5 MB · arquivo de vídeo · s", "Protegido por DRM, não pode ser baixado · DASH · s"]), "Detected videos are read and described");
+        var list = new DetectionList(); var changes = 0; list.Changed += () => changes++;
+        list.Merge(e.Items);
+        foreach (var video in list.Videos) video.Marcado = true;
+        check(list.Marked.SequenceEqual([1, 2]) && changes == 3, "DRM videos cannot be marked");
+        // A página continua: o item 1 vira protegido, o 2 some (era uma qualidade do 4) e o 4 aparece.
+        list.Merge([e.Items[0] with { Drm = true }, e.Items[2], new(4, "D", "hls", "s", [], "", true, false, 0)]);
+        check(list.Videos.Select(v => v.Id).SequenceEqual([1, 3, 4]) && list.Marked.Count == 0, "The list follows the page and keeps only valid marks");
+        var added = MediaDetection.NewLessons([new(4, "Antiga", "https://s/a")], [new(1, "A", "https://s/a"), new(2, "B", "https://s/b"), new(3, "C", "https://s/c")]);
+        check(added.Select(a => (a.Ordem, a.Titulo)).SequenceEqual([(5, "B"), (6, "C")]), "Detected videos go to the end of the table without repeated links");
+        check(MediaDetection.Summary(2, 1, null, 1) == "2 vídeos adicionados à tabela. 1 já estava nela. 1 vai na melhor qualidade, porque o site não permite baixar só a escolhida.", "Detection summary");
+    }
+
     public static void Run(Action<bool, string> check)
     {
+        DetectsVideos(check);
         check(CourseCapture.IsValidUrl("https://app.rocketseat.com.br/curso/aula/x", out _) && !CourseCapture.IsValidUrl("file:///etc/passwd", out _) &&
               !CourseCapture.IsValidUrl("https://user:pw@x.com/a", out _) && !CourseCapture.IsValidUrl("   ", out _), "Capture accepts only http(s) lesson URLs");
         var numbered = CourseManifest.NumberModules([new(1, "a", "u1", Modulo: "Fundamentos"), new(2, "b", "u2", Modulo: "Fundamentos"),

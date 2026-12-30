@@ -1,15 +1,16 @@
 {
   "manifest_version": 3,
   "name": "Video Downloader Capture",
-  "version": "0.4.3",
-  "description": "Organiza playlists HLS/DASH e arquivos de vídeo e áudio autorizados para importar no Studio.",
+  "version": "0.5.0",
+  "description": "Detecta vídeos HLS, MP4 e lives da página, baixa em MP4 ou envia ao Video Downloader Studio.",
   "permissions": [
     "storage",
     "activeTab",
     "scripting",
     "webRequest",
     "nativeMessaging",
-    "downloads"
+    "downloads",
+    "declarativeNetRequestWithHostAccess"
   ],
   "optional_permissions": [
     "webNavigation"
@@ -27,5 +28,6 @@
   "options_ui": {
     "page": "options.html",
     "open_in_tab": true
-  }
+  },
+  "minimum_chrome_version": "116"
 }

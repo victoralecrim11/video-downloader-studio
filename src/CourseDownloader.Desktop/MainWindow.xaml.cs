@@ -106,7 +106,7 @@ public partial class MainWindow : Window
     private readonly int windowNumber=1;
     private readonly List<MainWindow> extraWindows=[];
     private MainWindow Main=>primary??this;
-    private bool Working=>cancellation!=null||PublicationPanel.IsBusy||captureWindow?.IsRunning==true||reading;
+    private bool Working=>cancellation!=null||PublicationPanel.IsBusy||captureWindow?.IsRunning==true||detectWindow?.IsRunning==true||reading;
     private bool ExtraWindowBusy=>extraWindows.Any(w=>w.Working);
     private void NewWindowClick(object sender,RoutedEventArgs e)=>Try(()=>
     {
@@ -703,17 +703,48 @@ public partial class MainWindow : Window
         Try(() =>
         {
             if (cancellation != null) { MessageBox.Show(this, "Aguarde o término dos downloads."); return; }
-            if (captureWindow != null) { WindowFocus.BringToFront(captureWindow); return; }
+            if (ShowOpenCapture()) return;
             // Janela não modal: o Studio continua livre (mover, redimensionar) enquanto o navegador captura.
             var dialog = captureWindow = new CaptureWindow(InstalledVersion, RemoveDuplicates, Destination.Text, Direct, rows.Count > 0, listOnly) { Owner = this };
             dialog.Closed += (_, _) => { captureWindow = null; WindowFocus.BringToFront(this); Try(() => ImportCapture(dialog)); };
             dialog.Show();
         });
     }
+    /// <summary>Já há uma captura ou uma detecção nesta janela: traz para a frente em vez de abrir outra.</summary>
+    private bool ShowOpenCapture()
+    {
+        if (((Window?)captureWindow ?? detectWindow) is not { } open) return false;
+        WindowFocus.BringToFront(open); return true;
+    }
+    private DetectWindow? detectWindow;
+    private void DetectClick(object sender, RoutedEventArgs e) => Try(() =>
+    {
+        if (cancellation != null) { MessageBox.Show(this, "Aguarde o término dos downloads."); return; }
+        if (ShowOpenCapture()) return;
+        var dialog = detectWindow = new DetectWindow(InstalledVersion) { Owner = this };
+        dialog.Closed += (_, _) => { detectWindow = null; WindowFocus.BringToFront(this); if (dialog.Result is { } result) Try(() => AddDetected(result)); };
+        dialog.Show();
+    });
+    /// <summary>Os vídeos entram no fim da tabela; o que já estava nela continua.</summary>
+    private void AddDetected(CaptureResult result)
+    {
+        if (cancellation != null) { Summary.Text = "Vídeos descartados: há downloads em andamento. Detecte de novo quando terminarem."; return; }
+        LessonGrid.CommitEdit(System.Windows.Controls.DataGridEditingUnit.Cell, true); LessonGrid.CommitEdit(System.Windows.Controls.DataGridEditingUnit.Row, true);
+        var found = result.Manifest.Aulas;
+        var lessons = MediaDetection.NewLessons(rows.Select(r => r.ToLesson()).ToList(), found);
+        if (rows.Count == 0) LoadManifest(result.Manifest with { Curso = string.IsNullOrWhiteSpace(CourseName.Text) ? result.Manifest.Curso : CourseName.Text.Trim(), Modulo = ModuleName.Text, Aulas = lessons });
+        else if (lessons.Count > 0)
+        {
+            localLibraryLoaded = false; // a tabela agora tem o que baixar: trocar de pasta não pode esvaziá-la
+            foreach (var lesson in lessons) rows.Add(new(lesson));
+            FitColumns(); ScanExisting();
+        }
+        Summary.Text = MediaDetection.Summary(lessons.Count, found.Count - lessons.Count, result.Expires, result.BestOnly);
+    }
     private void TracksClick(object sender, RoutedEventArgs e) => Try(() =>
     {
         if (cancellation != null) { MessageBox.Show(this, "Aguarde o término dos downloads."); return; }
-        if (captureWindow != null) { WindowFocus.BringToFront(captureWindow); return; }
+        if (ShowOpenCapture()) return;
         var (folder, _, videos) = LocalLibrary.Discover(Root(), CourseName.Text, Direct, subfolders: true);
         if (videos.Count == 0) { Summary.Text = CourseTracks.NoVideos; MessageBox.Show(this, CourseTracks.NoVideos, CourseTracks.WindowTitle); return; }
         videos = videos.Select(v => v with { Lesson = v.Lesson with { Url = history.Read(v.Path) ?? "" } }).ToList();
@@ -870,11 +901,42 @@ public partial class MainWindow : Window
                 var capture = new CaptureWindow(InstalledVersion, RemoveDuplicates, Destination.Text, Direct) { Owner = this, ShowInTaskbar = false };
                 try { capture.Show(); WindowsUiRegression.VerifyCapture(capture, dark); }
                 finally { capture.Close(); }
+                var detect = new DetectWindow(InstalledVersion) { Owner = this, ShowInTaskbar = false };
+                try { detect.Show(); WindowsUiRegression.VerifyDetect(detect, dark); }
+                finally { detect.Close(); }
             }
+            VerifyDetected();
             WindowsUiRegression.VerifyBringToFront(this);
             WindowsUiRegression.VerifyCaptureClose(this, () => { CaptureClick(this, new RoutedEventArgs()); return captureWindow!; });
         }
         finally { ApplyTheme(original); }
+    }
+
+    /// <summary>Vídeos detectados entram no fim da tabela, sem repetir nem apagar o que já estava nela.</summary>
+    private void VerifyDetected()
+    {
+        void Require(bool ok, string message) { if (!ok) throw new InvalidOperationException("Detected: " + message); }
+        var (course, module, before, local, folder) = (CourseName.Text, ModuleName.Text, rows.ToList(), localLibraryLoaded, localFolderLoaded);
+        try
+        {
+            CaptureResult Found(params string[] names) => new(new("Vídeos de site.com", null, names.Select((n, i) => new Lesson(i + 1, n, $"https://site.com/{n}.m3u8")).ToList()), names.Length, names.Length, [], null);
+            rows.Clear(); CourseName.Text = ""; ModuleName.Text = "";
+            AddDetected(Found("a", "b"));
+            Require(CourseName.Text == "Vídeos de site.com" && rows.Select(r => (r.Ordem, r.Titulo)).SequenceEqual([(1, "a"), (2, "b")]), "empty table");
+            localLibraryLoaded = true;
+            AddDetected(Found("b", "c"));
+            Require(rows.Select(r => (r.Ordem, r.Titulo)).SequenceEqual([(1, "a"), (2, "b"), (3, "c")]) && !localLibraryLoaded, "appended");
+            Require(Summary.Text == "1 vídeo adicionado à tabela. 1 já estava nela.", "summary: " + Summary.Text);
+            DetectClick(this, new RoutedEventArgs()); var open = detectWindow;
+            DetectClick(this, new RoutedEventArgs()); CaptureClick(this, new RoutedEventArgs());
+            Require(open != null && detectWindow == open && captureWindow == null, "a second window opened");
+            open!.Close(); Require(detectWindow == null, "closed window still tracked");
+        }
+        finally
+        {
+            CourseName.Text = course; ModuleName.Text = module; rows.Clear(); foreach (var row in before) rows.Add(row);
+            (localLibraryLoaded, localFolderLoaded) = (local, folder); ScanExisting();
+        }
     }
 
     /// <summary>Trilhas do catálogo + MP4 da pasta: a tabela e o JSON saem na sequência escolhida e reabrem com os vídeos.</summary>
@@ -2007,10 +2069,10 @@ public partial class MainWindow : Window
         if(updateOperation!=null){updateOperation.Cancel();e.Cancel=true;return;}
         if (PublicationPanel.IsBusy) { e.Cancel = true; MessageBox.Show("Cancele ou aguarde a operação do YouTube."); return; }
         if (cancellation != null) { e.Cancel = true; if(pendingInstall==null)cancellation.Cancel(); Summary.Text = "Finalize a operação antes de fechar."; return; }
-        if(reading||captureWindow?.IsRunning==true)
+        if(reading||captureWindow?.IsRunning==true||detectWindow?.IsRunning==true)
         {
             e.Cancel=true;Summary.Text=ExtraWindows.CaptureRunning;
-            if(OwnedWindows.OfType<Window>().FirstOrDefault(w=>w is CaptureWindow or TracksWindow) is { } site)WindowFocus.BringToFront(site);
+            if(OwnedWindows.OfType<Window>().FirstOrDefault(w=>w is CaptureWindow or DetectWindow or TracksWindow) is { } site)WindowFocus.BringToFront(site);
             return;
         }
         if(primary!=null){if(!PublicationPanel.SaveForClose())e.Cancel=true;return;}

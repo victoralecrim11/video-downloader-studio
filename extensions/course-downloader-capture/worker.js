@@ -83,12 +83,77 @@ function rememberHeaders(details){
 try { webext.webRequest.onSendHeaders?.addListener(rememberHeaders,{urls:["https://*/*","http://*/*"]},["requestHeaders","extraHeaders"]); }
 catch { webext.webRequest.onSendHeaders?.addListener(rememberHeaders,{urls:["https://*/*","http://*/*"]},["requestHeaders"]); }
 webext.webRequest.onErrorOccurred?.addListener(details=>sentHeaders.delete(details.requestId),{urls:["https://*/*","http://*/*"]});
+// ---- Automatic detection. Off until the user turns it on in the popup; kept in session storage (memory), per tab. ----
+const DETECTED="detected:", MAX_DETECTED=60, MIN_DIRECT_BYTES=100*1024;
+let detectChain=Promise.resolve();
+function detectTask(work){detectChain=detectChain.catch(()=>{}).then(work).catch(()=>{});return detectChain;}
+async function loadDetected(tabId){return (await webext.storage.session.get(DETECTED+tabId))[DETECTED+tabId]||{items:[]};}
+async function saveDetected(tabId,value){
+ await webext.storage.session.set({[DETECTED+tabId]:value});
+ const count=visibleDetected(value.items).length;
+ await webext.action?.setBadgeText({tabId,text:count?String(count):""}).catch(()=>{});
+}
+function responseSize(details){
+ const total=/\/(\d+)\s*$/.exec(headerFromResponse(details.responseHeaders,"content-range"))?.[1];
+ return Number(total||(details.statusCode===200&&headerFromResponse(details.responseHeaders,"content-length")))||0;
+}
+// Reads the playlist once, as the page's player did, to know qualities, duration, live and protection.
+async function inspectPlaylist(url,headers){
+ const id=1+Math.floor(Math.random()*2e9),rules=webext.declarativeNetRequest;
+ try{
+  await rules?.updateSessionRules({addRules:[refererRule(id,headers,new URL(webext.runtime.getURL("")).hostname,-1)]});
+  const response=await fetch(url,{credentials:"include",cache:"no-store",signal:AbortSignal.timeout(15000)});
+  if(!response.ok)return {};
+  const info=parseHls((await response.text()).slice(0,5000000),response.url||url);
+  if(info.master)return {drm:info.drm,children:[...info.variants,...info.audios].map(x=>x.url).slice(0,60),qualities:info.variants.map(v=>({url:v.url,label:qualityLabel(v),height:v.height,bandwidth:v.bandwidth})).slice(0,20)};
+  return {drm:info.drm,live:info.live,duration:info.live?0:info.duration,hidden:info.subtitles};
+ }catch{return {};}
+ finally{await rules?.updateSessionRules({removeRuleIds:[id]}).catch(()=>{});}
+}
+function detect(details,tipo,sent){
+ if(details.tabId<0||details.initiator===new URL(webext.runtime.getURL?.("")||"about:blank").origin)return;
+ const okStatus=(details.statusCode>=200&&details.statusCode<300)||details.statusCode===304;
+ if(!okStatus)return;
+ const size=responseSize(details);
+ if((tipo==="video"||tipo==="audio")&&size&&size<MIN_DIRECT_BYTES)return;
+ detectTask(async()=>{
+  if(!(await webext.storage.local.get("autoDetect")).autoDetect)return;
+  const tab=await webext.tabs.get(details.tabId).catch(()=>null);
+  if(!tab)return;
+  const found=await loadDetected(details.tabId);
+  const known=found.items.find(x=>x.url===details.url||sameMedia(x.url,details.url));
+  if(known){
+   // Renewed token of the same media: the newest address is the one that still works.
+   if(known.url!==details.url){known.url=details.url;if(sent)known.headers=sent;await saveDetected(details.tabId,found);}
+   return;
+  }
+  if(found.items.length>=MAX_DETECTED)return;
+  const item={url:details.url,tipo,size,title:tab.title||"",page:tab.url||"",headers:sent||null,at:Date.now()};
+  if(tipo==="hls")Object.assign(item,await inspectPlaylist(details.url,sent));
+  found.items.push(item);
+  await saveDetected(details.tabId,found);
+ });
+}
+function forgetDetected(tabId){
+ return detectTask(async()=>{
+  await webext.storage.session.remove(DETECTED+tabId);
+  await webext.action?.setBadgeText({tabId,text:""}).catch(()=>{});
+ });
+}
+// The download page removes its own rule; this covers a tab closed or crashed in the middle.
+async function dropTabRules(tabId){
+ const rules=await webext.declarativeNetRequest?.getSessionRules()||[];
+ const ids=rules.filter(r=>r.condition.tabIds?.includes(tabId)).map(r=>r.id);
+ if(ids.length)await webext.declarativeNetRequest.updateSessionRules({removeRuleIds:ids});
+}
 webext.webRequest.onCompleted.addListener(details => {
   details=normalizeRequest(details);
   if(isFirefox && details.tabId<0)return;
   const sent = sentHeaders.get(details.requestId); sentHeaders.delete(details.requestId);
+  if (details.type === "main_frame" && details.tabId >= 0) forgetDetected(details.tabId);
   const tipo = classifyMedia(details.url, details.type, headerFromResponse(details.responseHeaders, "content-type"));
   if (!tipo) return;
+  detect(details, tipo, sent);
   const url = new URL(details.url);
   chain = chain.catch(()=>{}).then(async () => {
     const {session,networkRows=[]} = await webext.storage.session.get(["session","networkRows"]);
@@ -174,6 +239,7 @@ webext.webRequest.onCompleted.addListener(details => {
   }).catch(() => console.warn("Falha ao registrar playlist autorizada."));
 },{urls:["https://*/*","http://*/*"]},["responseHeaders"]);
 webext.tabs.onRemoved.addListener(id=>{
+ forgetDetected(id);dropTabRules(id).catch(()=>{});
  chain=chain.catch(()=>{}).then(async()=>{
   const {session}=await webext.storage.session.get("session");
   if(session?.tabId===id)await webext.storage.session.set({session:{...session,active:false}});

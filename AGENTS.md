@@ -73,7 +73,7 @@ python -m unittest discover -s tests/release -p "test_*.py"     # scripts, vers�
 cd tools/course-scraper && npm ci && npm test                   # captura de cursos; usa o Chrome instalado
 ```
 
-Os testes da extensão estão no comando `node --test` do `README.md`. Enquanto corrige, repita só o que falhou; rode tudo uma vez no fim.
+Os testes da extensão estão no comando `node --test` do `README.md`; se mexer na detecção ou no download dela, rode também `tests/browser/extension-detect.cjs` (navegador real, fora do CI; o uso está no topo do arquivo). Enquanto corrige, repita só o que falhou; rode tudo uma vez no fim.
 
 ## Branch, PR e merge
 

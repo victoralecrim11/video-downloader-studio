@@ -32,6 +32,15 @@ Requisitos: Node.js 20 ou mais novo (https://nodejs.org). No Linux/macOS, o Stud
 
 Use somente em cursos que você tem direito de acessar. Conteúdo com DRM não é baixável.
 
+## Detectar vídeos de uma página
+Botão **Detectar vídeos de uma página** (Biblioteca, Windows e Linux). Serve para qualquer página com vídeo, mesmo sem lista de aulas, e não precisa da extensão do navegador. Usa o mesmo navegador da captura de cursos e também precisa do Node.js.
+
+1. Cole o endereço e clique em **Abrir página**. Valem as mesmas opções da captura: navegador e **Usar o Chrome ou o Edge já aberto, com o meu login**.
+2. Reproduza o vídeo no navegador. Ele aparece na lista com qualidades, duração, formato e site. Você pode passar por várias páginas antes de escolher.
+3. Marque os vídeos, escolha a **Qualidade** e clique em **Adicionar à tabela**. Eles entram no fim da tabela da Biblioteca, prontos para baixar, com o `Referer` do player. Links que já estão na tabela não entram de novo.
+
+Com a qualidade limitada (por exemplo, 720p), entra a maior que não passe dela. Se o site entrega áudio e vídeo separados, o vídeo entra na melhor qualidade e o Studio avisa. Vídeos ao vivo entram como gravação: use **Parar e salvar** no download. Vídeo com DRM aparece com o aviso e não pode ser marcado. Para o YouTube, prefira colar o link na aba **YouTube e sites**.
+
 ## Montar o JSON com vídeos já baixados
 Botão **Montar JSON com vídeos baixados** (Biblioteca, Windows e Linux), para quando os MP4 já estão na pasta, mas sem a lista do curso, ou quando as aulas estão bloqueadas na plataforma:
 

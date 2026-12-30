@@ -279,6 +279,9 @@ class NetworkCapture {
     this.active = false;
     this.staleFrames = new Map();
     this.baseline = [];
+    this.listen(source);
+  }
+  listen(source) {
     source.on("request", (request) => this.onRequest(request));
     source.on("response", (response) => this.onResponse(response));
   }
@@ -773,6 +776,20 @@ async function openPage(tab, opts, url) {
   tab.fresh = true;
 }
 
+/** Endereço, tipo e cabeçalhos que o Studio precisa para baixar esta mídia. */
+async function mediaFields(page, chosen) {
+  if (chosen.embed) {
+    // A hospedagem confere só a página onde o player está; os cookies do curso não são dela.
+    const referer = /^https?:/.test(chosen.parent) ? chosen.parent : page.url();
+    // O YouTube o Studio reconhece pelo próprio endereço.
+    return { url: chosen.url, ...(chosen.kind === "pagina" && { tipo: "pagina", cabecalhos: pickHeaders({ referer }) }) };
+  }
+  let headers = {};
+  try { headers = await chosen.request.allHeaders(); } catch { headers = chosen.request.headers(); }
+  const cookies = cookieHeader(await page.context().cookies([chosen.url]));
+  return { url: chosen.url, tipo: chosen.kind, cabecalhos: pickHeaders(headers, cookies) };
+}
+
 /** tab.taken: playlists que esta aba já viu em outras aulas. */
 async function captureLesson(tab, opts, lesson, index) {
   const { page, capture, taken } = tab;
@@ -813,17 +830,8 @@ async function captureLesson(tab, opts, lesson, index) {
   // Todas as mídias desta aula (mestre, qualidades, player) ficam reservadas para não irem para a próxima.
   taken.push(...fresh.map((c) => c.url), chosen.url);
   if (isPlaylist(chosen) && hasDrm(await readBody(chosen))) { result.erro = PROTECTED; return result; }
-  if (chosen.embed) {
-    // A hospedagem confere só a página onde o player está; os cookies do curso não são dela.
-    const referer = /^https?:/.test(chosen.parent) ? chosen.parent : page.url();
-    // O YouTube o Studio reconhece pelo próprio endereço.
-    Object.assign(result, { url: chosen.url }, chosen.kind === "pagina" && { tipo: "pagina", cabecalhos: pickHeaders({ referer }) });
-    return result;
-  }
-  let headers = {};
-  try { headers = await chosen.request.allHeaders(); } catch { headers = chosen.request.headers(); }
-  const cookies = cookieHeader(await page.context().cookies([chosen.url]));
-  Object.assign(result, { url: chosen.url, tipo: chosen.kind, cabecalhos: pickHeaders(headers, cookies) });
+  Object.assign(result, await mediaFields(page, chosen));
+  if (chosen.embed) return result;
   if (isPlaylist(chosen) && ((await usesDrm(page)) || /SAMPLE-AES/i.test((await readBody(chosen)) || ""))) result.aviso = "o player usa DRM; o download pode não funcionar";
   const expiry = tokenExpiry(chosen.url);
   if (expiry) result.expira = expiry.toISOString();
@@ -1432,6 +1440,7 @@ async function launch(playwright, opts) {
       const name = tab === yours ? null : await tabClaim(tab); // a sua aba já foi marcada ao ser escolhida
       if (name) claim(name);
       await tab.route(MEDIA_URL, passThrough);
+      if (opts.detectar) return null; // é você quem assiste: vídeo e som continuam normais
       await tab.route(SEGMENT_URL, block);
       return tab.addInitScript(silenceMedia);
     };
@@ -1446,7 +1455,9 @@ async function launch(playwright, opts) {
     return { page, source: page, extras, newTab, close: async () => {
       const closing = Promise.all([...extras].map((tab) => tab.close().catch(() => {})));
       try {
-        if (yours && !page.isClosed()) {
+        if (yours && opts.detectar) {
+          if (!page.isClosed()) await page.unroute(MEDIA_URL, passThrough); // a aba fica onde você parou
+        } else if (yours && !page.isClosed()) {
           // Ao parar no meio, a captura ainda pode estar trocando de aula: daqui em diante só vale a volta.
           const goto = page.goto.bind(page);
           page.goto = page.reload = page.evaluate = async () => { throw new Error("captura encerrada"); };
@@ -1472,9 +1483,9 @@ async function launch(playwright, opts) {
   if (opts.navegador === "firefox") {
     await ensureFirefox(playwright);
     browserType = playwright.firefox;
-    options.firefoxUserPrefs = { "media.autoplay.default": 0, "media.volume_scale": "0.0" };
+    options.firefoxUserPrefs = { "media.autoplay.default": 0, ...(opts.detectar ? {} : { "media.volume_scale": "0.0" }) };
   } else {
-    options.args = ["--autoplay-policy=no-user-gesture-required", "--mute-audio"];
+    options.args = ["--autoplay-policy=no-user-gesture-required", ...(opts.detectar ? [] : ["--mute-audio"])];
     if (supportsOpenBrowser(opts.navegador) && !opts.executavel) options.channel = opts.navegador;
     else {
       const executable = opts.executavel || browserExecutable(opts.navegador);
@@ -1491,7 +1502,7 @@ async function launch(playwright, opts) {
   }
   // Interceptação limitada às playlists; não desabilita os controles de acesso.
   await context.route(MEDIA_URL, passThrough);
-  await context.route(SEGMENT_URL, block);
+  if (!opts.detectar) await context.route(SEGMENT_URL, block);
   const page = context.pages()[0] || (await context.newPage());
   const newTab = async () => { const tab = await context.newPage(); extras.add(tab); return tab; };
   return { page, source: context, extras, newTab, close: () => context.close() };
@@ -1510,6 +1521,7 @@ async function run(opts) {
   closeCapture = close;
   try {
     const capture = new NetworkCapture(page, source, extras);
+    if (opts.detectar) return await runDetect(opts, page, source, capture);
     log(`Abrindo ${opts.url}`);
     await page.goto(opts.url, { waitUntil: "domcontentloaded" });
     let listTimeout = opts.tempoLista ?? 30;
@@ -1588,6 +1600,179 @@ async function run(opts) {
   }
 }
 
+// ---------------------------------------------------------------- vídeos de uma página qualquer (--detectar)
+
+/** Linhas digitadas (ou enviadas pelo Studio) na entrada padrão durante a detecção. */
+const commands = [];
+let typed = "";
+
+/** O que uma playlist diz de si: qualidades, duração, ao vivo e DRM. */
+function playlistInfo(body, rawUrl) {
+  const info = { master: false, variantes: [], filhos: [], duracao: 0, aoVivo: false, drm: hasDrm(body) || /METHOD=SAMPLE-AES/i.test(body || "") };
+  if (!body) return info;
+  const resolve = (ref) => { try { return new URL(ref, rawUrl).href; } catch { return ""; } };
+  if (body.includes("<MPD")) {
+    info.aoVivo = /<MPD[^>]*\stype="dynamic"/.test(body);
+    const time = /mediaPresentationDuration="P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:([\d.]+)S)?"/.exec(body);
+    if (time) info.duracao = (+time[1] || 0) * 86400 + (+time[2] || 0) * 3600 + (+time[3] || 0) * 60 + (+time[4] || 0);
+    info.alturas = [...new Set([...body.matchAll(/<(?:Representation|AdaptationSet)\b[^>]*?\sheight="(\d+)"/g)].map((m) => +m[1]))].sort((a, b) => b - a);
+    return info;
+  }
+  if (!body.includes("#EXTM3U")) return info;
+  const lines = body.split(/\r?\n/).map((l) => l.trim());
+  info.master = body.includes("#EXT-X-STREAM-INF");
+  if (!info.master) {
+    info.duracao = lines.reduce((sum, l) => sum + (/^#EXTINF:/.test(l) ? parseFloat(l.slice(8)) || 0 : 0), 0);
+    info.aoVivo = info.duracao > 0 && !body.includes("#EXT-X-ENDLIST") && !/#EXT-X-PLAYLIST-TYPE:\s*VOD/i.test(body);
+    return info;
+  }
+  const audio = new Set(); // grupos com o áudio num arquivo à parte
+  for (const l of lines.filter((l) => l.startsWith("#EXT-X-MEDIA:"))) {
+    const uri = /[:,]URI="([^"]+)"/.exec(l), group = /GROUP-ID="([^"]*)"/.exec(l);
+    if (uri) info.filhos.push(resolve(uri[1]));
+    if (uri && group && /TYPE=AUDIO/.test(l)) audio.add(group[1]);
+  }
+  lines.forEach((l, i) => {
+    if (!l.startsWith("#EXT-X-STREAM-INF:")) return;
+    const uri = lines.slice(i + 1).find((n) => n && !n.startsWith("#"));
+    if (!uri) return;
+    const group = /[:,]AUDIO="([^"]*)"/.exec(l);
+    const url = resolve(uri);
+    info.filhos.push(url);
+    info.variantes.push({ url, altura: +(/RESOLUTION=\d+x(\d+)/i.exec(l) || [])[1] || 0, banda: +(/[:,]BANDWIDTH=(\d+)/.exec(l) || [])[1] || 0,
+      completa: !group || !audio.has(group[1]) });
+  });
+  info.alturas = [...new Set(info.variantes.map((v) => v.altura).filter(Boolean))].sort((a, b) => b - a);
+  return info;
+}
+
+/** Playlist da maior qualidade até o limite; null quando só a principal serve (sem limite, ou com o áudio num arquivo à parte). */
+function pickQuality(info, limit) {
+  if (!limit || !info?.variantes.length) return null;
+  const fits = info.variantes.filter((v) => v.altura && v.altura <= limit).sort((a, b) => b.altura - a.altura || b.banda - a.banda);
+  return fits[0]?.completa ? fits[0] : null;
+}
+
+/** Um item por vídeo: some a qualidade que já está numa playlist principal e o player que mostrou a própria playlist. */
+function visibleMedia(items) {
+  const children = items.flatMap((i) => i.info?.filhos || []);
+  const players = items.filter((i) => i.playlist && i.player).map((i) => i.player);
+  return items.filter((i) => !(i.playlist && !i.info?.master && children.some((c) => sameMediaPath(c, i.url))) && !(i.embed && players.includes(i.url)));
+}
+
+/** "usar 1,3 720" → { ids: [1, 3], altura: 720 }; null para o que não é uma escolha. */
+function parseChoice(line) {
+  const match = /^\s*(?:usar\s+)?(\d+(?:\s*,\s*\d+)*)(?:\s+(\d{3,4})p?)?\s*$/i.exec(line || "");
+  return match && { ids: [...new Set(match[1].split(",").map(Number))], altura: +match[2] || 0 };
+}
+
+const clock = (seconds) => {
+  const s = Math.round(seconds), pad = (n) => String(n).padStart(2, "0");
+  return `${pad(Math.floor(s / 3600))}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}`;
+};
+
+/** Você navega e reproduz; o Studio lista os vídeos que a página pedir e grava só os escolhidos. */
+async function runDetect(opts, page, source, capture) {
+  const items = [], tabs = new Set([page]);
+  let shown = "", closed = false, nextDrm = 0;
+  if (source === page) page.on("popup", (tab) => { tabs.add(tab); capture.listen(tab); }); // link que abre em outra aba
+  else source.on("page", (tab) => tabs.add(tab));
+  capture.reset();
+  log(`Abrindo ${opts.url}`);
+  const opening = page.goto(opts.url, { waitUntil: "domcontentloaded" }).then(() => null, (error) => {
+    // Site lento ou outra página aberta no meio: a escuta continua. Endereço que não abre: para.
+    if (/net::ERR_(?!ABORTED)|NS_ERROR_(?!ABORT)/.test(error.message)) return new Error(error.message.split("\n")[0].replace(/^page\.goto: /, ""));
+    return null;
+  });
+  emit({ tipo: "detectando" });
+  log("Reproduza o vídeo na janela do navegador. Cada vídeo encontrado entra na lista.");
+
+  const addItem = async (c) => {
+    let tab = page, frame = null;
+    try { frame = c.request.frame(); tab = frame.page(); } catch { /* service worker ou frame que já saiu */ }
+    const fields = await mediaFields(tab, c);
+    const known = items.find((i) => sameMediaPath(i.url, fields.url));
+    if (known) { Object.assign(known, fields, { candidate: c }); return; } // link renovado
+    let title = "", name = "";
+    try { title = (await heading(tab)) || courseFromTitle(await tab.title()); } catch { /* aba trocando de página */ }
+    try { name = decodeURIComponent(new URL(fields.url).pathname.split("/").pop()).replace(/\.\w+$/, ""); } catch { /* sem nome */ }
+    items.push({ ...fields, id: items.length + 1, titulo: (title || name || "Vídeo").replace(/\s+/g, " ").slice(0, 200), candidate: c, tab, frame,
+      embed: !!c.embed, playlist: isPlaylist(c), player: frame ? embedSource(frame.url())?.url : null, info: null, drm: false });
+  };
+  const scan = async () => {
+    for (const c of capture.candidates.filter((c) => !c.listed)) {
+      if (c.response && c.response.status() >= 400) { c.listed = true; continue; }
+      if (!c.embed && !c.response && now() - c.seen < 5) continue; // ainda sem resposta
+      c.listed = true;
+      await addItem(c);
+    }
+    for (const item of items.filter((i) => i.playlist && !i.info)) {
+      const body = await readBody(item.candidate);
+      if (body) item.info = playlistInfo(body, item.url);
+    }
+    if (now() > nextDrm) {
+      nextDrm = now() + 2;
+      for (const item of items.filter((i) => i.playlist && !i.drm && i.frame && !i.frame.isDetached())) {
+        try { item.drm = await item.frame.evaluate(() => [...document.querySelectorAll("video")].some((v) => !!v.mediaKeys)); } catch { /* frame saiu */ }
+      }
+    }
+  };
+  const list = () => visibleMedia(items).map((item) => {
+    const child = item.info?.master && items.find((i) => i.info && !i.info.master && item.info.variantes.some((v) => sameMediaPath(v.url, i.url)));
+    const info = child ? { ...item.info, duracao: child.info.duracao, aoVivo: child.info.aoVivo, drm: item.info.drm || child.info.drm } : item.info;
+    const size = item.candidate.response?.headers() || {};
+    return { id: item.id, titulo: item.titulo, formato: item.embed ? "player" : item.tipo, site: new URL(item.url).hostname, alturas: info?.alturas || [],
+      duracao: info?.duracao && !info.aoVivo ? clock(info.duracao) : "", aoVivo: !!info?.aoVivo, drm: item.drm || !!info?.drm,
+      bytes: item.tipo === "video" ? +(/\/(\d+)$/.exec(size["content-range"] || "") || [])[1] || +size["content-length"] || 0 : 0 };
+  });
+  const show = () => {
+    const found = list(), text = JSON.stringify(found);
+    if (text === shown) return;
+    shown = text;
+    emit({ tipo: "midias", itens: found });
+    if (!eventsOn) for (const m of found) log(`  ${m.id}. ${m.titulo} | ${m.formato} ${m.alturas.map((a) => a + "p").join(", ")} ${m.aoVivo ? "ao vivo" : m.duracao} | ${m.site}${m.drm ? " | " + PROTECTED : ""}`);
+  };
+
+  let failed = null;
+  opening.then((error) => { failed = error; });
+  for (;;) {
+    if (failed) { log(`A página não abriu: ${failed.message}`); return 1; }
+    if (!closed) {
+      if ([...tabs].every((tab) => tab.isClosed())) {
+        closed = true;
+        if (!visibleMedia(items).length) { log("O navegador foi fechado antes de aparecer um vídeo."); return 5; }
+        emit({ tipo: "fechado" });
+        log("O navegador foi fechado. Você ainda pode escolher os vídeos da lista.");
+      } else { await scan(); show(); }
+    }
+    const line = commands.shift();
+    if (line === undefined) { await sleep(300); continue; }
+    const choice = parseChoice(line);
+    if (!choice) { if (line.trim()) log('Digite "usar 1,3" com os números da lista.'); continue; }
+    const allowed = new Set(list().filter((m) => !m.drm).map((m) => m.id));
+    const chosen = choice.ids.filter((id) => allowed.has(id)).map((id) => items.find((i) => i.id === id));
+    if (!chosen.length) { log("Nenhum desses números pode ser baixado."); if (eventsOn) return 4; continue; }
+    const used = new Set();
+    let best = 0;
+    const aulas = chosen.map((item, i) => {
+      let titulo = item.titulo;
+      for (let n = 2; used.has(titulo); n++) titulo = `${item.titulo} (${n})`;
+      used.add(titulo);
+      const variant = pickQuality(item.info, choice.altura);
+      if (choice.altura && !variant && item.info?.alturas?.some((a) => a > choice.altura) && ++best) log(`${titulo}: este site não permite baixar só essa qualidade; vai a melhor.`);
+      const { duracao } = list().find((m) => m.id === item.id);
+      return { ordem: i + 1, titulo, url: variant?.url || item.url, tipo: item.tipo, cabecalhos: item.cabecalhos, duracao };
+    });
+    const course = opts.curso || aulas[0].titulo;
+    const out = opts.saida ? path.resolve(opts.saida) : path.join(process.cwd(), `${safeFileName(course)}.json`);
+    fs.writeFileSync(out, JSON.stringify(buildManifest(course, aulas, opts.formato), null, 2), "utf8");
+    const expiry = aulas.map((a) => tokenExpiry(a.url)).filter(Boolean).sort((a, b) => a - b)[0];
+    log(`${aulas.length} vídeo(s) em ${out}. O arquivo pode ter cookies e links com token: não compartilhe.`);
+    emit({ tipo: "fim", arquivo: out, ok: aulas.length, total: aulas.length, semLink: [], melhorQualidade: best, expira: expiry ? expiry.toISOString() : "" });
+    return 0;
+  }
+}
+
 const HELP = `Uso: node course-scraper.js <url> [opções]
 
 Captura a lista de aulas e os vídeos (HLS, DASH, arquivo direto ou player de hospedagem) de um curso e gera o JSON do Video Downloader Studio.
@@ -1618,6 +1803,8 @@ Captura a lista de aulas e os vídeos (HLS, DASH, arquivo direto ou player de ho
   --somente-lista          Só mostra a lista de aulas detectada, sem capturar links (com --saida, grava a lista em JSON)
   --catalogo               Lê só os nomes: as trilhas de um catálogo (ou de uma trilha) e as aulas de cada uma, mesmo bloqueadas,
                            sem abrir aulas nem capturar vídeos (com --saida, grava a lista em JSON; o módulo é a trilha)
+  --detectar               Lista os vídeos da página que você abrir e reproduzir, sem procurar aulas. Digite "usar 1,3" (ou
+                           "usar 1,3 720", para limitar a altura) e Enter para gravar os escolhidos no JSON
   --filtro TEXTO           Com --catalogo, só as trilhas com essas palavras no nome (ex.: "NLW 15")
   --eventos                Também escreve o progresso em linhas JSON (${EVENT_PREFIX}{...}), para o Studio
   --parar-pela-entrada     Para e encerra a aba da captura quando a entrada padrão fechar (usado pelo Studio)
@@ -1632,7 +1819,7 @@ function parseCli(argv) {
       headless: { type: "boolean" }, tempo: { type: "string" }, "tempo-lista": { type: "string" }, pausa: { type: "string" }, abas: { type: "string" },
       "seletor-aulas": { type: "string" }, "seletor-modulos": { type: "string" }, "expandir-modulos": { type: "boolean" },
       "titulo-da-pagina": { type: "boolean" }, "sem-modulos": { type: "boolean" }, formato: { type: "string" }, "somente-lista": { type: "boolean" },
-      catalogo: { type: "boolean" }, filtro: { type: "string" },
+      detectar: { type: "boolean" }, catalogo: { type: "boolean" }, filtro: { type: "string" },
       "navegador-aberto": { type: "boolean" }, "parar-pela-entrada": { type: "boolean" }, eventos: { type: "boolean" }, "so-esta-pagina": { type: "boolean" }, help: { type: "boolean", short: "h" },
     },
   });
@@ -1656,7 +1843,7 @@ function parseCli(argv) {
     headless: !!values.headless, tempo: number("tempo", 25), tempoLista: number("tempo-lista", undefined), pausa: number("pausa", 0.3), abas,
     seletorAulas: values["seletor-aulas"], seletorModulos: values["seletor-modulos"], expandirModulos: !!values["expandir-modulos"],
     tituloDaPagina: !!values["titulo-da-pagina"], formato: values.formato, somenteLista: !!values["somente-lista"], semModulos: !!values["sem-modulos"],
-    eventos: !!values.eventos, soEstaPagina: !!values["so-esta-pagina"], catalogo: !!values.catalogo, filtro: values.filtro,
+    eventos: !!values.eventos, soEstaPagina: !!values["so-esta-pagina"], catalogo: !!values.catalogo, detectar: !!values.detectar, filtro: values.filtro,
     navegadorAberto: !!values["navegador-aberto"] && supportsOpenBrowser(navegador), pararPelaEntrada: !!values["parar-pela-entrada"],
   };
 }
@@ -1671,7 +1858,14 @@ async function main(argv = process.argv.slice(2)) {
   }
   if (opts.help) { log(HELP); return 0; }
   eventsOn = !!opts.eventos;
-  if (!opts.pararPelaEntrada) return run(opts);
+  if (opts.detectar) process.stdin.setEncoding("utf8").on("data", (text) => {
+    const lines = (typed += text).split("\n");
+    typed = lines.pop();
+    commands.push(...lines);
+  });
+  if (!opts.pararPelaEntrada) {
+    try { return await run(opts); } finally { if (opts.detectar) process.stdin.destroy(); }
+  }
   const stop = async () => {
     try { if (closeCapture) await closeCapture(); } catch { /* navegador já fechou */ }
     process.exit(130);
@@ -1685,6 +1879,7 @@ module.exports = {
   mediaKind, directKind, embedSource, sameMediaPath, isMasterPlaylist, hasDrm, pickHeaders, cookieHeader, tokenExpiry, normalizeTitle,
   courseFromTitle, parseRange, buildManifest, cleanModules, safeFileName, parseCli, main, EVENT_PREFIX, pageModule, sameCourse, moduleKey, orderModules,
   trackName, filterCards, userDataDir, activePort, openBrowsers, sameSite, tabRank, claim, release, othersCapturing, freeProfile, courseModules, repeatedMedia, browserExecutable, defaultProfile, supportsOpenBrowser,
+  playlistInfo, pickQuality, visibleMedia, parseChoice,
 };
 
 if (require.main === module) {

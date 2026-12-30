@@ -169,7 +169,7 @@ public sealed partial class StudioWindow : Window
     private readonly int windowNumber=1;
     private readonly List<StudioWindow> extraWindows=[];
     private StudioWindow Main=>primary??this;
-    private bool Working=>operation!=null||youtube.IsBusy||captureDialog?.IsRunning==true||reading;
+    private bool Working=>operation!=null||youtube.IsBusy||captureDialog?.IsRunning==true||detectDialog?.IsRunning==true||reading;
     private StudioWindow? BusyExtraWindow=>extraWindows.FirstOrDefault(w=>w.Working);
     private StudioWindow OpenExtraWindow(StudioWindow source)
     {
@@ -432,10 +432,10 @@ public sealed partial class StudioWindow : Window
         Closing += (_, e) => {
             if(updateOperation!=null){updateOperation.Cancel();e.Cancel=true;return;}
             if(operation!=null){e.Cancel=true;if(pendingInstall==null)operation.Cancel();status.Text="Finalize a operação antes de fechar.";return;}
-            if(reading||captureDialog?.IsRunning==true)
+            if(reading||captureDialog?.IsRunning==true||detectDialog?.IsRunning==true)
             {
                 e.Cancel=true;status.Text=ExtraWindows.CaptureRunning;
-                if(OwnedWindows.FirstOrDefault(w=>w is CaptureDialog or TracksDialog) is {} site)WindowFocus.BringToFront(site);
+                if(OwnedWindows.FirstOrDefault(w=>w is CaptureDialog or DetectDialog or TracksDialog) is {} site)WindowFocus.BringToFront(site);
                 return;
             }
             if(primary!=null)
@@ -525,8 +525,10 @@ public sealed partial class StudioWindow : Window
             Opened+=(_,_)=>{ShowReceivedLists(NativeInbox.Count());inboxTimer.Start();};
             Closed+=(_,_)=>inboxTimer.Stop();
         }
+        var detect=ActionButton(MediaDetection.ButtonLabel,DetectVideos);ToolTip.SetTip(detect,MediaDetection.ButtonTip);
         var actionRow = new WrapPanel { Children = {
             ActionButton("Capturar curso pelo navegador", CaptureCourse),
+            detect,
             ActionButton(CourseTracks.ButtonLabel, BuildFromTracks),
             ActionButton("Importar TXT / CSV / JSON", ImportFile),
             receivedLists,
@@ -826,7 +828,7 @@ public sealed partial class StudioWindow : Window
     private Task CaptureCourse()=>CaptureCourse(false);
     private async Task CaptureCourse(bool listOnly)
     {
-        if(captureDialog!=null){WindowFocus.BringToFront(captureDialog);return;}
+        if(ShowOpenCapture())return;
         // Janela não modal: o Studio continua livre (mover, redimensionar, olhar a tabela) enquanto o navegador captura.
         var dialog=captureDialog=new CaptureDialog(InstalledVersion,RemoveDuplicates,root.Text??"",direct.IsChecked==true,rows.Count>0,listOnly);
         var closed=new TaskCompletionSource();
@@ -855,9 +857,44 @@ public sealed partial class StudioWindow : Window
         SetManifest(result.Manifest);
         status.Text=result.Summary+CourseJson.SaveAndDescribe(()=>Snapshot(),Root,direct.IsChecked==true);
     }
+    /// <summary>Já há uma captura ou uma detecção nesta janela: traz para a frente em vez de abrir outra.</summary>
+    private bool ShowOpenCapture()
+    {
+        if(((Window?)captureDialog??detectDialog) is not {} open)return false;
+        WindowFocus.BringToFront(open);return true;
+    }
+    private DetectDialog? detectDialog;
+    private async Task DetectVideos()
+    {
+        if(ShowOpenCapture())return;
+        var dialog=detectDialog=new DetectDialog(InstalledVersion);
+        if((Screens.ScreenFromWindow(this)??Screens.Primary) is {Scaling:>0} screen)dialog.Fit(screen.WorkingArea.Width/screen.Scaling,screen.WorkingArea.Height/screen.Scaling-40); // 40: barra de título
+        var closed=new TaskCompletionSource();
+        dialog.Closed+=(_,_)=>closed.TrySetResult();
+        WindowFocus.Track(this);
+        dialog.Show(this);
+        try{await closed.Task;}finally{detectDialog=null;}
+        WindowFocus.BringToFront(this);
+        if(dialog.Result is {} result)AddDetected(result);
+    }
+    /// <summary>Os vídeos entram no fim da tabela; o que já estava nela continua.</summary>
+    private void AddDetected(CaptureResult result)
+    {
+        if(operation!=null){status.Text="Vídeos descartados: há uma operação em andamento. Detecte de novo quando ela terminar.";return;}
+        var found=result.Manifest.Aulas;
+        var lessons=MediaDetection.NewLessons(rows.Select(r=>r.Lesson).ToList(),found);
+        if(rows.Count==0)SetManifest(result.Manifest with{Curso=string.IsNullOrWhiteSpace(course.Text)?result.Manifest.Curso:course.Text.Trim(),Modulo=module.Text,Aulas=lessons});
+        else if(lessons.Count>0)
+        {
+            localLibraryLoaded=false; // a tabela agora tem o que baixar: trocar de pasta não pode esvaziá-la
+            foreach(var lesson in lessons)rows.Add(new(lesson));
+            Refresh();if(!Program.VerifyUi)ScanDestination();
+        }
+        status.Text=MediaDetection.Summary(lessons.Count,found.Count-lessons.Count,result.Expires,result.BestOnly);
+    }
     private async Task BuildFromTracks()
     {
-        if(captureDialog!=null){WindowFocus.BringToFront(captureDialog);return;}
+        if(ShowOpenCapture())return;
         var (folder,_,videos)=LocalLibrary.Discover(Root(),course.Text,direct.IsChecked==true,subfolders:true);
         if(videos.Count==0){status.Text=CourseTracks.NoVideos;return;}
         videos=videos.Select(v=>v with{Lesson=v.Lesson with{Url=history.Read(v.Path)??""}}).ToList();
@@ -1491,6 +1528,61 @@ public sealed partial class StudioWindow : Window
         }
         Console.WriteLine("PASS: downloaded videos listed in the chosen track sequence, with a JSON that reopens them");
     }
+    /// <summary>Janela de detecção alinhada; os vídeos entram no fim da tabela, sem repetir nem apagar o que já estava nela.</summary>
+    private void VerifyDetect()
+    {
+        void Require(bool ok,string message){if(!ok)throw new InvalidOperationException("Detected: "+message);}
+        var (oldCourse,oldModule,before,local,folder)=(course.Text,module.Text,rows.ToList(),localLibraryLoaded,lastLocalFolder);
+        try
+        {
+            CaptureResult Found(params string[] names)=>new(new("Vídeos de site.com",null,names.Select((n,i)=>new Lesson(i+1,n,$"https://site.com/{n}.m3u8")).ToList()),names.Length,names.Length,[],null);
+            rows.Clear();course.Text="";module.Text="";
+            AddDetected(Found("a","b"));
+            Require(course.Text=="Vídeos de site.com"&&rows.Select(r=>(r.Order,r.Title)).SequenceEqual([(1,"a"),(2,"b")]),"empty table");
+            localLibraryLoaded=true;
+            AddDetected(Found("b","c"));
+            Require(rows.Select(r=>(r.Order,r.Title)).SequenceEqual([(1,"a"),(2,"b"),(3,"c")])&&!localLibraryLoaded,"appended");
+            Require(status.Text=="1 vídeo adicionado à tabela. 1 já estava nela.","summary: "+status.Text);
+            _=DetectVideos();var dialog=detectDialog;_=DetectVideos();_=CaptureCourse();
+            Require(dialog!=null&&detectDialog==dialog&&captureDialog==null,"a second window opened");
+            dialog!.Close();Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Require(detectDialog==null,"closed window still tracked");
+            foreach(var size in new[]{"normal","mínimo","tela baixa"})
+            {
+                dialog=new DetectDialog(InstalledVersion);
+                if(size=="mínimo")(dialog.Width,dialog.Height)=(dialog.MinWidth,dialog.MinHeight);
+                if(size=="tela baixa")dialog.Fit(800,480);
+                var (width,height)=(dialog.Width,dialog.Height);
+                dialog.Show(this);
+                dialog.List.Merge([new(1,"Aula de violão","hls","cdn.site.com",[1080,720],"00:12:30",false,false,0),new(2,"Transmissão","hls","site.com",[720],"",true,false,0),new(3,"Protegido","dash","site.com",[],"",false,true,0)]);
+                foreach(var video in dialog.List.Videos)video.Marcado=true;
+                Require(dialog.List.Marked.SequenceEqual([1,2])&&!dialog.CanAdd,"DRM video marked or add enabled without a page");
+                for(var i=0;i<10;i++){Avalonia.Threading.Dispatcher.UIThread.RunJobs();Thread.Sleep(20);}
+                dialog.UpdateLayout();
+                Require(Math.Abs(dialog.Bounds.Width-width)<=1&&Math.Abs(dialog.Bounds.Height-height)<=1,$"wrong size: {dialog.Bounds}");
+                foreach(var line in size=="tela baixa"?dialog.Lines[^1..]:dialog.Lines)
+                {
+                    var boxes=line.Select(c=>new Rect(c.TranslatePoint(new Point(),dialog)!.Value,c.Bounds.Size)).ToList();
+                    Require(boxes.All(b=>Math.Abs(b.Top-boxes[0].Top)<1&&Math.Abs(b.Height-boxes[0].Height)<1&&b.Right<=dialog.Bounds.Width-19&&b.Bottom<=dialog.Bounds.Height-19),"misaligned or clipped controls: "+string.Join(" | ",boxes));
+                }
+                Require(dialog.Grid.Bounds.Height>=MediaDetection.MinimumList,$"list collapsed at {width}x{height}: {dialog.Grid.Bounds}");
+                var shots=Environment.GetEnvironmentVariable("COURSE_STUDIO_TEST_SCREENSHOTS");
+                if(!string.IsNullOrWhiteSpace(shots))
+                {
+                    Directory.CreateDirectory(shots);
+                    using var bitmap=new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize((int)dialog.Bounds.Width,(int)dialog.Bounds.Height),new Vector(96,96));
+                    bitmap.Render(dialog);bitmap.Save(Path.Combine(shots,$"linux-detect-{width:0}.png"));
+                }
+                dialog.Close();
+            }
+        }
+        finally
+        {
+            course.Text=oldCourse;module.Text=oldModule;rows.Clear();foreach(var row in before)rows.Add(row);
+            (localLibraryLoaded,lastLocalFolder)=(local,folder);Refresh();
+        }
+        Console.WriteLine("PASS: detected videos are added to the end of the table");
+    }
     /// <summary>Sem lista o botão some; com lista ele abre a prévia, e importar leva as aulas para a tabela.</summary>
     private void VerifyReceivedLists()
     {
@@ -1847,7 +1939,7 @@ public sealed partial class StudioWindow : Window
         }
         VerifyUpdateNotice();
         VerifySavedTable();
-        VerifyTracks();
+        VerifyTracks();VerifyDetect();
         VerifyExtraWindow();
         Console.WriteLine("PASS: rounded selected tabs without underline in light/dark themes, spaced controls");
         youtube.VerifyPersistence();youtube.VerifyCleanupUi();youtube.VerifyPlaylistUi();youtube.VerifyUploadUi();

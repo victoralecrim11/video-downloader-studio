@@ -856,3 +856,93 @@ test("catálogo: páginas de curso de outras plataformas", { skip: !hasPlaywrigh
   assert.deepEqual([...new Set(all.map((a) => a[0]))], ["Curso de react - Introdução", "Curso de react - Hooks", "Curso de react - Rotas", "Curso de java - Módulo 1 - Básico", "Curso de java - Módulo 2 - Objetos"]);
   assert.equal(await cs.main([`http://127.0.0.1:${site.address().port}/curso-vazio`, ...rest, "--tempo-lista", "4"]), 3);
 });
+
+const MASTER = `#EXTM3U
+#EXT-X-STREAM-INF:BANDWIDTH=900000,RESOLUTION=1280x720
+720/v.m3u8?t=1
+#EXT-X-STREAM-INF:BANDWIDTH=300000,RESOLUTION=640x360
+360/v.m3u8?t=1
+`;
+const VOD = "#EXTM3U\n#EXT-X-TARGETDURATION:60\n#EXTINF:60,\na.ts\n#EXTINF:5.4,\nb.ts\n#EXT-X-ENDLIST\n";
+
+test("detecção: qualidades, duração, ao vivo e DRM de uma playlist", () => {
+  const master = cs.playlistInfo(MASTER, "https://cdn.test/x/master.m3u8");
+  assert.deepEqual([master.master, master.alturas, master.variantes.map((v) => v.url)], [true, [720, 360], ["https://cdn.test/x/720/v.m3u8?t=1", "https://cdn.test/x/360/v.m3u8?t=1"]]);
+  assert.equal(cs.pickQuality(master, 0), null);
+  assert.equal(cs.pickQuality(master, 480).altura, 360);
+  assert.equal(cs.pickQuality(master, 1080).altura, 720);
+  assert.equal(cs.pickQuality(master, 240), null); // nada tão baixo: vai a principal
+  // Com o áudio num arquivo à parte, a qualidade sozinha sairia muda.
+  const split = cs.playlistInfo('#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="pt",URI="audio.m3u8"\n#EXT-X-STREAM-INF:BANDWIDTH=9,RESOLUTION=1x360,AUDIO="a"\nv.m3u8\n', "https://cdn.test/m.m3u8");
+  assert.equal(cs.pickQuality(split, 360), null);
+  assert.deepEqual(split.filhos, ["https://cdn.test/audio.m3u8", "https://cdn.test/v.m3u8"]);
+  const vod = cs.playlistInfo(VOD, "https://cdn.test/v.m3u8");
+  assert.deepEqual([vod.master, vod.aoVivo, Math.round(vod.duracao), vod.drm], [false, false, 65, false]);
+  assert.equal(cs.playlistInfo(VOD.replace("#EXT-X-ENDLIST\n", ""), "https://cdn.test/v.m3u8").aoVivo, true);
+  const dash = cs.playlistInfo('<MPD type="static" mediaPresentationDuration="PT1H2M3.5S"><Representation id="1" height="720"/><Representation id="2" height="1080"/></MPD>', "https://cdn.test/m.mpd");
+  assert.deepEqual([dash.duracao, dash.alturas, dash.aoVivo], [3723.5, [1080, 720], false]);
+  assert.equal(cs.playlistInfo("#EXTM3U\n#EXT-X-KEY:METHOD=SAMPLE-AES,URI=\"x\"\n", "https://cdn.test/v.m3u8").drm, true);
+  // A qualidade que o player abriu e o iframe que mostrou a playlist não viram itens repetidos.
+  const items = [{ url: "https://cdn.test/x/master.m3u8", playlist: true, info: master, player: "https://www.loom.com/embed/1" },
+    { url: "https://cdn.test/x/720/v.m3u8?t=2", playlist: true, info: vod }, { url: "https://www.loom.com/embed/1", embed: true }, { url: "https://player.vimeo.com/video/2", embed: true }];
+  assert.deepEqual(cs.visibleMedia(items).map((i) => items.indexOf(i)), [0, 3]);
+});
+
+test("detecção: escolha digitada", () => {
+  assert.deepEqual(cs.parseChoice("usar 1, 3 720"), { ids: [1, 3], altura: 720 });
+  assert.deepEqual(cs.parseChoice("2,2\r"), { ids: [2], altura: 0 });
+  for (const bad of ["", "usar", "x 1", "1;2", undefined]) assert.equal(cs.parseChoice(bad), null);
+});
+
+test("ponta a ponta: detectar vídeos de uma página e gravar só os escolhidos", { skip: !hasPlaywright() && "playwright-core não instalado" }, async (t) => {
+  const cdn = await listen((req, res) => {
+    const file = req.url.split("?")[0];
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    res.setHeader("Content-Type", file.endsWith(".mp4") ? "video/mp4" : "application/vnd.apple.mpegurl");
+    res.end(file.endsWith("master.m3u8") ? MASTER : file === "/drm.m3u8" ? '#EXTM3U\n#EXT-X-KEY:METHOD=SAMPLE-AES,URI="skd://x"\n#EXTINF:1,\na.ts\n#EXT-X-ENDLIST\n' : file.endsWith(".mp4") ? "x" : VOD);
+  });
+  const media = `http://localhost:${cdn.address().port}`;
+  const site = await listen((req, res) => {
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("Set-Cookie", "sessao=abc; Path=/");
+    res.end(req.url === "/" ? `<title>Início | Site</title><h1>Aula de violão</h1><script>(async()=>{for(const u of ["/master.m3u8?expires=1999999999","/720/v.m3u8?t=9","/drm.m3u8"])await fetch("${media}"+u);setTimeout(()=>location="/dois",2500)})()</script>`
+      : `<title>Aula de violão</title><video src="${media}/direto.mp4" autoplay muted></video>`);
+  });
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "detectar-")), out = path.join(tmp, "c.json");
+  t.after(() => { site.close(); cdn.close(); fs.rmSync(tmp, { recursive: true, force: true }); });
+  const args = [path.join(__dirname, "course-scraper.js"), `http://127.0.0.1:${site.address().port}/`, "--detectar", "--headless", "--eventos", "--parar-pela-entrada", "--saida", out];
+  if (chromium) args.push("--navegador", "chromium", "--executavel", chromium);
+  const start = (profile) => {
+    const child = require("node:child_process").spawn(process.execPath, [...args, "--perfil", path.join(tmp, profile)]), events = [];
+    let text = "";
+    child.stdout.setEncoding("utf8").on("data", (d) => {
+      const lines = (text += d).split("\n"); text = lines.pop();
+      for (const l of lines) if (l.startsWith(cs.EVENT_PREFIX)) events.push(JSON.parse(l.slice(cs.EVENT_PREFIX.length)));
+    });
+    return { child, events, exit: new Promise((r) => child.on("exit", r)), items: () => events.filter((e) => e.tipo === "midias").at(-1)?.itens || [] };
+  };
+  const wait = async (check) => { for (let i = 0; i < 100 && !check(); i++) await new Promise((r) => setTimeout(r, 200)); assert.ok(check(), "tempo esgotado"); };
+  const run = start("a");
+  t.after(() => run.child.kill());
+  await wait(() => run.items().length === 3); // a lista continua depois de trocar de página
+  assert.deepEqual(run.items().map((m) => [m.id, m.titulo, m.formato, m.alturas, m.duracao, m.drm, m.site]).filter((m) => m[2] === "hls"), [
+    [1, "Aula de violão", "hls", [720, 360], "00:01:05", false, "localhost"], [3, "Aula de violão", "hls", [], "00:00:01", true, "localhost"]]);
+  const direct = run.items().find((m) => m.formato === "video");
+  assert.ok(!JSON.stringify(run.events).includes("expires=") && !JSON.stringify(run.events).includes("sessao")); // sem links nem cookies nos eventos
+  run.child.stdin.write("bobagem\nusar 1,3," + direct.id + " 480\n"); // o 3, protegido, fica de fora
+  assert.equal(await run.exit, 0);
+  const { curso, aulas } = JSON.parse(fs.readFileSync(out, "utf8"));
+  assert.equal(curso, "Aula de violão");
+  assert.deepEqual(aulas.map((a) => [a.ordem, a.titulo, a.url, a.tipo]), [
+    [1, "Aula de violão", `${media}/360/v.m3u8?t=1`, "hls"], [2, "Aula de violão (2)", `${media}/direto.mp4`, "video"]]);
+  assert.match(aulas[0].cabecalhos.Referer, /^http:\/\/127\.0\.0\.1/);
+  assert.deepEqual([run.events.at(-1).tipo, run.events.at(-1).ok], ["fim", 2]);
+
+  fs.rmSync(out);
+  const stopped = start("b"), denied = start("c");
+  await wait(() => stopped.items().length > 1 && denied.items().length > 1);
+  stopped.child.stdin.end(); // Parar no Studio: encerra sem gravar
+  denied.child.stdin.write("usar 3\n"); // só o protegido por DRM
+  assert.deepEqual([await stopped.exit, await denied.exit], [130, 4]);
+  assert.ok(!fs.existsSync(out));
+});

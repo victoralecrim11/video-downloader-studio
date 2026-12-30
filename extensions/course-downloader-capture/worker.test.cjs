@@ -13,7 +13,7 @@ function fixture(local={},session={session:structuredClone(sessionValue),items:[
  const ctx=vm.createContext({chrome,URL,console,TextEncoder,btoa,...(firefox?{browser:chrome}:{importScripts:(...files)=>{for(const f of files)vm.runInContext(fs.readFileSync(path.join(__dirname,f),"utf8"),ctx);}})});
  if(firefox)for(const f of ["network-diagnostics.js","media-types.js","course-structure.js"])vm.runInContext(fs.readFileSync(path.join(__dirname,f),"utf8"),ctx);
  vm.runInContext(fs.readFileSync(path.join(__dirname,"worker.js"),"utf8"),ctx);
- return {local,session,downloads,chrome,async emit(url,tabId=17,statusCode=200,initiator="https://example.test",extra={}){listener({url,tabId,statusCode,initiator,...extra});await vm.runInContext("chain",ctx);},sendHeaders(details){sendListener(details);},async send(action,fields={}){return new Promise(resolve=>receive({action,...fields},{id:"test"},resolve));},async closeTab(){removed(17);await vm.runInContext("chain",ctx);}};
+ return {ctx,local,session,downloads,chrome,async emit(url,tabId=17,statusCode=200,initiator="https://example.test",extra={}){listener({url,tabId,statusCode,initiator,...extra});await vm.runInContext("chain",ctx);},sendHeaders(details){sendListener(details);},async send(action,fields={}){return new Promise(resolve=>receive({action,...fields},{id:"test"},resolve));},async closeTab(){removed(17);await vm.runInContext("chain",ctx);}};
 }
 const first="https://media.example.test/playlist.m3u8";
 const second="https://example.test/other.m3u8";
@@ -276,4 +276,24 @@ test("exporting with nothing captured explains that the structure alone has no v
  await f.send("structure",{value:{curso:"Curso",source:"lista",aulas:[{ordem:1,titulo:"Aula A"},{ordem:2,titulo:"Aula B"}]}});
  r=await f.send("export",{format:"txt"});assert.match(r.error,/estrutura lida só tem os títulos/);
  assert.equal(f.downloads.length,0);
+});
+test("automatic detection stays off by default, then lists each video once with its qualities",async()=>{
+ const f=fixture({},{}),listed=()=>f.session["detected:17"]?.items||[];
+ const settled=()=>vm.runInContext("detectChain",f.ctx);
+ const badges=[];f.chrome.action={setBadgeText:async b=>{badges.push(b.text);}};
+ f.chrome.runtime.getURL=p=>"chrome-extension://test/"+p;f.ctx.AbortSignal=AbortSignal;
+ const master="https://cdn.example.test/v/master.m3u8";
+ f.ctx.fetch=async url=>({ok:true,url,text:async()=>"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360\n360.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=3000000,RESOLUTION=1280x720\n720.m3u8\n"});
+ await f.emit(master+"?t=1");await settled();
+ assert.equal(listed().length,0);
+ f.local.autoDetect=true;
+ await f.emit(master+"?t=1");await f.emit(master+"?t=2");await f.emit("https://cdn.example.test/v/720.m3u8");
+ await f.emit(master,17,403);await f.emit(master,-1);await settled();
+ assert.equal(listed()[0].url,master+"?t=2","a renewed token replaces the address, it is not another video");
+ assert.equal(listed()[0].qualities.map(q=>q.label).join(),"720p,360p");
+ assert.equal(badges.at(-1),"1","the quality playlist belongs to the master");
+ // The course capture of the same tab has its own list and scope.
+ assert.equal(f.local[KEY],undefined);
+ await f.emit("https://example.test/other-page",17,200,null,{type:"main_frame"});await settled();
+ assert.equal(listed().length,0);assert.equal(badges.at(-1),"");
 });
