@@ -388,6 +388,7 @@ public partial class YouTubePanel : UserControl
             await AcceptCredential(credential,store,saved.ChannelId,operation.Token);
         }
         catch(OperationCanceledException){if(service==null)Channel.Text="Sessão não confirmada";Status.Text="Restauração cancelada ou sem resposta. Tente Conectar com Google novamente; se a autorização expirou, use Renovar permissões."+StillConnected();}
+        catch(Exception ex) when(LinuxSecrets.Explain(ex) is { } vault){if(service==null)Channel.Text="Sessão não confirmada";Status.Text=vault+(LinuxSecrets.IsLost(ex)?" Clique em Conectar com Google para resolver.":"")+StillConnected();}
         catch(Exception ex){if(service==null)Channel.Text="Sessão não confirmada";Status.Text=(ex is Google.Apis.Auth.OAuth2.Responses.TokenResponseException?"Autorização expirada ou revogada. Use Renovar permissões, sem importar o JSON novamente.":"Não foi possível restaurar a sessão. Confira conexão ou reconecte. A fila local foi preservada.")+StillConnected();}
         finally{restoring=false;operation.Dispose();operation=null;Busy(false);RefreshCounters();}
     }
@@ -450,7 +451,7 @@ public partial class YouTubePanel : UserControl
             SavedAccounts.ItemsSource=ProtectedOAuthStore.Accounts(disk).Select(a=>new AccountChoice(a.ChannelId,ChannelName.Label(a.Title,a.Handle,a.ChannelId))).OrderBy(a=>a.Label).ToList();
             SavedAccounts.SelectedValue=select??(string.IsNullOrEmpty(channelId)?ProtectedOAuthStore.Load(disk)?.ChannelId:channelId);
         }
-        catch{Status.Text="Não foi possível ler as contas salvas. As filas foram preservadas.";}
+        catch(Exception ex){Status.Text=LinuxSecrets.Explain(ex)??"Não foi possível ler as contas salvas. As filas foram preservadas.";}
     }
     // Canal escolhido na lista que ainda não é o canal conectado.
     private string? PendingChannel=>SavedAccounts.SelectedValue is string id&&(service==null||id!=channelId)?id:null;
@@ -486,7 +487,7 @@ public partial class YouTubePanel : UserControl
             var saved=ProtectedOAuthStore.Load(disk);
             if(saved!=null){await RestoreConnection(saved);return;}
         }
-        catch{Status.Text="Não foi possível ler a sessão protegida. A fila foi preservada.";return;}
+        catch(Exception ex){if(!await StartVaultOver(ex)||DesktopOAuthConfig.Bundled(typeof(YouTubePanel).Assembly)==null)return;}
         await BeginAuthorization(false);
     }
     private async void AddAccountClick(object sender,RoutedEventArgs e)=>await BeginAuthorization(false);
@@ -503,7 +504,27 @@ public partial class YouTubePanel : UserControl
             if(config==null){Status.Text="Configure o cliente OAuth uma única vez em Configurar OAuth (.json).";return;}
             await AuthorizeNew(new ClientSecrets{ClientId=config.ClientId,ClientSecret=config.ClientSecret},renew,expected);
         }
-        catch{Status.Text="Não foi possível ler a configuração protegida. Confira o cofre ou configure o cliente OAuth.";}
+        catch(Exception ex)
+        {
+            if(!await StartVaultOver(ex))return;
+            var bundled=DesktopOAuthConfig.Bundled(typeof(YouTubePanel).Assembly);
+            if(bundled!=null)await AuthorizeNew(new ClientSecrets{ClientId=bundled.ClientId,ClientSecret=bundled.ClientSecret},true,null);
+        }
+    }
+    /// <summary>Explica por que o cofre não abriu. Se a chave se perdeu, oferece recomeçar, guardando os arquivos antigos.</summary>
+    private async Task<bool> StartVaultOver(Exception cause)
+    {
+        Status.Text=LinuxSecrets.Explain(cause)??(cause is IOException?cause.Message:"Não foi possível ler a configuração protegida. Confira o cofre do sistema.");
+        if(!LinuxSecrets.IsLost(cause))return false;
+        if(!await Confirm(Status.Text+" Isso costuma acontecer depois de reinstalar o sistema ou trocar o chaveiro.\n\nPara conectar de novo, o Studio precisa recomeçar as contas, as filas do YouTube, a tabela guardada e o histórico que não abrem mais. Os vídeos não mudam, e os arquivos antigos vão para uma pasta separada, sem apagar nada.","Recomeçar contas salvas",null,"Recomeçar"))return false;
+        try
+        {
+            var aside=await Task.Run(LinuxSecrets.SetAsideUnreadable);
+            RefreshAccounts();if(service==null)Channel.Text="Nenhuma conta conectada";
+            Status.Text="Pronto. Clique em Configurar OAuth (.json), escolha o arquivo do Google Cloud e autorize a conta. Os arquivos antigos ficaram em "+aside;
+            return true;
+        }
+        catch(Exception ex){Status.Text="Não foi possível recomeçar as contas: "+(LinuxSecrets.Explain(ex)??ex.Message);return false;}
     }
     private async void ConfigureOAuthClick(object sender,RoutedEventArgs e)
     {
@@ -515,7 +536,12 @@ public partial class YouTubePanel : UserControl
             using var stream=File.OpenRead(paths[0]);
             if(stream.Length>65536)throw new FormatException("Arquivo OAuth muito grande.");
             var config=DesktopOAuthConfig.Parse(stream);
-            ProtectedOAuthStore.SaveClient(disk,config);
+            try{ProtectedOAuthStore.SaveClient(disk,config);ProtectedOAuthStore.Accounts(disk);}
+            catch(Exception ex) when(ex is not UnauthorizedAccessException)
+            {
+                if(!await StartVaultOver(ex))return;
+                ProtectedOAuthStore.SaveClient(disk,config);
+            }
             await AuthorizeNew(new ClientSecrets{ClientId=config.ClientId,ClientSecret=config.ClientSecret},true,null);
         }
         catch{Status.Text="Não foi possível salvar a configuração OAuth desktop. Confira o JSON e o armazenamento protegido.";}
@@ -539,7 +565,7 @@ public partial class YouTubePanel : UserControl
             Status.Text="Verificando o cofre Linux. Desbloqueie a carteira se solicitado.";
             try{await Task.Run(()=>LinuxSecrets.Protect([]),operation.Token);}
             catch(OperationCanceledException){throw;}
-            catch{Status.Text="Cofre Linux indisponível. Desbloqueie KWallet/Secret Service e confira secret-tool. Nenhuma credencial foi salva.";return;}
+            catch(Exception ex){Status.Text=(LinuxSecrets.Explain(ex)??(ex is IOException?ex.Message:"Cofre Linux indisponível. Desbloqueie KWallet/Secret Service."))+" Nenhuma credencial foi salva.";return;}
             operation.Token.ThrowIfCancellationRequested();
             Persist();
             Status.Text="Autorize sua conta Google no navegador e retorne ao Studio.";

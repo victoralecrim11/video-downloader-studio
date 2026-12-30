@@ -37,6 +37,11 @@ internal static class Program
             }
             catch(Exception ex){Console.Error.WriteLine(ex.Message);return 1;}
         }
+        if(args.Contains("--verify-vault",StringComparer.Ordinal))
+        {
+            try{LinuxSecrets.VerifyVault();return 0;}
+            catch(Exception ex){Console.Error.WriteLine(ex.Message);return 1;}
+        }
         VerifyUi = args.Contains("--verify-ui");
         using var single=new Mutex(true,"CourseDownloaderStudio.Avalonia.UI",out var first);
         if(!first&&!VerifyUi){Console.Error.WriteLine("Studio já está aberto.");return 1;}
