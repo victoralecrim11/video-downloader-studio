@@ -187,6 +187,7 @@ video-downloader-studio/
 | [Studio](docs/COURSE-STUDIO.md) | Importação, downloads, módulos, edição e compilação. |
 | [Extensão](docs/BROWSER-EXTENSION.md) | Instalação, permissões, Native Messaging e diagnóstico. |
 | [Course Scraper (Node)](tools/course-scraper/README.md) | Usado pelo botão **Capturar curso pelo navegador** e também pelo terminal: Playwright lê a lista de aulas e captura a playlist de cada aula, gerando o JSON de importação. |
+| [Configurar o login Google](docs/GOOGLE-OAUTH.md) | Primeiro uso: criar o cliente OAuth, baixar o JSON e conectar as contas. |
 | [YouTube Studio](docs/YOUTUBE-INTEGRATION.md) | OAuth, fila persistente, playlists, limites e recuperação. |
 | [Linux / CachyOS](docs/LINUX.md) | Edição Avalonia, dependências e limitações. |
 | [Repositórios Linux](docs/LINUX-REPOSITORIES.md) | Instalar e atualizar por pacman, apt ou dnf. |
@@ -203,6 +204,6 @@ O Video Downloader Studio possui uma solução própria, desenvolvida a partir d
 
 ### Atualizações e login Google
 
-O login reutiliza a configuração OAuth protegida; o atualizador consulta as versões oficiais e baixa o pacote compatível após confirmação. Em instalações por pacote no Linux, o botão **Copiar comando de atualização** copia o comando do terminal (pacman, apt ou dnf). Consulte [Atualizações e OAuth](docs/UPDATES.md) para configuração inicial e publicação de releases.
+O login reutiliza a configuração OAuth protegida; o atualizador consulta as versões oficiais e baixa o pacote compatível após confirmação. Em instalações por pacote no Linux, o botão **Copiar comando de atualização** copia o comando do terminal (pacman, apt ou dnf). Na primeira vez, siga [Configurar o login Google](docs/GOOGLE-OAUTH.md). Consulte [Atualizações e OAuth](docs/UPDATES.md) para a publicação de releases.
 
 Para Linux portátil, prefira o asset `video-downloader-studio-linux-x64-single` da release (um binário ELF x64). Consulte [LINUX.md](docs/LINUX.md) para permissões de execução, motores externos e integração do navegador.
