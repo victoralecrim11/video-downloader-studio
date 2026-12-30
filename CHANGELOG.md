@@ -2,6 +2,13 @@
 
 Versões publicadas do Video Downloader Studio, da mais nova para a mais antiga. Depois de cada release, o workflow **Changelog e README** acrescenta a versão aqui e atualiza o README. Números que faltam na sequência não tiveram release própria: as mudanças saíram na versão seguinte.
 
+## 1.1.91 - 30/12/2026
+
+- Corrige a recusa de vídeos acima de 15 minutos em canal recém-conectado: o Studio desmarcava sozinho a opção de vídeos longos ([#109](https://github.com/victoralecrim11/video-downloader-studio/pull/109))
+- Adiciona a consulta ao YouTube para saber se o canal aceita vídeos acima de 15 minutos ([#109](https://github.com/victoralecrim11/video-downloader-studio/pull/109))
+- Melhora o aviso de falha no envio, que agora mostra o motivo completo no fim da fila ([#109](https://github.com/victoralecrim11/video-downloader-studio/pull/109))
+- Adiciona um guia para configurar o login Google pela primeira vez, com a criação do cliente OAuth e a solução de erros comuns ([#108](https://github.com/victoralecrim11/video-downloader-studio/pull/108))
+
 ## 1.1.89 - 29/12/2026
 
 - Corrige a conexão da conta Google em instalações novas: sem configuração OAuth válida, o Studio pede o arquivo JSON em vez de mostrar um erro do cofre ([#107](https://github.com/victoralecrim11/video-downloader-studio/pull/107))

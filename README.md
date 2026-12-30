@@ -41,7 +41,7 @@ A edição Linux tem as mesmas abas. As capturas das duas interfaces são gerada
 
 ## Instalação rápida
 
-A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.89 em 29/12/2026<!-- versao:fim -->). Cada release traz:
+A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.91 em 30/12/2026<!-- versao:fim -->). Cada release traz:
 
 | Asset | Para quem |
 | --- | --- |
@@ -65,6 +65,13 @@ Os motores externos FFmpeg e N_m3u8DL-RE (e o yt-dlp para YouTube e outros sites
 As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGELOG.md).
 
 <!-- novidades:inicio -->
+### 1.1.91 - 30/12/2026
+
+- Corrige a recusa de vídeos acima de 15 minutos em canal recém-conectado: o Studio desmarcava sozinho a opção de vídeos longos ([#109](https://github.com/victoralecrim11/video-downloader-studio/pull/109))
+- Adiciona a consulta ao YouTube para saber se o canal aceita vídeos acima de 15 minutos ([#109](https://github.com/victoralecrim11/video-downloader-studio/pull/109))
+- Melhora o aviso de falha no envio, que agora mostra o motivo completo no fim da fila ([#109](https://github.com/victoralecrim11/video-downloader-studio/pull/109))
+- Adiciona um guia para configurar o login Google pela primeira vez, com a criação do cliente OAuth e a solução de erros comuns ([#108](https://github.com/victoralecrim11/video-downloader-studio/pull/108))
+
 ### 1.1.89 - 29/12/2026
 
 - Corrige a conexão da conta Google em instalações novas: sem configuração OAuth válida, o Studio pede o arquivo JSON em vez de mostrar um erro do cofre ([#107](https://github.com/victoralecrim11/video-downloader-studio/pull/107))
@@ -87,15 +94,6 @@ As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGE
 - Adiciona o YouTube Studio, o botão de tema e o botão Atualizações nas janelas extras; cada janela tem a própria fila de envio. ([#104](https://github.com/victoralecrim11/video-downloader-studio/pull/104))
 - Corrige a leitura dos nomes do site no Windows, que travava também as outras janelas do Studio. ([#104](https://github.com/victoralecrim11/video-downloader-studio/pull/104))
 - Remove da aba Configurações o texto sobre a extensão Chrome / Edge. ([#104](https://github.com/victoralecrim11/video-downloader-studio/pull/104))
-
-### 1.1.84 - 29/12/2026
-
-- Acelera o envio ao YouTube em redes que limitam cada conexão: até seis vídeos ao mesmo tempo, só quando isso aumenta a velocidade total. ([#103](https://github.com/victoralecrim11/video-downloader-studio/pull/103))
-- Continua o envio pela nova rede quando o cabo é conectado no meio do caminho, sem recomeçar o vídeo. ([#103](https://github.com/victoralecrim11/video-downloader-studio/pull/103))
-- Mostra a velocidade atual e a total do envio, e avisa quando o Wi-Fi está lento. ([#103](https://github.com/victoralecrim11/video-downloader-studio/pull/103))
-- Corrige "Exportar JSON": o arquivo sugerido leva o nome do curso. ([#102](https://github.com/victoralecrim11/video-downloader-studio/pull/102))
-- Adiciona um ícone próprio do Studio no executável, nas janelas, na barra de tarefas e no menu de aplicativos do Linux. ([#102](https://github.com/victoralecrim11/video-downloader-studio/pull/102))
-- Melhora os totais do download no Windows: etiquetas com cantos arredondados e espaçamento, iguais às do envio ao YouTube. ([#102](https://github.com/victoralecrim11/video-downloader-studio/pull/102))
 <!-- novidades:fim -->
 
 ## Visualização das tabelas
