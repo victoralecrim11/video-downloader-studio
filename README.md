@@ -41,7 +41,7 @@ A edição Linux tem as mesmas abas. As capturas das duas interfaces são gerada
 
 ## Instalação rápida
 
-A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.93 em 30/12/2026<!-- versao:fim -->). Cada release traz:
+A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.94 em 30/12/2026<!-- versao:fim -->). Cada release traz:
 
 | Asset | Para quem |
 | --- | --- |
@@ -65,6 +65,10 @@ Os motores externos FFmpeg e N_m3u8DL-RE (e o yt-dlp para YouTube e outros sites
 As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGELOG.md).
 
 <!-- novidades:inicio -->
+### 1.1.94 - 30/12/2026
+
+- Corrige a criação de playlist que ficava bloqueada depois de uma recusa do YouTube, como a de limite de cota ([#112](https://github.com/victoralecrim11/video-downloader-studio/pull/112))
+
 ### 1.1.93 - 30/12/2026
 
 - Corrige o aviso "Playlist não pertence ao canal conectado ou não existe" ao enviar com a opção de criar uma nova playlist ([#111](https://github.com/victoralecrim11/video-downloader-studio/pull/111))
@@ -87,10 +91,6 @@ As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGE
 - Corrige a conexão da conta Google em instalações novas: sem configuração OAuth válida, o Studio pede o arquivo JSON em vez de mostrar um erro do cofre ([#107](https://github.com/victoralecrim11/video-downloader-studio/pull/107))
 - Corrige a conexão da conta Google no Linux quando a chave do chaveiro se perde: o Studio explica a causa e permite recomeçar sem apagar os arquivos antigos ([#107](https://github.com/victoralecrim11/video-downloader-studio/pull/107))
 - Melhora os avisos de chaveiro bloqueado, sem resposta ou sem o secret-tool no Linux ([#107](https://github.com/victoralecrim11/video-downloader-studio/pull/107))
-
-### 1.1.88 - 29/12/2026
-
-- Adiciona instruções para agentes de IA no repositório, sem mudança no aplicativo ([#106](https://github.com/victoralecrim11/video-downloader-studio/pull/106))
 <!-- novidades:fim -->
 
 ## Visualização das tabelas
