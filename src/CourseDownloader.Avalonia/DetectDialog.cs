@@ -15,7 +15,8 @@ internal sealed class DetectDialog : Window
     private readonly DetectionList list=new();
     private readonly TextBox url=new(){Watermark=MediaDetection.UrlHint};
     private readonly Button start=Action(MediaDetection.OpenLabel,"blue",120);
-    private readonly ComboBox browser=new(){ItemsSource=CourseCapture.BrowserLabels,SelectedIndex=0,MinWidth=170};
+    private readonly ComboBox mode=new(){ItemsSource=MediaDetection.ModeLabels,SelectedIndex=0,MinWidth=130};
+    private readonly ComboBox browser=new(){ItemsSource=CourseCapture.BrowserLabels,SelectedIndex=0,MinWidth=160};
     private readonly ComboBox quality=new(){ItemsSource=MediaDetection.HeightLabels,SelectedIndex=0,MinWidth=150};
     private readonly TextBlock browserHint=new(){TextWrapping=TextWrapping.Wrap,FontSize=12};
     private readonly CheckBox openBrowser=new(){Content=CourseCapture.OpenBrowserLabel,IsChecked=true};
@@ -26,6 +27,8 @@ internal sealed class DetectDialog : Window
     private readonly DataGrid grid=new(){AutoGenerateColumns=false,SelectionMode=DataGridSelectionMode.Single,CanUserSortColumns=false,CanUserReorderColumns=false,CanUserResizeColumns=true};
     private readonly Button close=Action("Fechar","red",120);
     private readonly Button add=Action(MediaDetection.AddLabel,"green",160);
+    private readonly Button mark=Action(CourseTracks.MarkAllLabel,"blue",136);
+    private readonly Button remove=Action(MediaDetection.RemoveLabel,"amber",136);
     private CancellationTokenSource? running;
     private TaskCompletionSource<string>? choice;
     internal bool IsRunning=>running!=null;
@@ -33,7 +36,9 @@ internal sealed class DetectDialog : Window
     internal bool CanAdd=>add.IsEnabled;
     internal DataGrid Grid=>grid;
     /// <summary>Controles de cada linha, que devem ficar alinhados (conferido em --verify-ui).</summary>
-    internal Control[][] Lines=>[[url,start],[browser,quality],[close,add]];
+    internal Control[][] Lines=>[[url,start],[mode,browser,quality],[mark,remove,close,add]];
+    internal Button Mark=>mark;
+    internal Button RemoveMarked=>remove;
     public CaptureResult? Result{get;private set;}
 
     private static Button Action(string text,string color,double width)
@@ -46,11 +51,11 @@ internal sealed class DetectDialog : Window
     public DetectDialog(Version version)
     {
         this.version=version;
-        Title=MediaDetection.ButtonLabel;Width=820;Height=720;MinWidth=640;MinHeight=620;WindowStartupLocation=WindowStartupLocation.CenterOwner;
+        Title=MediaDetection.ButtonLabel;Width=820;Height=720;MinWidth=760;MinHeight=620;WindowStartupLocation=WindowStartupLocation.CenterOwner;
         start.IsDefault=true;close.IsCancel=true;add.IsEnabled=false;
         url.MinHeight=0;url.Height=40;url.Margin=new Thickness(0,0,10,0);url.VerticalContentAlignment=VerticalAlignment.Center;
-        ToolTip.SetTip(quality,MediaDetection.QualityTip);
-        foreach(var c in new Control[]{browser,quality}){c.MinHeight=0;c.Height=38;c.Margin=new Thickness(0);}
+        ToolTip.SetTip(quality,MediaDetection.QualityTip);ToolTip.SetTip(mode,MediaDetection.ModeTip);
+        foreach(var c in new Control[]{mode,browser,quality}){c.MinHeight=0;c.Height=38;c.Margin=new Thickness(0);}
         var copy=new Button{Content="Copiar endereço",Margin=new Thickness(8,0,0,0)};
         copy.Click+=async(_,_)=>{
             try{if(Clipboard is { } clipboard){await clipboard.SetTextAsync(setupUrl.Text);message.Text="Endereço copiado. Cole na barra do navegador.";return;}}
@@ -64,21 +69,30 @@ internal sealed class DetectDialog : Window
         var header=new StackPanel{Spacing=8,Children={
             new TextBlock{Text=MediaDetection.Intro,TextWrapping=TextWrapping.Wrap},new TextBlock{Text=MediaDetection.Rights,TextWrapping=TextWrapping.Wrap,FontSize=12},
             new TextBlock{Text="Endereço da página",FontWeight=FontWeight.SemiBold},new DockPanel{Children={start,url}},
-            new WrapPanel{Children={Label("Navegador"),browser,Label("Qualidade",20),quality}},browserHint,openBrowser,setup,progress,message}};
+            new WrapPanel{Children={Label("Captura"),mode,Label("Navegador",16),browser,Label("Qualidade",16),quality}},browserHint,openBrowser,setup,progress,message}};
         grid.Columns.Add(new DataGridTemplateColumn{Header="Usar",Width=new DataGridLength(76),CellTemplate=new FuncDataTemplate<DetectedVideo>((_,_)=>
             new CheckBox{HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center,
                 [!CheckBox.IsCheckedProperty]=new Binding(nameof(DetectedVideo.Marcado),BindingMode.TwoWay),[!IsEnabledProperty]=new Binding(nameof(DetectedVideo.Disponivel))})});
         grid.Columns.Add(Text("Vídeo",nameof(DetectedVideo.Titulo),1));grid.Columns.Add(Text("Detalhes",nameof(DetectedVideo.Detalhes),1.2));
+        grid.Columns.Add(new DataGridTemplateColumn{Width=new DataGridLength(52),CanUserResize=false,CellTemplate=new FuncDataTemplate<DetectedVideo>((_,_)=>{
+            var one=new Button{Content="✕",Width=30,Height=28,MinWidth=0,MinHeight=0,Padding=new Thickness(0),Margin=new Thickness(0),HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center,
+                HorizontalContentAlignment=HorizontalAlignment.Center,VerticalContentAlignment=VerticalAlignment.Center};
+            ToolTip.SetTip(one,MediaDetection.RemoveOneTip);one.Click+=(s,_)=>{if((s as Control)?.DataContext is DetectedVideo video)Remove([video.Id]);};
+            return one;})});
         grid.ItemsSource=list.Videos;
-        var footer=new StackPanel{Orientation=Orientation.Horizontal,Spacing=10,HorizontalAlignment=HorizontalAlignment.Right,Children={close,add}};
+        ToolTip.SetTip(remove,MediaDetection.RemoveTip);mark.Padding=remove.Padding=new Thickness(12,8);
+        DockPanel LeftRight(Control left,Control right){DockPanel.SetDock(left,Dock.Left);right.HorizontalAlignment=HorizontalAlignment.Right;return new DockPanel{Children={left,right}};}
+        var footer=LeftRight(new StackPanel{Orientation=Orientation.Horizontal,Spacing=10,Children={mark,remove}},new StackPanel{Orientation=Orientation.Horizontal,Spacing=10,Children={close,add}});
         // Em tela baixa os campos rolam; a lista e os botões continuam à vista.
         var scroll=new ScrollViewer{Content=header,HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled};
         var layout=new Grid{Margin=new Thickness(20),RowDefinitions=new RowDefinitions("Auto,*,Auto"),RowSpacing=10,Children={scroll,grid,footer}};
         Avalonia.Controls.Grid.SetRow(grid,1);Avalonia.Controls.Grid.SetRow(footer,2);Content=layout;
         layout.SizeChanged+=(_,e)=>scroll.MaxHeight=Math.Max(60,e.NewSize.Height-MediaDetection.MinimumList-60);
 
-        list.Changed+=EnableAdd;
+        list.Changed+=EnableAdd;EnableAdd();
+        mark.Click+=(_,_)=>list.ToggleAll();remove.Click+=(_,_)=>Remove(list.Marked);
         browser.SelectionChanged+=(_,_)=>ShowSetup();openBrowser.IsCheckedChanged+=(_,_)=>ShowSetup();ShowSetup();
+        mode.SelectionChanged+=(_,_)=>{if(running==null)message.Text=Automatic?MediaDetection.AutomaticHint:MediaDetection.ManualHint;};
         start.Click+=async(_,_)=>await Detect();
         add.Click+=(_,_)=>{
             if(list.Marked.Count==0||choice?.TrySetResult(MediaDetection.Choice(list.Marked,MediaDetection.Heights[Math.Max(0,quality.SelectedIndex)]))!=true)return;
@@ -90,7 +104,15 @@ internal sealed class DetectDialog : Window
     }
 
     private string SelectedBrowser=>CourseCapture.Browsers[Math.Max(0,browser.SelectedIndex)];
-    private void EnableAdd()=>add.IsEnabled=running!=null&&choice?.Task.IsCompleted==false&&list.Marked.Count>0;
+    private bool Automatic=>mode.SelectedIndex==1;
+    private bool Sent=>choice?.Task.IsCompleted==true;
+    private void EnableAdd()
+    {
+        add.IsEnabled=running!=null&&!Sent&&list.Marked.Count>0;
+        mark.IsEnabled=!Sent&&list.Videos.Any(v=>v.Disponivel);mark.Content=list.AllMarked?CourseTracks.UnmarkAllLabel:CourseTracks.MarkAllLabel;
+        remove.IsEnabled=!Sent&&list.Marked.Count>0;
+    }
+    private void Remove(IReadOnlyCollection<int> ids){if(!Sent&&list.Remove(ids) is >0 and var count)message.Text=MediaDetection.Removed(count);}
     private void ShowSetup()
     {
         var supported=CourseCapture.SupportsOpenBrowser(SelectedBrowser);
@@ -102,7 +124,7 @@ internal sealed class DetectDialog : Window
     }
     private void SetRunning(bool value)
     {
-        start.IsEnabled=url.IsEnabled=browser.IsEnabled=openBrowser.IsEnabled=!value;
+        start.IsEnabled=url.IsEnabled=mode.IsEnabled=browser.IsEnabled=openBrowser.IsEnabled=!value;
         close.Content=value?"Parar":"Fechar";progress.IsIndeterminate=value;
         ShowSetup();EnableAdd();
     }
@@ -113,20 +135,20 @@ internal sealed class DetectDialog : Window
         if(MediaDetection.Problem(url.Text) is {} problem){message.Text=problem;url.Focus();return;}
         running=new CancellationTokenSource();choice=new(TaskCreationOptions.RunContinuationsAsynchronously);
         list.Clear();message.Text="Preparando o navegador...";SetRunning(true);
-        var options=new CaptureOptions(url.Text!.Trim(),SelectedBrowser,UseOpenBrowser:openBrowser.IsChecked==true,Detect:true);
+        var options=new CaptureOptions(url.Text!.Trim(),SelectedBrowser,UseOpenBrowser:openBrowser.IsChecked==true,Detect:true,Automatic:Automatic);
         try
         {
             Result=await CourseCapture.RunAsync(options,version,true,new Progress<string>(line=>{if(list.Videos.Count==0&&running!=null)message.Text=line;}),new Progress<CaptureEvent>(e=>{
                 if(running==null)return;
-                if(e.Kind=="midias")list.Merge(e.Items);
-                if(choice?.Task.IsCompleted==false)message.Text=MediaDetection.Text(e);
+                if(e.Kind=="midias")list.Merge(e.Items,options.Automatic);
+                if(choice?.Task.IsCompleted==false)message.Text=MediaDetection.Text(e,options.Automatic,list.Videos.Count);
             }),running.Token,choice.Task);
             running=null;Close();return;
         }
         catch(OperationCanceledException){message.Text="Detecção encerrada. Nada foi adicionado.";}
         catch(Exception ex) when(ex is NodeMissingException or IOException or FormatException or HttpRequestException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or System.Text.Json.JsonException)
         {message.Text=ex.Message;}
-        running=null;list.Clear();SetRunning(false);
+        running=null;choice=null;list.Clear();SetRunning(false);
         WindowFocus.BringToFront(this); // o navegador estava na frente: mostra o motivo
     }
 }

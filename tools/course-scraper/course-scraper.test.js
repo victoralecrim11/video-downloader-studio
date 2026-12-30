@@ -1038,3 +1038,49 @@ test("ponta a ponta: detectar vídeos de uma página e gravar só os escolhidos"
   assert.deepEqual([await stopped.exit, await denied.exit], [130, 4]);
   assert.ok(!fs.existsSync(out));
 });
+
+test("ponta a ponta: detecção automática percorre as aulas e grava só as escolhidas", { skip: !hasPlaywright() && "playwright-core não instalado" }, async (t) => {
+  const names = ["Abertura", "Prática", "Leitura", "Revisão", "Encerramento"];
+  const site = await listen((req, res) => {
+    const file = req.url.split("?")[0], n = +(/^\/aula\/(\d)/.exec(file) || [])[1];
+    res.setHeader("Content-Type", n ? "text/html; charset=utf-8" : "application/vnd.apple.mpegurl");
+    if (!n) return res.end(file.endsWith("master.m3u8") ? MASTER : VOD);
+    return res.end(`<!doctype html><title>${names[n - 1]} | Violão | Escola</title><main><h1>${names[n - 1]}</h1>${n === 3 ? "<p>texto</p>" : `<video width="640" height="360"></video><script>fetch("/v${n}/master.m3u8?expires=1999999999")</script>`}</main>
+      <aside><h3>Conteúdo</h3>${names.map((l, i) => `<a href="/aula/${i + 1}"><span>${l}</span><span>00:0${i + 1}:00</span></a>`).join("")}</aside>`);
+  });
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "automatico-"));
+  t.after(() => { site.close(); fs.rmSync(tmp, { recursive: true, force: true }); });
+  const start = (name, ...more) => {
+    const out = path.join(tmp, name + ".json");
+    const args = [path.join(__dirname, "course-scraper.js"), `http://127.0.0.1:${site.address().port}/aula/1`, "--detectar", "--automatico", "--headless", "--eventos", "--parar-pela-entrada",
+      "--tempo", "5", "--saida", out, "--perfil", path.join(tmp, name), ...more];
+    if (chromium) args.push("--navegador", "chromium", "--executavel", chromium);
+    const child = require("node:child_process").spawn(process.execPath, args), events = [];
+    let text = "";
+    child.stdout.setEncoding("utf8").on("data", (d) => {
+      const lines = (text += d).split("\n"); text = lines.pop();
+      for (const l of lines) if (l.startsWith(cs.EVENT_PREFIX)) events.push(JSON.parse(l.slice(cs.EVENT_PREFIX.length)));
+    });
+    t.after(() => child.kill());
+    return { child, events, exit: new Promise((r) => child.on("exit", r)), read: () => JSON.parse(fs.readFileSync(out, "utf8")), out, items: () => events.filter((e) => e.tipo === "midias").at(-1)?.itens || [] };
+  };
+  const wait = async (check) => { for (let i = 0; i < 200 && !check(); i++) await new Promise((r) => setTimeout(r, 200)); assert.ok(check(), "tempo esgotado"); };
+  const all = start("tudo"), early = start("antes", "--abas", "1"), stopped = start("parado", "--abas", "1");
+  await wait(() => early.items().length && stopped.items().length);
+  early.child.stdin.write("usar 1\n"); // escolher no meio da leitura encerra o resto
+  stopped.child.stdin.end();
+  assert.deepEqual([await early.exit, await stopped.exit], [0, 130]);
+  assert.deepEqual(early.read().aulas.map((a) => a.titulo), ["Abertura"]);
+  assert.ok(!early.events.some((e) => e.tipo === "pronto") && !fs.existsSync(stopped.out));
+
+  await wait(() => all.events.some((e) => e.tipo === "pronto"));
+  assert.deepEqual(all.items().map((m) => [m.id, m.titulo, m.formato, m.alturas, m.duracao]), [1, 2, 4, 5].map((n) => [n, names[n - 1], "hls", [720, 360], `00:0${n}:00`]));
+  assert.deepEqual(all.events.find((e) => e.tipo === "pronto"), { tipo: "pronto", ok: 4, total: 5 });
+  assert.ok(!JSON.stringify(all.events).includes("expires="));
+  all.child.stdin.write("usar 5,2 480\n");
+  assert.equal(await all.exit, 0);
+  const saved = all.read();
+  assert.equal(saved.curso, "Violão");
+  assert.deepEqual(saved.aulas.map((a) => [a.ordem, a.titulo, a.tipo]), [[1, "Prática", "hls"], [2, "Encerramento", "hls"]]);
+  assert.ok(saved.aulas.every((a) => a.url.includes("/360/") && a.cabecalhos.Referer));
+});

@@ -54,23 +54,39 @@ public sealed class DetectedVideo(MediaItem item) : INotifyPropertyChanged
 public sealed class DetectionList
 {
     public ObservableCollection<DetectedVideo> Videos { get; } = [];
+    // O capturador reenvia a lista inteira a cada vídeo novo: o que foi removido não pode voltar.
+    private readonly HashSet<int> removed = [];
     public IReadOnlyList<int> Marked => Videos.Where(v => v.Marcado).Select(v => v.Id).ToList();
     /// <summary>A lista ou uma marcação mudou.</summary>
     public event Action? Changed;
+    /// <summary>Todos os que podem ser baixados estão marcados.</summary>
+    public bool AllMarked => Videos.Any(v => v.Disponivel) && Videos.All(v => v.Marcado || !v.Disponivel);
 
-    public void Merge(IReadOnlyList<MediaItem> items)
+    public void ToggleAll() { var mark = !AllMarked; foreach (var video in Videos.ToList()) video.Marcado = mark; }
+    /// <summary>Tira os vídeos da lista até a próxima detecção.</summary>
+    public int Remove(IReadOnlyCollection<int> ids)
     {
+        var gone = Videos.Where(v => ids.Contains(v.Id)).ToList();
+        foreach (var video in gone) { removed.Add(video.Id); Remove(video); }
+        if (gone.Count > 0) Changed?.Invoke();
+        return gone.Count;
+    }
+
+    /// <param name="mark">Marca os vídeos novos (captura automática); os que já estavam ficam como você deixou.</param>
+    public void Merge(IReadOnlyList<MediaItem> items, bool mark = false)
+    {
+        items = items.Where(i => !removed.Contains(i.Id)).ToList();
         foreach (var gone in Videos.Where(v => items.All(i => i.Id != v.Id)).ToList()) Remove(gone);
         for (var i = 0; i < items.Count; i++)
         {
             if (Videos.FirstOrDefault(v => v.Id == items[i].Id) is { } known) { known.Update(items[i]); continue; }
-            var video = new DetectedVideo(items[i]);
+            var video = new DetectedVideo(items[i]) { Marcado = mark };
             video.PropertyChanged += Notify;
             Videos.Insert(Math.Min(i, Videos.Count), video);
         }
         Changed?.Invoke();
     }
-    public void Clear() => Merge([]);
+    public void Clear() { removed.Clear(); Merge([]); }
     private void Remove(DetectedVideo video) { video.PropertyChanged -= Notify; Videos.Remove(video); }
     private void Notify(object? sender, PropertyChangedEventArgs e) { if (e.PropertyName == nameof(DetectedVideo.Marcado)) Changed?.Invoke(); }
 }
@@ -89,12 +105,27 @@ public static class MediaDetection
     /// <summary>Altura que a lista de vídeos mantém em telas baixas.</summary>
     public const double MinimumList = 110;
     public const string AddLabel = "Adicionar à tabela";
+    public const string RemoveLabel = "Remover marcados";
+    public const string RemoveTip = "Tira os vídeos marcados desta lista. Nada é apagado do computador nem da tabela.";
+    public const string RemoveOneTip = "Tirar este vídeo da lista";
     public const string OpenLabel = "Abrir página";
     public const string QualityTip = "Vale para os vídeos marcados. Quando o site não permite baixar só essa qualidade, o Studio baixa a melhor e avisa no resumo.";
     public static readonly int[] Heights = [0, 1080, 720, 480, 360];
     public static readonly string[] HeightLabels = ["Melhor qualidade", "Até 1080p", "Até 720p", "Até 480p", "Até 360p"];
 
     public static string Found(int count) => count switch { 0 => "Nenhum vídeo ainda. Reproduza o vídeo no navegador.", 1 => "1 vídeo encontrado.", _ => $"{count} vídeos encontrados." };
+
+    public static string Removed(int count) => (count == 1 ? "1 vídeo removido" : $"{count} vídeos removidos") + " da lista. Para trazer de volta, abra a página de novo.";
+
+    public static readonly string[] ModeLabels = ["Manual", "Automática"];
+    public const string ModeTip = "Manual: você abre a página e dá play. Automática: o Studio abre as aulas da página uma por uma, como na captura de cursos.";
+    public const string ManualHint = "Manual: reproduza o vídeo no navegador, e ele aparece na lista.";
+    public const string AutomaticHint = "Automática: o Studio abre as aulas da página uma por uma e já marca os vídeos que achar. Precisa de uma página com lista de aulas.";
+    public const string NoList = "Não encontrei uma lista de aulas nesta página. Use o endereço do curso ou de uma aula com a lista visível, ou escolha a captura manual.";
+    public static string Ready(int found, int total) => $"Leitura terminada: {found} de {total} {(total == 1 ? "aula" : "aulas")} com vídeo. Confira a lista e clique em Adicionar à tabela.";
+
+    /// <summary>Mensagem para um evento, contando só os vídeos que continuam na lista. No automático, os textos são os da captura de cursos.</summary>
+    public static string Text(CaptureEvent e, bool automatic, int listed) => e.Kind == "midias" ? Found(listed) : automatic && e.Kind != "fim" ? e.Text : Text(e);
 
     /// <summary>Texto do andamento; o da captura de cursos fala de aulas e de abas que aqui não existem.</summary>
     public static string Text(CaptureEvent e) => e.Kind == "navegador"

@@ -1,7 +1,7 @@
 const {test}=require("node:test");
 const assert=require("node:assert/strict");
 const vm=require("node:vm"),fs=require("node:fs"),path=require("node:path");
-const {classifyMedia,pickForwardedHeaders,headerFromResponse,mediaLabel,normalizeDownloadFormat,DOWNLOAD_FORMATS,parseHls,audioFor,visibleDetected,safeFileName}=require("./media-types.js");
+const {classifyMedia,pickForwardedHeaders,headerFromResponse,mediaLabel,normalizeDownloadFormat,DOWNLOAD_FORMATS,parseHls,audioFor,visibleDetected,embedSource,safeFileName}=require("./media-types.js");
 const {normalizeOrigin,registerOrigin,unregisterOrigin,loadOrigins,ORIGINS_KEY}=require("./origins.js");
 
 test("classifies playlists from any request and direct files only from media elements",()=>{
@@ -77,7 +77,7 @@ function worker(){
  const local={},session={session:{active:true,tabId:3,pageOrigin:"https://curso.test",origins:["https://curso.test","https://cdn.test"],auto:false,module:""}};
  const area=state=>({get:async keys=>Object.fromEntries((Array.isArray(keys)?keys:[keys]).filter(k=>k in state).map(k=>[k,structuredClone(state[k])])),set:async d=>Object.assign(state,structuredClone(d)),remove:async()=>{}});
  let listener,receive;
- const chrome={webRequest:{onCompleted:{addListener:f=>listener=f}},tabs:{get:async()=>({url:"https://curso.test/aula",title:"Aula"}),onRemoved:{addListener(){}}},runtime:{id:"t",onMessage:{addListener:f=>receive=f}},storage:{local:area(local),session:area(session)},downloads:{download:async()=>1},scripting:{executeScript:async()=>[{result:{title:"Aula"}}]}};
+ const chrome={webRequest:{onResponseStarted:{addListener:f=>listener=f}},tabs:{get:async()=>({url:"https://curso.test/aula",title:"Aula"}),onRemoved:{addListener(){}}},runtime:{id:"t",onMessage:{addListener:f=>receive=f}},storage:{local:area(local),session:area(session)},downloads:{download:async()=>1},scripting:{executeScript:async()=>[{result:{title:"Aula"}}]}};
  const ctx=vm.createContext({chrome,URL,console,TextEncoder,btoa,importScripts:(...f)=>f.forEach(n=>vm.runInContext(fs.readFileSync(path.join(__dirname,n),"utf8"),ctx))});
  vm.runInContext(fs.readFileSync(path.join(__dirname,"worker.js"),"utf8"),ctx);
  return {local,async emit(url,type,statusCode=200){listener({url,tabId:3,statusCode,type,initiator:"https://curso.test"});await vm.runInContext("chain",ctx);},send:(action,f={})=>new Promise(r=>receive({action,...f},{id:"t"},r))};
@@ -157,4 +157,12 @@ test("refuses protected videos and explains an expired link",async()=>{
  const job=()=>new VideoDownload({fetch:served(files),sink:memorySink(),retryDelay:1});
  await assert.rejects(job().hls("https://c.test/p.m3u8"),/DRM|protegido/i);
  await assert.rejects(job().hls("https://c.test/x.m3u8"),/HTTP 404/);
+});
+test("player incorporado vai para o Studio, menos quando o vídeo dele foi visto",()=>{
+ assert.equal(embedSource("https://www.youtube.com/embed/aqz-KE-bpKQ?rel=0"),"https://www.youtube.com/watch?v=aqz-KE-bpKQ");
+ assert.equal(embedSource("https://player.vimeo.com/video/76979871?h=1#t=1"),"https://player.vimeo.com/video/76979871?h=1");
+ for(const url of ["https://www.youtube.com/embed/videoseries?list=x","https://geo.dailymotion.com/player.html","https://ads.test/embed/1","http://player.vimeo.com/video/1","x"])assert.equal(embedSource(url),null);
+ const page={url:"https://player.vimeo.com/video/1",tipo:"pagina"};
+ assert.equal(visibleDetected([page,{url:"https://cdn.test/a.m3u8",tipo:"hls",from:"https://outro.test"}]).length,2);
+ assert.deepEqual(visibleDetected([page,{url:"https://cdn.test/a.m3u8",tipo:"hls",from:"https://player.vimeo.com"}]).map(x=>x.tipo),["hls"]);
 });

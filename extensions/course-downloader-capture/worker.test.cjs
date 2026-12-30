@@ -9,7 +9,7 @@ function fixture(local={},session={session:structuredClone(sessionValue),items:[
  const downloads=[];
  function area(state){return {get:async keys=>Object.fromEntries((Array.isArray(keys)?keys:[keys]).filter(k=>k in state).map(k=>[k,structuredClone(state[k])])),set:async data=>Object.assign(state,structuredClone(data)),remove:async keys=>{for(const k of Array.isArray(keys)?keys:[keys])delete state[k];}};}
  let listener,receive,removed,sendListener;
- const chrome={webRequest:{onCompleted:{addListener:f=>listener=f},onSendHeaders:{addListener:f=>sendListener=f},onErrorOccurred:{addListener(){}}},tabs:{get:async()=>({url:"https://example.test/lesson",title:"Aula teste"}),onRemoved:{addListener:f=>removed=f}},runtime:{id:"test",onMessage:{addListener:f=>receive=f}},storage:{local:area(local),session:area(session)},downloads:{download:async options=>{downloads.push(options);return downloads.length;}},scripting:{executeScript:async()=>[{result:{title:"Introdução à aula",module:"Módulo teste",duration:60}}]}};
+ const chrome={webRequest:{onResponseStarted:{addListener:f=>listener=f},onSendHeaders:{addListener:f=>sendListener=f},onErrorOccurred:{addListener(){}}},tabs:{get:async()=>({url:"https://example.test/lesson",title:"Aula teste"}),onRemoved:{addListener:f=>removed=f}},runtime:{id:"test",onMessage:{addListener:f=>receive=f}},storage:{local:area(local),session:area(session)},downloads:{download:async options=>{downloads.push(options);return downloads.length;}},scripting:{executeScript:async()=>[{result:{title:"Introdução à aula",module:"Módulo teste",duration:60}}]}};
  const ctx=vm.createContext({chrome,URL,console,TextEncoder,btoa,...(firefox?{browser:chrome}:{importScripts:(...files)=>{for(const f of files)vm.runInContext(fs.readFileSync(path.join(__dirname,f),"utf8"),ctx);}})});
  if(firefox)for(const f of ["network-diagnostics.js","media-types.js","course-structure.js"])vm.runInContext(fs.readFileSync(path.join(__dirname,f),"utf8"),ctx);
  vm.runInContext(fs.readFileSync(path.join(__dirname,"worker.js"),"utf8"),ctx);
@@ -296,4 +296,18 @@ test("automatic detection stays off by default, then lists each video once with 
  assert.equal(f.local[KEY],undefined);
  await f.emit("https://example.test/other-page",17,200,null,{type:"main_frame"});await settled();
  assert.equal(listed().length,0);assert.equal(badges.at(-1),"");
+});
+test("detecção: player incorporado, service worker sem aba e página pré-carregada",async()=>{
+ const f=fixture({autoDetect:true},{}),listed=()=>f.session["detected:17"]?.items||[],settled=()=>vm.runInContext("detectChain",f.ctx);
+ f.chrome.action={setBadgeText:async()=>{}};f.chrome.runtime.getURL=p=>"chrome-extension://test/"+p;f.ctx.AbortSignal=AbortSignal;
+ f.chrome.tabs.query=async()=>[{id:17,url:"https://example.test/lesson",title:"Aula"}];f.chrome.tabs.get=async()=>({id:17,url:"https://example.test/lesson",title:"Aula"});
+ f.ctx.fetch=async url=>({ok:true,url,text:async()=>"#EXTM3U\n#EXTINF:5,\na.ts\n#EXT-X-ENDLIST\n"});
+ await f.emit("https://www.youtube.com/embed/aqz-KE-bpKQ",17,200,"https://example.test",{type:"sub_frame"});await settled();
+ assert.deepEqual(listed().map(x=>[x.tipo,x.url]),[["pagina","https://www.youtube.com/watch?v=aqz-KE-bpKQ"]]);
+ await f.emit("https://cdn.test/a.m3u8",-1,200,"https://player.test");await settled();assert.equal(listed().length,1);
+ await f.emit("https://player.test/e/1",17,200,"https://example.test",{type:"sub_frame"});
+ await f.emit("https://cdn.test/a.m3u8",-1,200,"https://player.test");await settled();assert.equal(listed().length,2);
+ const attachment={type:"main_frame",responseHeaders:[{name:"Content-Disposition",value:"attachment"}]};
+ await f.emit("https://example.test/prox",17,200,null,{type:"main_frame",documentLifecycle:"prerender"});await f.emit("https://example.test/zip",17,200,null,attachment);await settled();assert.equal(listed().length,2);
+ await f.emit("https://example.test/prox",17,200,null,{type:"main_frame"});await settled();assert.equal(listed().length,0);
 });

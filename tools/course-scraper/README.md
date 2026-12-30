@@ -41,6 +41,7 @@ O Studio usa este scraper no botão **Capturar curso pelo navegador**: roda `nod
 | `trilha` | `atual`, `total`, `nome`, `aulas`, `erro` |
 | `detectando` | Página aberta, à espera de vídeos (com `--detectar`) |
 | `midias` | `itens`: a lista completa a cada mudança, com `id`, `titulo`, `formato`, `site`, `alturas`, `duracao`, `aoVivo`, `drm`, `bytes` |
+| `pronto` | `ok`, `total`: a leitura automática terminou e espera a escolha (com `--detectar --automatico`) |
 | `fechado` | O navegador foi fechado; a escolha ainda vale |
 | `fim` | `arquivo`, `ok`, `total`, `semLink` (ordens), `melhorQualidade` (com `--detectar`), `expira` (ISO, o primeiro link a expirar) |
 
@@ -101,6 +102,7 @@ Opções úteis:
 | `--somente-lista` | Só mostra a lista de aulas detectada (confira antes de capturar). Com `--saida`, grava a lista em JSON, com módulos e sem links |
 | `--catalogo` | Lê só os nomes das trilhas e das aulas de um catálogo, mesmo bloqueadas, sem abrir aula nem capturar vídeo (veja abaixo) |
 | `--detectar` | Lista os vídeos de qualquer página que você abrir e reproduzir, sem procurar aulas (veja abaixo) |
+| `--automatico` | Com `--detectar`, abre as aulas da página uma por uma, sem o seu play |
 | `--filtro=TEXTO` | Com `--catalogo`, lê só as trilhas com essas palavras no nome (ex.: `"--filtro=NLW 15"`) |
 | `--eventos` | Também escreve o progresso em linhas `::studio::{json}` (usado pelo Studio) |
 | `--aulas 1-5,8,10-` | Captura só essas posições (ex.: repetir as que falharam) |
@@ -136,6 +138,8 @@ node course-scraper.js "https://site.com/pagina" --detectar
 ```
 
 Abre a página e lista cada vídeo que ela carregar (HLS, DASH, arquivo direto ou player incorporado). Digite `usar 1,3` para gravar o JSON só com esses ou `usar 1,3 720` para limitar a qualidade a 720p. É o que o botão **Detectar vídeos de uma página** do Studio usa: ele escreve a mesma linha na entrada do processo, e fechar a entrada cancela.
+
+Com `--detectar --automatico`, em vez de esperar o seu play, ele percorre a lista de aulas da página como na captura de cursos, em várias abas, e acrescenta cada vídeo à lista. A escolha vale a qualquer momento; feita antes do fim, encerra a leitura. Precisa de uma página com lista de aulas.
 
 Códigos de saída: 0 (JSON gravado), 1 (a página não abriu), 4 (nenhum dos escolhidos pode ser baixado, com `--eventos`), 5 (navegador fechado antes de achar vídeo) e 130 (parado).
 

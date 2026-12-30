@@ -110,28 +110,46 @@ async function inspectPlaylist(url,headers){
  }catch{return {};}
  finally{await rules?.updateSessionRules({removeRuleIds:[id]}).catch(()=>{});}
 }
+// A player that fetches through a service worker has no tab: the tab is the one showing the page, or a frame, of that origin.
+async function ownerTab(details){
+ if(details.tabId>=0)return webext.tabs.get(details.tabId).catch(()=>null);
+ if(!/^https?:/.test(details.initiator||""))return null;
+ const tabs=await webext.tabs.query({}),all=await webext.storage.session.get(tabs.map(t=>DETECTED+t.id));
+ const originOf=url=>{try{return new URL(url).origin;}catch{return "";}};
+ const owners=tabs.filter(t=>originOf(t.url)===details.initiator||all[DETECTED+t.id]?.frames?.includes(details.initiator));
+ return owners.find(t=>t.active)||owners[0]||null;
+}
+function rememberFrame(details){
+ let origin;try{origin=new URL(details.url).origin;}catch{return;}
+ detectTask(async()=>{
+  if(!(await webext.storage.local.get("autoDetect")).autoDetect)return;
+  const found=await loadDetected(details.tabId),frames=found.frames||[];
+  if(frames.includes(origin)||frames.length>=40)return;
+  await saveDetected(details.tabId,{...found,frames:[...frames,origin]});
+ });
+}
 function detect(details,tipo,sent){
- if(details.tabId<0||details.initiator===new URL(webext.runtime.getURL?.("")||"about:blank").origin)return;
+ if(details.initiator===new URL(webext.runtime.getURL?.("")||"about:blank").origin)return;
  const okStatus=(details.statusCode>=200&&details.statusCode<300)||details.statusCode===304;
  if(!okStatus)return;
  const size=responseSize(details);
  if((tipo==="video"||tipo==="audio")&&size&&size<MIN_DIRECT_BYTES)return;
  detectTask(async()=>{
   if(!(await webext.storage.local.get("autoDetect")).autoDetect)return;
-  const tab=await webext.tabs.get(details.tabId).catch(()=>null);
+  const tab=await ownerTab(details);
   if(!tab)return;
-  const found=await loadDetected(details.tabId);
+  const tabId=tab.id??details.tabId,found=await loadDetected(tabId);
   const known=found.items.find(x=>x.url===details.url||sameMedia(x.url,details.url));
   if(known){
    // Renewed token of the same media: the newest address is the one that still works.
-   if(known.url!==details.url){known.url=details.url;if(sent)known.headers=sent;await saveDetected(details.tabId,found);}
+   if(known.url!==details.url){known.url=details.url;if(sent)known.headers=sent;await saveDetected(tabId,found);}
    return;
   }
   if(found.items.length>=MAX_DETECTED)return;
-  const item={url:details.url,tipo,size,title:tab.title||"",page:tab.url||"",headers:sent||null,at:Date.now()};
+  const item={url:details.url,tipo,size,title:tab.title||"",page:tab.url||"",headers:sent||null,from:details.initiator||"",at:Date.now()};
   if(tipo==="hls")Object.assign(item,await inspectPlaylist(details.url,sent));
   found.items.push(item);
-  await saveDetected(details.tabId,found);
+  await saveDetected(tabId,found);
  });
 }
 function forgetDetected(tabId){
@@ -146,11 +164,18 @@ async function dropTabRules(tabId){
  const ids=rules.filter(r=>r.condition.tabIds?.includes(tabId)).map(r=>r.id);
  if(ids.length)await webext.declarativeNetRequest.updateSessionRules({removeRuleIds:ids});
 }
-webext.webRequest.onCompleted.addListener(details => {
+// Response started, not completed: a large MP4 is still loading while it plays, and a page can finish after its video starts.
+webext.webRequest.onResponseStarted.addListener(details => {
   details=normalizeRequest(details);
   if(isFirefox && details.tabId<0)return;
   const sent = sentHeaders.get(details.requestId); sentHeaders.delete(details.requestId);
-  if (details.type === "main_frame" && details.tabId >= 0) forgetDetected(details.tabId);
+  // A prerendered page is not the one on screen, and an attachment does not replace the page.
+  if (details.type === "main_frame" && details.tabId >= 0 && details.documentLifecycle !== "prerender" && !/^\s*attachment/i.test(headerFromResponse(details.responseHeaders, "content-disposition"))) forgetDetected(details.tabId);
+  if (details.type === "sub_frame" && details.tabId >= 0) {
+    rememberFrame(details);
+    const embedded = embedSource(details.url);
+    if (embedded) { detect({...details, url: embedded}, "pagina", sent); return; }
+  }
   const tipo = classifyMedia(details.url, details.type, headerFromResponse(details.responseHeaders, "content-type"));
   if (!tipo) return;
   detect(details, tipo, sent);
