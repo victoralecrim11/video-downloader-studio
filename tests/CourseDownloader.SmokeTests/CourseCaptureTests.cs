@@ -82,6 +82,10 @@ internal static class CourseCaptureTests
     {
         var args = CourseCapture.Arguments("s.js", new("https://www.site.com/v ", "firefox", Detect: true), "o.json");
         check(args.TakeLast(2).SequenceEqual(["--detectar", "--curso=Vídeos de site.com"]) && !args.Contains("--somente-lista") && !args.Contains("--catalogo"), "Detection arguments");
+        var automatic = CourseCapture.Arguments("s.js", new("https://www.site.com/v", "firefox", Detect: true, Automatic: true), "o.json");
+        check(automatic.TakeLast(2).SequenceEqual(["--detectar", "--automatico"]) && !automatic.Any(a => a.StartsWith("--curso")), "Automatic detection arguments keep the course name from the page");
+        var ready = CourseCapture.ParseEvent("::studio::{\"tipo\":\"pronto\",\"ok\":9,\"total\":10}")!;
+        check(MediaDetection.Text(ready, true, 7) == "Leitura terminada: 9 de 10 aulas com vídeo. Confira a lista e clique em Adicionar à tabela.", "Automatic detection tells when the reading ends");
         check(MediaDetection.Problem("abc") == MediaDetection.InvalidUrl && MediaDetection.Problem("https://youtu.be/x") == MediaDetection.YouTubeUrl && MediaDetection.Problem(" https://site.com/v ") == null, "Detection address");
         check(MediaDetection.Choice([1, 3], 720) == "usar 1,3 720" && MediaDetection.Choice([2], 0) == "usar 2" && MediaDetection.Heights.Length == MediaDetection.HeightLabels.Length, "Detection choice line");
         var e = CourseCapture.ParseEvent(CourseCapture.EventPrefix + """{"tipo":"midias","itens":[{"id":1,"titulo":"Aula","formato":"hls","site":"cdn.site","alturas":[720,1080],"duracao":"00:01:05","aoVivo":false,"drm":false,"bytes":0},{"id":2,"titulo":"B","formato":"video","site":"s","bytes":1572864},{"id":3,"titulo":"C","formato":"dash","site":"s","drm":true},{"titulo":"sem id"},7]}""")!;
@@ -100,6 +104,8 @@ internal static class CourseCaptureTests
         check(list.Remove(list.Marked) == 1 && list.Remove([3]) == 1 && list.Videos.Select(v => v.Id).SequenceEqual([2]), "Marked and DRM videos leave the list");
         list.Merge(e.Items); check(list.Videos.Select(v => v.Id).SequenceEqual([2]), "Removed videos do not come back when the page finds another one");
         list.Clear(); list.Merge(e.Items); check(list.Videos.Count == 3 && !list.AllMarked, "A new detection starts clean");
+        list.Clear(); list.Merge(e.Items, mark: true); list.Videos[0].Marcado = false; list.Merge(e.Items, mark: true);
+        check(list.Marked.SequenceEqual([2]), "Automatic detection marks new videos and keeps what was unmarked");
         var added = MediaDetection.NewLessons([new(4, "Antiga", "https://s/a")], [new(1, "A", "https://s/a"), new(2, "B", "https://s/b"), new(3, "C", "https://s/c")]);
         check(added.Select(a => (a.Ordem, a.Titulo)).SequenceEqual([(5, "B"), (6, "C")]), "Detected videos go to the end of the table without repeated links");
         check(MediaDetection.Summary(2, 1, null, 1) == "2 vídeos adicionados à tabela. 1 já estava nela. 1 vai na melhor qualidade, porque o site não permite baixar só a escolhida.", "Detection summary");

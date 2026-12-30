@@ -26,6 +26,7 @@ public sealed record CaptureEvent(string Kind, int Current = 0, int Total = 0, s
     {
         "detectando" => MediaDetection.PlayHint,
         "midias" => MediaDetection.Found(Items.Count),
+        "pronto" => MediaDetection.Ready(Current, Total),
         "fechado" => "O navegador foi fechado. Você ainda pode adicionar os vídeos da lista.",
         "login" => "Procurando as aulas do curso. Se a plataforma pedir login, entre na janela do navegador.",
         "espera" => $"A plataforma pediu {Title}: resolva na janela do navegador. A leitura continua sozinha.",
@@ -50,9 +51,10 @@ public sealed record CaptureEvent(string Kind, int Current = 0, int Total = 0, s
 /// <param name="Catalog">Lê só os nomes das trilhas de um catálogo e das aulas delas, mesmo bloqueadas.</param>
 /// <param name="Filter">Com <paramref name="Catalog"/>, só as trilhas com estas palavras no nome.</param>
 /// <param name="Detect">Lista os vídeos que a página pedir enquanto você a usa, sem procurar aulas. Ver <see cref="MediaDetection"/>.</param>
+/// <param name="Automatic">Com <paramref name="Detect"/>, abre as aulas da página uma por uma, sem esperar o seu play.</param>
 /// <param name="UseOpenBrowser">Tenta antes o Chrome ou o Edge já aberto e logado; sem ele, abre a janela com o perfil próprio.</param>
 public sealed record CaptureOptions(string Url, string Browser = "chrome", bool NumberModules = true, bool UseOpenBrowser = true, bool ListOnly = false,
-    bool Catalog = false, string Filter = "", bool Detect = false);
+    bool Catalog = false, string Filter = "", bool Detect = false, bool Automatic = false);
 
 public sealed record CaptureResult(CourseManifest Manifest, int Captured, int Total, IReadOnlyList<int> Missing, DateTimeOffset? Expires)
 {
@@ -134,7 +136,7 @@ public static class CourseCapture
         var browser = Browsers.Contains(options.Browser) ? options.Browser : "chrome";
         var args = new List<string> { script, options.Url.Trim(), "--login", "--eventos", "--parar-pela-entrada", "--saida", output, "--navegador", browser };
         if (options.UseOpenBrowser && SupportsOpenBrowser(browser)) args.Add("--navegador-aberto");
-        if (options.Detect) args.AddRange(["--detectar", "--curso=" + MediaDetection.CourseName(options.Url)]);
+        if (options.Detect) args.AddRange(options.Automatic ? ["--detectar", "--automatico"] : ["--detectar", "--curso=" + MediaDetection.CourseName(options.Url)]); // no automático, o nome é o do curso
         else if (options.Catalog)
         {
             args.Add("--catalogo");
@@ -175,6 +177,7 @@ public static class CourseCapture
                         ? gaps.EnumerateArray().Where(g => g.ValueKind == JsonValueKind.Number && g.TryGetInt32(out _)).Select(g => g.GetInt32()).ToList() : [],
                     Expires = DateTimeOffset.TryParse(Str("expira"), System.Globalization.CultureInfo.InvariantCulture,
                         System.Globalization.DateTimeStyles.AssumeUniversal, out var at) ? at : null },
+                "pronto" => new(kind, Int("ok"), Int("total")),
                 "detectando" or "fechado" => new(kind),
                 "midias" => new(kind) { Items = root.TryGetProperty("itens", out var items) && items.ValueKind == JsonValueKind.Array
                     ? items.EnumerateArray().Select(MediaItem.Parse).OfType<MediaItem>().ToList() : [] },
@@ -463,6 +466,8 @@ public static class CourseCapture
                 string[] lines; lock (tail) lines = tail.ToArray();
                 throw new IOException(process.ExitCode switch
                 {
+                    3 when options.Automatic => MediaDetection.NoList,
+                    4 when options.Automatic => "Nenhum vídeo para adicionar: as aulas não mostraram vídeo (sem acesso, protegido por DRM ou player não reconhecido). Tente a captura manual.",
                     4 when options.Detect => "Nenhum dos vídeos marcados pode ser baixado.",
                     5 when options.Detect => "O navegador foi fechado antes de aparecer um vídeo.",
                     3 when options.Catalog => "Não encontrei a lista de aulas nesta página. Use o endereço da página do curso que mostra os módulos e as aulas. Se o site só mostra a lista depois do login, entre na janela do navegador que abre durante a leitura. Se usou o filtro, confira o nome.",

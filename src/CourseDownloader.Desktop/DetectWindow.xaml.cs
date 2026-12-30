@@ -26,6 +26,8 @@ public partial class DetectWindow : Window
         InitializeComponent();
         WindowFocus.Fit(this, SystemParameters.WorkArea.Width, SystemParameters.WorkArea.Height);
         Browser.ItemsSource = CourseCapture.BrowserLabels; Browser.SelectedIndex = 0;
+        Mode.ItemsSource = MediaDetection.ModeLabels; Mode.SelectedIndex = 0;
+        Mode.SelectionChanged += (_, _) => { if (running == null) Message.Text = Automatic ? MediaDetection.AutomaticHint : MediaDetection.ManualHint; };
         Quality.ItemsSource = MediaDetection.HeightLabels; Quality.SelectedIndex = 0;
         VideoGrid.ItemsSource = list.Videos;
         list.Changed += EnableAdd;
@@ -36,6 +38,7 @@ public partial class DetectWindow : Window
     }
 
     private string SelectedBrowser => CourseCapture.Browsers[Math.Max(0, Browser.SelectedIndex)];
+    private bool Automatic => Mode.SelectedIndex == 1;
     private bool Sent => choice?.Task.IsCompleted == true;
     private void EnableAdd()
     {
@@ -59,7 +62,7 @@ public partial class DetectWindow : Window
     }
     private void SetRunning(bool value)
     {
-        StartButton.IsEnabled = Url.IsEnabled = Browser.IsEnabled = OpenBrowser.IsEnabled = !value;
+        StartButton.IsEnabled = Url.IsEnabled = Mode.IsEnabled = Browser.IsEnabled = OpenBrowser.IsEnabled = !value;
         CloseButton.Content = value ? "Parar" : "Fechar";
         Progress.IsIndeterminate = value;
         ShowSetup(); EnableAdd();
@@ -77,14 +80,14 @@ public partial class DetectWindow : Window
         if (MediaDetection.Problem(Url.Text) is { } problem) { Message.Text = problem; Url.Focus(); return; }
         running = new CancellationTokenSource(); choice = new(TaskCreationOptions.RunContinuationsAsynchronously);
         list.Clear(); Message.Text = "Preparando o navegador..."; SetRunning(true);
-        var options = new CaptureOptions(Url.Text.Trim(), SelectedBrowser, UseOpenBrowser: OpenBrowser.IsChecked == true, Detect: true);
+        var options = new CaptureOptions(Url.Text.Trim(), SelectedBrowser, UseOpenBrowser: OpenBrowser.IsChecked == true, Detect: true, Automatic: Automatic);
         try
         {
             Result = await CourseCapture.RunAsync(options, version, true, new Progress<string>(line => { if (list.Videos.Count == 0 && running != null) Message.Text = line; }), new Progress<CaptureEvent>(ev =>
             {
                 if (running == null) return;
-                if (ev.Kind == "midias") list.Merge(ev.Items);
-                if (choice?.Task.IsCompleted == false) Message.Text = ev.Kind == "midias" ? MediaDetection.Found(list.Videos.Count) : MediaDetection.Text(ev);
+                if (ev.Kind == "midias") list.Merge(ev.Items, options.Automatic);
+                if (choice?.Task.IsCompleted == false) Message.Text = MediaDetection.Text(ev, options.Automatic, list.Videos.Count);
             }), running.Token, choice.Task);
             running = null; Close(); return;
         }

@@ -167,12 +167,12 @@ internal static class WindowsUiRegression
             var content=(FrameworkElement)window.Content;var root=(FrameworkElement)VisualTreeHelper.GetParent(content);
             var inside=new Rect(19,19,root.ActualWidth-38,root.ActualHeight-38);
             Rect Bounds(string name){var element=(FrameworkElement)window.FindName(name);return element.TransformToAncestor(root).TransformBounds(new Rect(element.RenderSize));}
-            foreach(var name in new[]{"Url","StartButton","Browser","Quality","OpenBrowser","SetupUrl","CopySetupUrl","VideoGrid","MarkButton","RemoveButton","CloseButton","AddButton"})
+            foreach(var name in new[]{"Url","StartButton","Mode","Browser","Quality","OpenBrowser","SetupUrl","CopySetupUrl","VideoGrid","MarkButton","RemoveButton","CloseButton","AddButton"})
             {
                 var bounds=Bounds(name);
                 Require(bounds.Width>0&&bounds.Height>0&&inside.Contains(bounds),$"Detect control clipped at {width}x{height}: {name} {bounds} in {inside}");
             }
-            foreach(var (a,b) in new[]{("Url","StartButton"),("Browser","Quality"),("MarkButton","RemoveButton"),("RemoveButton","CloseButton"),("CloseButton","AddButton")})
+            foreach(var (a,b) in new[]{("Url","StartButton"),("Mode","Browser"),("Browser","Quality"),("MarkButton","RemoveButton"),("RemoveButton","CloseButton"),("CloseButton","AddButton")})
                 Require(Math.Abs(Bounds(a).Top-Bounds(b).Top)<0.6&&Math.Abs(Bounds(a).Height-Bounds(b).Height)<0.6,$"Detect controls misaligned: {a} {Bounds(a)} / {b} {Bounds(b)}");
             Require(Bounds("RemoveButton").Right+8<=Bounds("CloseButton").Left,$"Detect buttons overlap at {width}x{height}: {Bounds("RemoveButton")} / {Bounds("CloseButton")}");
             Require(Bounds("VideoGrid").Height>=110,$"Detect list collapsed at {width}x{height}: {Bounds("VideoGrid")}");

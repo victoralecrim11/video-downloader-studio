@@ -831,6 +831,7 @@ async function captureLesson(tab, opts, lesson, index) {
   taken.push(...fresh.map((c) => c.url), chosen.url);
   if (isPlaylist(chosen) && hasDrm(await readBody(chosen))) { result.erro = PROTECTED; return result; }
   Object.assign(result, await mediaFields(page, chosen));
+  if (opts.automatico && isPlaylist(chosen)) result.info = playlistInfo(await readBody(chosen), chosen.url);
   if (chosen.embed) return result;
   if (isPlaylist(chosen) && ((await usesDrm(page)) || /SAMPLE-AES/i.test((await readBody(chosen)) || ""))) result.aviso = "o player usa DRM; o download pode não funcionar";
   const expiry = tokenExpiry(chosen.url);
@@ -847,7 +848,7 @@ function repeatedMedia(results) {
  * Captura as aulas em várias abas ao mesmo tempo, cada uma pegando a próxima da fila. No fim, a aba principal refaz
  * sozinha as que falharam ou ficaram com o mesmo vídeo de outra. Devolve os resultados na ordem de lessons.
  */
-async function captureAll(main, newTab, opts, pages, lessons) {
+async function captureAll(main, newTab, opts, pages, lessons, onResult = () => {}) {
   const results = new Array(lessons.length);
   const queue = lessons.map((_, i) => i);
   let done = 0, strikes = 0, single = false;
@@ -871,6 +872,7 @@ async function captureAll(main, newTab, opts, pages, lessons) {
     return result;
   };
   const report = (i, result, n) => {
+    onResult(result);
     const status = result.url ? `OK ${(result.tipo || "youtube").toUpperCase()}` : `FALHOU: ${result.erro}`;
     log(`[${n}/${lessons.length}] ${String(result.ordem).padStart(3, "0")} ${lessons[i].titulo.slice(0, 70)} -> ${status}${result.aviso ? ` (${result.aviso})` : ""} (${result.segundos.toFixed(1)} s)`);
     emit({ tipo: "aula", atual: n, total: lessons.length, ordem: result.ordem, titulo: lessons[i].titulo, ok: !!result.url, erro: result.erro || "", aviso: result.aviso || "" });
@@ -1519,6 +1521,7 @@ async function run(opts) {
   }
   const { page, source, extras, newTab, close } = await launch(playwright, opts);
   closeCapture = close;
+  const finish = async () => { if (!closeCapture) return; closeCapture = null; await close(); };
   try {
     const capture = new NetworkCapture(page, source, extras);
     if (opts.detectar) return await runDetect(opts, page, source, capture);
@@ -1573,6 +1576,7 @@ async function run(opts) {
       main.titles = pages[main.current].listing.aulas.map((a) => normalizeTitle(a.titulo));
     }
     const started = now();
+    if (opts.automatico) return await runAutomatic(opts, course, (onResult) => captureAll(main, newTab, opts, pages, picked.map((i) => lessons[i]), onResult), finish);
     const results = await captureAll(main, newTab, opts, pages, picked.map((i) => lessons[i]));
 
     const manifest = buildManifest(course, results, opts.formato);
@@ -1594,10 +1598,7 @@ async function run(opts) {
     log(withCookie ? "O arquivo contém cookies da sua sessão e links com token: não compartilhe e apague depois de importar."
       : "Os links têm token de acesso: não compartilhe o arquivo e apague depois de importar.");
     return 0;
-  } finally {
-    closeCapture = null;
-    await close();
-  }
+  } finally { await finish(); }
 }
 
 // ---------------------------------------------------------------- vídeos de uma página qualquer (--detectar)
@@ -1670,6 +1671,61 @@ const clock = (seconds) => {
   const s = Math.round(seconds), pad = (n) => String(n).padStart(2, "0");
   return `${pad(Math.floor(s / 3600))}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}`;
 };
+
+/** Grava no JSON os vídeos escolhidos, na qualidade pedida. */
+function saveChosen(opts, course, chosen, altura) {
+  const used = new Set();
+  let best = 0;
+  const aulas = chosen.map((item, i) => {
+    let titulo = item.titulo;
+    for (let n = 2; used.has(titulo); n++) titulo = `${item.titulo} (${n})`;
+    used.add(titulo);
+    const variant = pickQuality(item.info, altura);
+    if (altura && !variant && item.info?.alturas?.some((a) => a > altura) && ++best) log(`${titulo}: este site não permite baixar só essa qualidade; vai a melhor.`);
+    return { ordem: i + 1, titulo, url: variant?.url || item.url, tipo: item.tipo, cabecalhos: item.cabecalhos, duracao: item.duracao, modulo: item.modulo };
+  });
+  course ||= aulas[0].titulo;
+  const out = opts.saida ? path.resolve(opts.saida) : path.join(process.cwd(), `${safeFileName(course)}.json`);
+  fs.writeFileSync(out, JSON.stringify(buildManifest(course, aulas, opts.formato), null, 2), "utf8");
+  const expiry = aulas.map((a) => tokenExpiry(a.url)).filter(Boolean).sort((a, b) => a - b)[0];
+  log(`${aulas.length} vídeo(s) em ${out}. O arquivo pode ter cookies e links com token: não compartilhe.`);
+  emit({ tipo: "fim", arquivo: out, ok: aulas.length, total: aulas.length, semLink: [], melhorQualidade: best, expira: expiry ? expiry.toISOString() : "" });
+}
+
+/** Percorre as aulas como a captura de cursos, mas mostra cada vídeo na lista e grava só os escolhidos, a qualquer momento. */
+async function runAutomatic(opts, course, captureLessons, finish) {
+  const found = new Map();
+  const list = () => [...found.values()].sort((a, b) => a.ordem - b.ordem);
+  const show = () => emit({ tipo: "midias", itens: list().map((r) => ({ id: r.ordem, titulo: r.titulo, formato: r.tipo && r.tipo !== "pagina" ? r.tipo : "player",
+    site: new URL(r.url).hostname, alturas: r.info?.alturas || [], duracao: r.duracao || (r.info?.duracao && !r.info.aoVivo ? clock(r.info.duracao) : ""), aoVivo: !!r.info?.aoVivo, drm: false, bytes: 0 })) });
+  let done = false, total = 0;
+  const reading = captureLessons((result) => {
+    if (done) return;
+    if (result.url) found.set(result.ordem, result); else found.delete(result.ordem); // na segunda passada um link pode ser corrigido
+    show();
+  }).then((results) => { total = results.length; }, (error) => { if (!done) throw error; });
+  let over = false;
+  reading.then(() => { over = true; }, () => { over = true; });
+  let told = false;
+  for (;;) {
+    if (over && !told) {
+      await reading;
+      await finish(); // o navegador já fez a parte dele: a escolha não precisa dele aberto
+      told = true;
+      if (!found.size) { log("Nenhuma aula teve link."); return 4; }
+      emit({ tipo: "pronto", ok: found.size, total });
+      if (!eventsOn) for (const r of list()) log(`  ${r.ordem}. ${r.titulo}`);
+    }
+    const line = commands.shift();
+    if (line === undefined) { await sleep(200); continue; }
+    const choice = parseChoice(line);
+    const chosen = choice ? list().filter((r) => choice.ids.includes(r.ordem)) : [];
+    if (!chosen.length) { if (line.trim()) log('Digite "usar 1,3" com os números da lista.'); if (choice && eventsOn) return 4; continue; }
+    done = true;
+    saveChosen(opts, course, chosen, choice.altura);
+    return 0;
+  }
+}
 
 /** Você navega e reproduz; o Studio lista os vídeos que a página pedir e grava só os escolhidos. */
 async function runDetect(opts, page, source, capture) {
@@ -1752,23 +1808,8 @@ async function runDetect(opts, page, source, capture) {
     const allowed = new Set(list().filter((m) => !m.drm).map((m) => m.id));
     const chosen = choice.ids.filter((id) => allowed.has(id)).map((id) => items.find((i) => i.id === id));
     if (!chosen.length) { log("Nenhum desses números pode ser baixado."); if (eventsOn) return 4; continue; }
-    const used = new Set();
-    let best = 0;
-    const aulas = chosen.map((item, i) => {
-      let titulo = item.titulo;
-      for (let n = 2; used.has(titulo); n++) titulo = `${item.titulo} (${n})`;
-      used.add(titulo);
-      const variant = pickQuality(item.info, choice.altura);
-      if (choice.altura && !variant && item.info?.alturas?.some((a) => a > choice.altura) && ++best) log(`${titulo}: este site não permite baixar só essa qualidade; vai a melhor.`);
-      const { duracao } = list().find((m) => m.id === item.id);
-      return { ordem: i + 1, titulo, url: variant?.url || item.url, tipo: item.tipo, cabecalhos: item.cabecalhos, duracao };
-    });
-    const course = opts.curso || aulas[0].titulo;
-    const out = opts.saida ? path.resolve(opts.saida) : path.join(process.cwd(), `${safeFileName(course)}.json`);
-    fs.writeFileSync(out, JSON.stringify(buildManifest(course, aulas, opts.formato), null, 2), "utf8");
-    const expiry = aulas.map((a) => tokenExpiry(a.url)).filter(Boolean).sort((a, b) => a - b)[0];
-    log(`${aulas.length} vídeo(s) em ${out}. O arquivo pode ter cookies e links com token: não compartilhe.`);
-    emit({ tipo: "fim", arquivo: out, ok: aulas.length, total: aulas.length, semLink: [], melhorQualidade: best, expira: expiry ? expiry.toISOString() : "" });
+    const shownNow = list();
+    saveChosen(opts, opts.curso, chosen.map((item) => ({ ...item, duracao: shownNow.find((m) => m.id === item.id).duracao })), choice.altura);
     return 0;
   }
 }
@@ -1805,6 +1846,8 @@ Captura a lista de aulas e os vídeos (HLS, DASH, arquivo direto ou player de ho
                            sem abrir aulas nem capturar vídeos (com --saida, grava a lista em JSON; o módulo é a trilha)
   --detectar               Lista os vídeos da página que você abrir e reproduzir, sem procurar aulas. Digite "usar 1,3" (ou
                            "usar 1,3 720", para limitar a altura) e Enter para gravar os escolhidos no JSON
+  --automatico             Com --detectar, abre as aulas da página uma por uma e lista os vídeos, sem você dar play. A escolha
+                           com "usar 1,3" vale a qualquer momento e encerra a leitura
   --filtro TEXTO           Com --catalogo, só as trilhas com essas palavras no nome (ex.: "NLW 15")
   --eventos                Também escreve o progresso em linhas JSON (${EVENT_PREFIX}{...}), para o Studio
   --parar-pela-entrada     Para e encerra a aba da captura quando a entrada padrão fechar (usado pelo Studio)
@@ -1819,7 +1862,7 @@ function parseCli(argv) {
       headless: { type: "boolean" }, tempo: { type: "string" }, "tempo-lista": { type: "string" }, pausa: { type: "string" }, abas: { type: "string" },
       "seletor-aulas": { type: "string" }, "seletor-modulos": { type: "string" }, "expandir-modulos": { type: "boolean" },
       "titulo-da-pagina": { type: "boolean" }, "sem-modulos": { type: "boolean" }, formato: { type: "string" }, "somente-lista": { type: "boolean" },
-      detectar: { type: "boolean" }, catalogo: { type: "boolean" }, filtro: { type: "string" },
+      detectar: { type: "boolean" }, automatico: { type: "boolean" }, catalogo: { type: "boolean" }, filtro: { type: "string" },
       "navegador-aberto": { type: "boolean" }, "parar-pela-entrada": { type: "boolean" }, eventos: { type: "boolean" }, "so-esta-pagina": { type: "boolean" }, help: { type: "boolean", short: "h" },
     },
   });
@@ -1833,6 +1876,7 @@ function parseCli(argv) {
   };
   const abas = number("abas", DEFAULT_TABS);
   if (!Number.isInteger(abas) || abas < 1 || abas > MAX_TABS) throw new Error(`--abas: use um número inteiro de 1 a ${MAX_TABS}.`);
+  if (values.automatico && !values.detectar) throw new Error("--automatico só vale com --detectar.");
   const navegador = values.navegador || "chrome";
   if (!BROWSERS.includes(navegador)) throw new Error(`--navegador: use ${BROWSERS.join(", ")}.`);
   if (navegador === "firefox" && (values.cdp || values.executavel)) throw new Error("O Firefox usa a versão do Playwright; não aceita CDP nem o executável do Firefox comum.");
@@ -1843,7 +1887,7 @@ function parseCli(argv) {
     headless: !!values.headless, tempo: number("tempo", 25), tempoLista: number("tempo-lista", undefined), pausa: number("pausa", 0.3), abas,
     seletorAulas: values["seletor-aulas"], seletorModulos: values["seletor-modulos"], expandirModulos: !!values["expandir-modulos"],
     tituloDaPagina: !!values["titulo-da-pagina"], formato: values.formato, somenteLista: !!values["somente-lista"], semModulos: !!values["sem-modulos"],
-    eventos: !!values.eventos, soEstaPagina: !!values["so-esta-pagina"], catalogo: !!values.catalogo, detectar: !!values.detectar, filtro: values.filtro,
+    eventos: !!values.eventos, soEstaPagina: !!values["so-esta-pagina"], catalogo: !!values.catalogo, detectar: !!values.detectar && !values.automatico, automatico: !!values.automatico, filtro: values.filtro,
     navegadorAberto: !!values["navegador-aberto"] && supportsOpenBrowser(navegador), pararPelaEntrada: !!values["parar-pela-entrada"],
   };
 }
@@ -1858,13 +1902,14 @@ async function main(argv = process.argv.slice(2)) {
   }
   if (opts.help) { log(HELP); return 0; }
   eventsOn = !!opts.eventos;
-  if (opts.detectar) process.stdin.setEncoding("utf8").on("data", (text) => {
+  const chooses = opts.detectar || opts.automatico;
+  if (chooses) process.stdin.setEncoding("utf8").on("data", (text) => {
     const lines = (typed += text).split("\n");
     typed = lines.pop();
     commands.push(...lines);
   });
   if (!opts.pararPelaEntrada) {
-    try { return await run(opts); } finally { if (opts.detectar) process.stdin.destroy(); }
+    try { return await run(opts); } finally { if (chooses) process.stdin.destroy(); }
   }
   const stop = async () => {
     try { if (closeCapture) await closeCapture(); } catch { /* navegador já fechou */ }

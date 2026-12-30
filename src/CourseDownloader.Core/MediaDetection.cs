@@ -72,14 +72,15 @@ public sealed class DetectionList
         return gone.Count;
     }
 
-    public void Merge(IReadOnlyList<MediaItem> items)
+    /// <param name="mark">Marca os vídeos novos (captura automática); os que já estavam ficam como você deixou.</param>
+    public void Merge(IReadOnlyList<MediaItem> items, bool mark = false)
     {
         items = items.Where(i => !removed.Contains(i.Id)).ToList();
         foreach (var gone in Videos.Where(v => items.All(i => i.Id != v.Id)).ToList()) Remove(gone);
         for (var i = 0; i < items.Count; i++)
         {
             if (Videos.FirstOrDefault(v => v.Id == items[i].Id) is { } known) { known.Update(items[i]); continue; }
-            var video = new DetectedVideo(items[i]);
+            var video = new DetectedVideo(items[i]) { Marcado = mark };
             video.PropertyChanged += Notify;
             Videos.Insert(Math.Min(i, Videos.Count), video);
         }
@@ -115,6 +116,16 @@ public static class MediaDetection
     public static string Found(int count) => count switch { 0 => "Nenhum vídeo ainda. Reproduza o vídeo no navegador.", 1 => "1 vídeo encontrado.", _ => $"{count} vídeos encontrados." };
 
     public static string Removed(int count) => (count == 1 ? "1 vídeo removido" : $"{count} vídeos removidos") + " da lista. Para trazer de volta, abra a página de novo.";
+
+    public static readonly string[] ModeLabels = ["Manual", "Automática"];
+    public const string ModeTip = "Manual: você abre a página e dá play. Automática: o Studio abre as aulas da página uma por uma, como na captura de cursos.";
+    public const string ManualHint = "Manual: reproduza o vídeo no navegador, e ele aparece na lista.";
+    public const string AutomaticHint = "Automática: o Studio abre as aulas da página uma por uma e já marca os vídeos que achar. Precisa de uma página com lista de aulas.";
+    public const string NoList = "Não encontrei uma lista de aulas nesta página. Use o endereço do curso ou de uma aula com a lista visível, ou escolha a captura manual.";
+    public static string Ready(int found, int total) => $"Leitura terminada: {found} de {total} {(total == 1 ? "aula" : "aulas")} com vídeo. Confira a lista e clique em Adicionar à tabela.";
+
+    /// <summary>Mensagem para um evento, contando só os vídeos que continuam na lista. No automático, os textos são os da captura de cursos.</summary>
+    public static string Text(CaptureEvent e, bool automatic, int listed) => e.Kind == "midias" ? Found(listed) : automatic && e.Kind != "fim" ? e.Text : Text(e);
 
     /// <summary>Texto do andamento; o da captura de cursos fala de aulas e de abas que aqui não existem.</summary>
     public static string Text(CaptureEvent e) => e.Kind == "navegador"

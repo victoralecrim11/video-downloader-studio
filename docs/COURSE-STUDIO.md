@@ -39,6 +39,10 @@ Botão **Detectar vídeos de uma página** (Biblioteca, Windows e Linux). Serve 
 2. Reproduza o vídeo no navegador. Ele aparece na lista com qualidades, duração, formato e site. Você pode passar por várias páginas antes de escolher.
 3. Marque os vídeos, escolha a **Qualidade** e clique em **Adicionar à tabela**. Eles entram no fim da tabela da Biblioteca, prontos para baixar, com o `Referer` do player. Links que já estão na tabela não entram de novo.
 
+**Captura** escolhe quem dá o play:
+- **Manual** (padrão): você abre as páginas e reproduz, como nos passos acima.
+- **Automática**: o Studio abre as aulas da página uma por uma, em até três abas, como em **Capturar curso pelo navegador**. Os vídeos entram na lista já marcados, com o módulo. Você pode clicar em **Adicionar à tabela** antes do fim; isso encerra a leitura. Precisa de uma página com lista de aulas.
+
 **Marcar todos** marca ou desmarca a lista inteira. **Remover marcados** tira da lista os vídeos marcados, e o **✕** da linha tira só aquele. O que você remove não volta enquanto a página estiver aberta; nada é apagado do computador nem da tabela.
 
 Com a qualidade limitada (por exemplo, 720p), entra a maior que não passe dela. Se o site entrega áudio e vídeo separados, o vídeo entra na melhor qualidade e o Studio avisa. Vídeos ao vivo entram como gravação: use **Parar e salvar** no download. Vídeo com DRM aparece com o aviso e não pode ser marcado. Para o YouTube, prefira colar o link na aba **YouTube e sites**.
