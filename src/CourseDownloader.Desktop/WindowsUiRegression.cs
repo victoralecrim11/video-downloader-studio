@@ -154,6 +154,42 @@ internal static class WindowsUiRegression
         Require(((FrameworkElement)window.FindName("Log")).ActualHeight>=60&&((ScrollViewer)window.FindName("HeaderScroll")).ScrollableHeight>0,"Capture fields do not scroll on a low screen.");
         Save(window,$"capture-low-{(dark?"dark":"light")}");
     }
+    /// <summary>Janela de detecção: controles inteiros nos dois tamanhos, lista visível e "Adicionar" só com algo marcado.</summary>
+    internal static void VerifyDetect(DetectWindow window,bool dark)
+    {
+        window.List.Merge([new(1,"Aula de violão","hls","cdn.site.com",[1080,720],"00:12:30",false,false,0),new(2,"Protegido","dash","site.com",[],"",false,true,0)]);
+        window.List.Videos[0].Marcado=true;window.List.Videos[1].Marcado=true;
+        var headerScroll=(ScrollViewer)window.FindName("HeaderScroll");
+        Require(window.List.Marked.SequenceEqual([1]),"DRM video can be marked.");
+        foreach(var (width,height) in new[]{(window.Width,window.Height),(window.MinWidth,window.MinHeight)})
+        {
+            window.Width=width;window.Height=height;Layout(window);
+            var content=(FrameworkElement)window.Content;var root=(FrameworkElement)VisualTreeHelper.GetParent(content);
+            var inside=new Rect(19,19,root.ActualWidth-38,root.ActualHeight-38);
+            Rect Bounds(string name){var element=(FrameworkElement)window.FindName(name);return element.TransformToAncestor(root).TransformBounds(new Rect(element.RenderSize));}
+            foreach(var name in new[]{"Url","StartButton","Browser","Quality","OpenBrowser","SetupUrl","CopySetupUrl","VideoGrid","CloseButton","AddButton"})
+            {
+                var bounds=Bounds(name);
+                Require(bounds.Width>0&&bounds.Height>0&&inside.Contains(bounds),$"Detect control clipped at {width}x{height}: {name} {bounds} in {inside}");
+            }
+            foreach(var (a,b) in new[]{("Url","StartButton"),("Browser","Quality"),("CloseButton","AddButton")})
+                Require(Math.Abs(Bounds(a).Top-Bounds(b).Top)<0.6&&Math.Abs(Bounds(a).Height-Bounds(b).Height)<0.6,$"Detect controls misaligned: {a} {Bounds(a)} / {b} {Bounds(b)}");
+            Require(Bounds("VideoGrid").Height>=110,$"Detect list collapsed at {width}x{height}: {Bounds("VideoGrid")}");
+            Require(headerScroll.ScrollableHeight<1,$"Detect fields scroll at {width}x{height}: {headerScroll.ScrollableHeight:0} hidden.");
+            Require(!((Button)window.FindName("AddButton")).IsEnabled,"Add enabled without an open page.");
+            Save(window,$"detect-{width:0}x{height:0}-{(dark?"dark":"light")}");
+        }
+        // 1366x768 com escala de 125%: os campos rolam, a lista e os botões ficam.
+        WindowFocus.Fit(window,800,500);Layout(window);
+        Require(window.ActualHeight<=500.6,$"Detect window larger than a low screen: {window.ActualHeight}");
+        var low=(FrameworkElement)VisualTreeHelper.GetParent((FrameworkElement)window.Content);
+        foreach(var name in new[]{"VideoGrid","CloseButton","AddButton"})
+        {
+            var element=(FrameworkElement)window.FindName(name);var bounds=element.TransformToAncestor(low).TransformBounds(new Rect(element.RenderSize));
+            Require(bounds.Height>0&&bounds.Bottom<=low.ActualHeight-19,$"Detect control hidden on a low screen: {name} {bounds}");
+        }
+        Require(headerScroll.ScrollableHeight>0,"Detect fields cut on a low screen.");
+    }
     /// <summary>Marca as trilhas do exemplo, confere os controles nos dois tamanhos e clica em Montar JSON.</summary>
     internal static void VerifyTracks(TracksWindow window)
     {

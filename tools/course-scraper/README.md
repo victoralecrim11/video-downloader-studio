@@ -39,7 +39,10 @@ O Studio usa este scraper no botão **Capturar curso pelo navegador**: roda `nod
 | `aula` | `atual`, `total`, `ordem`, `titulo`, `ok`, `erro`, `aviso` |
 | `trilhas` | `total` (trilhas a ler, com `--catalogo`), `catalogo` (trilhas no catálogo) |
 | `trilha` | `atual`, `total`, `nome`, `aulas`, `erro` |
-| `fim` | `arquivo`, `ok`, `total`, `semLink` (ordens), `expira` (ISO, o primeiro link a expirar) |
+| `detectando` | Página aberta, à espera de vídeos (com `--detectar`) |
+| `midias` | `itens`: a lista completa a cada mudança, com `id`, `titulo`, `formato`, `site`, `alturas`, `duracao`, `aoVivo`, `drm`, `bytes` |
+| `fechado` | O navegador foi fechado; a escolha ainda vale |
+| `fim` | `arquivo`, `ok`, `total`, `semLink` (ordens), `melhorQualidade` (com `--detectar`), `expira` (ISO, o primeiro link a expirar) |
 
 O Studio baixa estes arquivos (`course-scraper.js`, `lesson_list.js`, `package.json`, `package-lock.json`) da tag da sua versão e instala o `playwright-core` direto do registro do npm, conferindo o SHA-512 do lock; por isso mudanças aqui chegam ao Studio na próxima release.
 
@@ -97,6 +100,7 @@ Opções úteis:
 | --- | --- |
 | `--somente-lista` | Só mostra a lista de aulas detectada (confira antes de capturar). Com `--saida`, grava a lista em JSON, com módulos e sem links |
 | `--catalogo` | Lê só os nomes das trilhas e das aulas de um catálogo, mesmo bloqueadas, sem abrir aula nem capturar vídeo (veja abaixo) |
+| `--detectar` | Lista os vídeos de qualquer página que você abrir e reproduzir, sem procurar aulas (veja abaixo) |
 | `--filtro=TEXTO` | Com `--catalogo`, lê só as trilhas com essas palavras no nome (ex.: `"--filtro=NLW 15"`) |
 | `--eventos` | Também escreve o progresso em linhas `::studio::{json}` (usado pelo Studio) |
 | `--aulas 1-5,8,10-` | Captura só essas posições (ex.: repetir as que falharam) |
@@ -118,6 +122,16 @@ O endereço pode ser o de uma aula ou o da página do curso que mostra os módul
 `https://app.rocketseat.com.br/jornada/<curso>/conteudos`). Nesse caso o scraper abre cada módulo recolhido, junta os
 endereços deles na ordem da página, entra em cada um e lê a lista de aulas. Itens sem aulas, como um certificado, são
 ignorados. Se a plataforma pedir login e depois mostrar outra página, ele volta sozinho para o endereço do curso.
+
+## Detectar os vídeos de uma página
+
+```
+node course-scraper.js "https://site.com/pagina" --detectar
+```
+
+Abre a página e lista cada vídeo que ela carregar (HLS, DASH, arquivo direto ou player incorporado). Digite `usar 1,3` para gravar o JSON só com esses ou `usar 1,3 720` para limitar a qualidade a 720p. É o que o botão **Detectar vídeos de uma página** do Studio usa: ele escreve a mesma linha na entrada do processo, e fechar a entrada cancela.
+
+Códigos de saída: 0 (JSON gravado), 1 (a página não abriu), 4 (nenhum dos escolhidos pode ser baixado, com `--eventos`), 5 (navegador fechado antes de achar vídeo) e 130 (parado).
 
 ## Ler só os nomes, sem capturar
 

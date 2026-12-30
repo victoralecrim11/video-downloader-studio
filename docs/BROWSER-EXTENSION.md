@@ -12,7 +12,7 @@ bash /opt/course-downloader-studio/register-native-host-linux.sh firefox video-d
 
 No Windows: `./scripts/register-native-host.ps1 -Browser Firefox -ExtensionId video-downloader-capture@victoralecrim11.github.io -ExecutablePath "C:\\Apps\\CourseDownloaderStudio.exe"`. O Firefox usa `allowed_extensions` e exige um Studio atualizado; o Studio antigo v1.1.63 não aceita essa invocação. O uso de Firefox Flatpak/Snap pode requerer integração adicional do host; nesses casos, exporte JSON. O navegador continua pedindo permissão explícita de cada origem. O registro de host não concede acesso às páginas nem instala a extensão.
 
-A versão atual está no `manifest.json` da extensão e no [README](../README.md#funcionalidades). Este guia vale para a 0.4.2 ou mais nova.
+A versão atual está no `manifest.json` da extensão e no [README](../README.md#funcionalidades). Este guia vale para a 0.5.0 ou mais nova. No Chrome e no Edge é preciso a versão 116 ou mais nova.
 
 Para capturar um curso inteiro, o botão **Capturar curso pelo navegador** do Studio funciona independentemente desta extensão externa. No Firefox, a captura automática usa um perfil próprio persistente do Playwright, não o perfil do navegador instalado. A extensão é opcional e não faz parte desse diálogo. Veja o [guia do Studio](COURSE-STUDIO.md#capturar-curso-pelo-navegador).
 
@@ -26,6 +26,31 @@ Use somente em dispositivos e navegadores onde a instalação seja autorizada.
 4. Copie o ID de 32 caracteres se quiser usar Native Messaging. Não altere políticas corporativas nem desative proteções.
 
 A versão 0.1.8 mudou apenas a identidade pública da extensão em relação à 0.1.7; mantenha a instalação existente para preservar o cache. A 0.2.0 acrescenta novos tipos de mídia, o formato do download e a página de configurações com origens permitidas (seções abaixo), sem pedir permissões novas no manifest. A 0.3.0 reconhece links sem extensão pelo Content-Type e repassa ao Studio os cabeçalhos da requisição (seção abaixo), também sem permissões novas. A 0.4.0 lê a estrutura do curso e guia a captura; a 0.4.1 sugere as origens do player ao ler a estrutura e aceita playlists que voltam do cache (304); a 0.4.2 mostra as origens ignoradas e explica por que a exportação sem capturas não funciona.
+
+## Detectar e baixar os vídeos de uma página (0.5.0)
+
+O popup abre em **Vídeos desta página**. A captura de curso, das versões anteriores, continua logo abaixo, em **Captura de curso (lista de aulas para o Studio)**, com lista e permissões próprias.
+
+1. Clique **Ligar detecção automática** uma vez e aceite o pedido do navegador para acessar os sites. Vem desligada; **Desligar detecção** devolve a permissão.
+2. Abra ou recarregue a página e dê play. O ícone da extensão mostra quantos vídeos ela achou naquela aba.
+3. No popup, escolha a qualidade e clique **Baixar**. Uma aba própria mostra o progresso: ela precisa ficar aberta até o fim. O arquivo vai para a pasta de downloads do navegador.
+
+| O que aparece | O que dá para fazer |
+| --- | --- |
+| HLS gravado (.m3u8) | **Baixar** na qualidade escolhida. A própria extensão junta os trechos em um MP4, sem recodificar e sem enviar nada a servidores. |
+| HLS ao vivo | **Gravar** a partir de agora. **Parar e salvar** guarda o que já foi gravado em MP4. |
+| Vídeo ou áudio direto (MP4, WebM, MP3 e outros) | **Baixar** no formato original. |
+| DASH (.mpd) | **Enviar ao Studio** ou **Copiar link**: o navegador sozinho não junta esse formato. |
+| Vídeo com DRM | Só um aviso. Não é baixado. |
+
+- **Enviar ao Studio** usa o Native Messaging (abaixo) e leva os cabeçalhos do player. Sem o registro, use **Copiar link**.
+- A lista fica na memória do navegador, por aba, e some ao trocar de página ou fechar a aba. Guarda até 60 vídeos por página.
+- A extensão pede a playlist de novo, uma vez, para ler qualidades, duração e se é ao vivo. Nessa leitura e no download ela repete o `Referer` e o `Origin` do player, com regras que valem só para as requisições dela (permissão `declarativeNetRequestWithHostAccess`).
+- MP4 é montado com vídeo H.264 e áudio AAC em `.ts`, ou com qualquer codec em fMP4. Codec antigo em `.ts` é salvo como `.ts`, que o Studio e os players comuns abrem.
+- O YouTube fica de fora: cole o link na aba **YouTube e sites** do Studio.
+- Se o link expirar (erro 401, 403, 404 ou 410), recarregue a página, dê play e baixe de novo.
+
+Para achar vídeos sem instalar a extensão, use o botão **Detectar vídeos de uma página** do Studio ([guia](COURSE-STUDIO.md#detectar-vídeos-de-uma-página)).
 
 ## Estrutura do curso e captura guiada (0.4.0)
 
@@ -170,3 +195,11 @@ node tests/browser/extension-loopback.cjs
 ```
 
 Resultado observado no CachyOS para a extensão 0.1.7: 3/3 cenários passaram. A ausência de eventos por restrição de permissão é comportamento esperado e não deve ser contornada. Não foi comprovada a causa de ausência de eventos em serviços de terceiros.
+
+## Teste da detecção em navegador
+
+`tests/browser/extension-detect.cjs` carrega a extensão real num Chromium descartável, com servidores locais e mídia sintética gerada pelo FFmpeg. Confere detecção, qualidades, download em MP4, gravação ao vivo, DRM e o `Referer` exigido pelo servidor. A cópia de teste já recebe a permissão dos sites, então o pedido do navegador não é exercitado.
+
+```bash
+NODE_PATH=/caminho/node_modules STUDIO_CHROME_BIN=/caminho/chrome node tests/browser/extension-detect.cjs
+```

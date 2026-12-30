@@ -1,0 +1,131 @@
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Globalization;
+using System.Text.Json;
+
+namespace CourseDownloader.Core;
+
+/// <summary>Um vídeo visto na página. O endereço e os cookies ficam no capturador até a escolha.</summary>
+public sealed record MediaItem(int Id, string Titulo, string Formato, string Site, IReadOnlyList<int> Alturas, string Duracao, bool AoVivo, bool Drm, long Bytes)
+{
+    internal static MediaItem? Parse(JsonElement item)
+    {
+        if (item.ValueKind != JsonValueKind.Object || !item.TryGetProperty("id", out var idValue) || idValue.ValueKind != JsonValueKind.Number || !idValue.TryGetInt32(out var id) || id < 1) return null;
+        string Str(string name) => item.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
+        bool Flag(string name) => item.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.True;
+        var heights = item.TryGetProperty("alturas", out var list) && list.ValueKind == JsonValueKind.Array
+            ? list.EnumerateArray().Where(h => h.ValueKind == JsonValueKind.Number && h.TryGetInt32(out _)).Select(h => h.GetInt32()).ToList() : [];
+        long bytes = item.TryGetProperty("bytes", out var size) && size.ValueKind == JsonValueKind.Number && size.TryGetInt64(out var n) ? n : 0;
+        return new(id, Str("titulo"), Str("formato"), Str("site"), heights, Str("duracao"), Flag("aoVivo"), Flag("drm"), bytes);
+    }
+
+    public string Detalhes => string.Join(" · ", new[]
+    {
+        Drm ? "Protegido por DRM, não pode ser baixado" : "",
+        AoVivo ? "Ao vivo" : "",
+        Alturas.Count > 0 ? "até " + Alturas.Max() + "p" : "",
+        Duracao,
+        Bytes > 0 ? (Bytes / 1048576d).ToString("0.#", CultureInfo.GetCultureInfo("pt-BR")) + " MB" : "",
+        Formato switch { "hls" => "HLS", "dash" => "DASH", "video" => "arquivo de vídeo", "player" => "player incorporado", _ => Formato },
+        Site
+    }.Where(t => t.Length > 0));
+}
+
+/// <summary>Linha da lista de vídeos detectados, igual nas duas interfaces.</summary>
+public sealed class DetectedVideo(MediaItem item) : INotifyPropertyChanged
+{
+    private bool marked;
+    public int Id => Item.Id;
+    public MediaItem Item { get; private set; } = item;
+    public string Titulo => Item.Titulo;
+    public string Detalhes => Item.Detalhes;
+    public bool Disponivel => !Item.Drm;
+    public bool Marcado { get => marked; set { value &= Disponivel; if (marked == value) return; marked = value; PropertyChanged?.Invoke(this, new(nameof(Marcado))); } }
+    public event PropertyChangedEventHandler? PropertyChanged;
+    internal void Update(MediaItem item)
+    {
+        Item = item;
+        if (item.Drm) Marcado = false;
+        foreach (var name in new[] { nameof(Titulo), nameof(Detalhes), nameof(Disponivel) }) PropertyChanged?.Invoke(this, new(name));
+    }
+}
+
+/// <summary>Lista de vídeos da tela: acompanha a página sem perder o que já estava marcado.</summary>
+public sealed class DetectionList
+{
+    public ObservableCollection<DetectedVideo> Videos { get; } = [];
+    public IReadOnlyList<int> Marked => Videos.Where(v => v.Marcado).Select(v => v.Id).ToList();
+    /// <summary>A lista ou uma marcação mudou.</summary>
+    public event Action? Changed;
+
+    public void Merge(IReadOnlyList<MediaItem> items)
+    {
+        foreach (var gone in Videos.Where(v => items.All(i => i.Id != v.Id)).ToList()) Remove(gone);
+        for (var i = 0; i < items.Count; i++)
+        {
+            if (Videos.FirstOrDefault(v => v.Id == items[i].Id) is { } known) { known.Update(items[i]); continue; }
+            var video = new DetectedVideo(items[i]);
+            video.PropertyChanged += Notify;
+            Videos.Insert(Math.Min(i, Videos.Count), video);
+        }
+        Changed?.Invoke();
+    }
+    public void Clear() => Merge([]);
+    private void Remove(DetectedVideo video) { video.PropertyChanged -= Notify; Videos.Remove(video); }
+    private void Notify(object? sender, PropertyChangedEventArgs e) { if (e.PropertyName == nameof(DetectedVideo.Marcado)) Changed?.Invoke(); }
+}
+
+/// <summary>"Detectar vídeos de uma página": o Studio abre a página, você reproduz e escolhe na lista o que baixar.</summary>
+public static class MediaDetection
+{
+    public const string ButtonLabel = "Detectar vídeos de uma página";
+    public const string ButtonTip = "Abre qualquer página no navegador, lista os vídeos e as transmissões ao vivo que ela reproduzir e coloca na tabela os que você marcar. Não precisa de extensão. Precisa do Node.js.";
+    public const string Intro = "Cole o endereço da página e clique em Abrir página. Reproduza o vídeo no navegador: ele aparece na lista. Você pode passar por várias páginas antes de adicionar.";
+    public const string Rights = "Baixe só o que você tem direito de baixar. Vídeos protegidos por DRM aparecem na lista, mas não podem ser baixados.";
+    public const string PlayHint = "Página aberta. Reproduza o vídeo no navegador; se o site pedir login, entre.";
+    public const string UrlHint = "https://... (página com o vídeo)";
+    public const string InvalidUrl = "Cole o endereço (https://...) da página com o vídeo.";
+    public const string YouTubeUrl = "Vídeos do YouTube não precisam da detecção: cole o link em \"YouTube e sites\".";
+    /// <summary>Altura que a lista de vídeos mantém em telas baixas.</summary>
+    public const double MinimumList = 110;
+    public const string AddLabel = "Adicionar à tabela";
+    public const string OpenLabel = "Abrir página";
+    public const string QualityTip = "Vale para os vídeos marcados. Quando o site não permite baixar só essa qualidade, o Studio baixa a melhor e avisa no resumo.";
+    public static readonly int[] Heights = [0, 1080, 720, 480, 360];
+    public static readonly string[] HeightLabels = ["Melhor qualidade", "Até 1080p", "Até 720p", "Até 480p", "Até 360p"];
+
+    public static string Found(int count) => count switch { 0 => "Nenhum vídeo ainda. Reproduza o vídeo no navegador.", 1 => "1 vídeo encontrado.", _ => $"{count} vídeos encontrados." };
+
+    /// <summary>Texto do andamento; o da captura de cursos fala de aulas e de abas que aqui não existem.</summary>
+    public static string Text(CaptureEvent e) => e.Kind == "navegador"
+        ? e.Ok ? $"Usando o {e.Title} que já estava aberto, " + (e.ExistingTab ? "na sua aba deste site." : e.NewWindow ? "numa janela nova." : "numa aba nova.")
+            : $"Não deu para usar o navegador já aberto: {e.Error}. Abrindo uma janela própria."
+        : e.Kind == "fim" ? $"{e.Current} vídeo(s) adicionados." : e.Text;
+
+    /// <summary>Nome da lista (e da pasta) quando a tabela ainda não tem um: "Vídeos de site.com".</summary>
+    public static string CourseName(string url)
+    {
+        if (!Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri) || uri.Host.Length == 0) return "Vídeos";
+        return "Vídeos de " + (uri.Host.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? uri.Host[4..] : uri.Host);
+    }
+
+    /// <summary>Motivo para não abrir a página, ou null.</summary>
+    public static string? Problem(string? url) => !CourseCapture.IsValidUrl(url, out _) ? InvalidUrl : MediaSources.IsYouTube(url!.Trim()) ? YouTubeUrl : null;
+
+    /// <summary>Linha que o capturador espera na entrada: os números escolhidos e a altura máxima.</summary>
+    public static string Choice(IEnumerable<int> ids, int height) => "usar " + string.Join(',', ids) + (height > 0 ? " " + height.ToString(CultureInfo.InvariantCulture) : "");
+
+    /// <summary>Vídeos que entram no fim da tabela, sem repetir links que já estão nela.</summary>
+    public static List<Lesson> NewLessons(IReadOnlyList<Lesson> table, IReadOnlyList<Lesson> found)
+    {
+        var known = table.Select(a => a.Url).ToHashSet(StringComparer.Ordinal);
+        var next = table.Count == 0 ? 1 : table.Max(a => a.Ordem) + 1;
+        return found.Where(a => known.Add(a.Url)).Select((a, i) => a with { Ordem = next + i }).ToList();
+    }
+
+    public static string Summary(int added, int repeated, DateTimeOffset? expires, int bestOnly = 0) =>
+        (added switch { 0 => "Nenhum vídeo novo.", 1 => "1 vídeo adicionado à tabela.", _ => $"{added} vídeos adicionados à tabela." }) +
+        (repeated > 0 ? $" {repeated} já {(repeated == 1 ? "estava" : "estavam")} nela." : "") +
+        (bestOnly > 0 ? $" {bestOnly} {(bestOnly == 1 ? "vai" : "vão")} na melhor qualidade, porque o site não permite baixar só a escolhida." : "") +
+        (added > 0 && expires is { } at ? $" Os links expiram às {at.ToLocalTime():HH:mm} de {at.ToLocalTime():dd/MM}; baixe antes disso." : "");
+}

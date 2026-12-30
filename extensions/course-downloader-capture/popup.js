@@ -90,7 +90,7 @@ async function exportList(format){
  message(format.toUpperCase()+" encaminhado aos downloads do navegador. Confira a conclusão no histórico de downloads.");
 }
 bind("txt",()=>exportList("txt"));bind("json",()=>exportList("json"));
-bind("send",async()=>{const result=await webext.runtime.sendNativeMessage("com.coursestudio.capture",{type:"import",manifest:await manifest()});if(!result?.ok)throw Error(result?.error||"Host não aceitou a lista. Exporte JSON.");message("Lista enviada. Abra a aba Extensão do Studio e atualize a caixa de entrada.");});
+bind("send",async()=>{const result=await webext.runtime.sendNativeMessage("com.coursestudio.capture",{type:"import",manifest:await manifest()});if(!result?.ok)throw Error(result?.error||"Host não aceitou a lista. Exporte JSON.");message("Lista enviada. No Studio, abra a Biblioteca e clique em Ver lista recebida.");});
 for(const f of DOWNLOAD_FORMATS){const o=document.createElement("option");o.value=f.id;o.textContent=f.label;$("formato").append(o);}
 (async()=>{await refresh();await refreshRegistered();for(const k of ["course","module","origin","moduleSelector","lessonSelector"])$(k).value=settings[k]||"";$("formato").value=normalizeDownloadFormat(settings.formato);$("auto").checked=settings.auto!==false;render();await updatePermissionStatus(true);})().catch(e=>message(e.message));
 for(const k of ["course","module","origin","moduleSelector","lessonSelector","auto","formato"])$(k).addEventListener("change",()=>saveSettings().then(updatePermissionStatus).catch(e=>message(e.message)));

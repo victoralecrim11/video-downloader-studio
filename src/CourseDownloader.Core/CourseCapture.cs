@@ -18,8 +18,15 @@ public sealed record CaptureEvent(string Kind, int Current = 0, int Total = 0, s
     public bool NewWindow { get; init; }
     /// <summary>No "fim": quando o primeiro link expira (ISO 8601), se o link informa.</summary>
     public DateTimeOffset? Expires { get; init; }
+    /// <summary>No "fim" da detecção: vídeos que vão na melhor qualidade porque o site não oferece a escolhida.</summary>
+    public int BestOnly { get; init; }
+    /// <summary>No "midias": todos os vídeos vistos até agora, na ordem em que apareceram.</summary>
+    public IReadOnlyList<MediaItem> Items { get; init; } = [];
     public string Text => Kind switch
     {
+        "detectando" => MediaDetection.PlayHint,
+        "midias" => MediaDetection.Found(Items.Count),
+        "fechado" => "O navegador foi fechado. Você ainda pode adicionar os vídeos da lista.",
         "login" => "Procurando as aulas do curso. Se a plataforma pedir login, entre na janela do navegador.",
         "espera" => $"A plataforma pediu {Title}: resolva na janela do navegador. A leitura continua sozinha.",
         "permissao" => $"Procurando seu login no {Title} já aberto. Se ele perguntar \"Permitir a depuração remota?\" (Allow remote debugging?), clique em Permitir (Allow).",
@@ -42,14 +49,17 @@ public sealed record CaptureEvent(string Kind, int Current = 0, int Total = 0, s
 /// <param name="ListOnly">Só lê a lista de aulas e módulos, sem abrir as aulas nem capturar links.</param>
 /// <param name="Catalog">Lê só os nomes das trilhas de um catálogo e das aulas delas, mesmo bloqueadas.</param>
 /// <param name="Filter">Com <paramref name="Catalog"/>, só as trilhas com estas palavras no nome.</param>
+/// <param name="Detect">Lista os vídeos que a página pedir enquanto você a usa, sem procurar aulas. Ver <see cref="MediaDetection"/>.</param>
 /// <param name="UseOpenBrowser">Tenta antes o Chrome ou o Edge já aberto e logado; sem ele, abre a janela com o perfil próprio.</param>
 public sealed record CaptureOptions(string Url, string Browser = "chrome", bool NumberModules = true, bool UseOpenBrowser = true, bool ListOnly = false,
-    bool Catalog = false, string Filter = "");
+    bool Catalog = false, string Filter = "", bool Detect = false);
 
 public sealed record CaptureResult(CourseManifest Manifest, int Captured, int Total, IReadOnlyList<int> Missing, DateTimeOffset? Expires)
 {
     /// <summary>Só a lista de aulas e módulos foi lida: as aulas não têm link e servem para preencher os módulos da tabela.</summary>
     public bool ListOnly { get; init; }
+    /// <summary>Ver <see cref="CaptureEvent.BestOnly"/>.</summary>
+    public int BestOnly { get; init; }
 
     /// <summary>Frase para depois de preencher a tabela com os módulos lidos do site.</summary>
     public string ModulesSummary(IReadOnlyList<Lesson> filled, int matched)
@@ -124,7 +134,8 @@ public static class CourseCapture
         var browser = Browsers.Contains(options.Browser) ? options.Browser : "chrome";
         var args = new List<string> { script, options.Url.Trim(), "--login", "--eventos", "--parar-pela-entrada", "--saida", output, "--navegador", browser };
         if (options.UseOpenBrowser && SupportsOpenBrowser(browser)) args.Add("--navegador-aberto");
-        if (options.Catalog)
+        if (options.Detect) args.AddRange(["--detectar", "--curso=" + MediaDetection.CourseName(options.Url)]);
+        else if (options.Catalog)
         {
             args.Add("--catalogo");
             if (!string.IsNullOrWhiteSpace(options.Filter)) args.Add("--filtro=" + options.Filter.Trim()); // com "=", um texto que começa com "-" não vira opção
@@ -159,10 +170,14 @@ public static class CourseCapture
                 "aula" => new(kind, Int("atual"), Int("total"), Str("titulo"),
                     root.TryGetProperty("ok", out var ok) && ok.ValueKind == JsonValueKind.True, Str("erro")),
                 "fim" => new(kind, Int("ok"), Int("total")) {
+                    BestOnly = Int("melhorQualidade"),
                     Missing = root.TryGetProperty("semLink", out var gaps) && gaps.ValueKind == JsonValueKind.Array
                         ? gaps.EnumerateArray().Where(g => g.ValueKind == JsonValueKind.Number && g.TryGetInt32(out _)).Select(g => g.GetInt32()).ToList() : [],
                     Expires = DateTimeOffset.TryParse(Str("expira"), System.Globalization.CultureInfo.InvariantCulture,
                         System.Globalization.DateTimeStyles.AssumeUniversal, out var at) ? at : null },
+                "detectando" or "fechado" => new(kind),
+                "midias" => new(kind) { Items = root.TryGetProperty("itens", out var items) && items.ValueKind == JsonValueKind.Array
+                    ? items.EnumerateArray().Select(MediaItem.Parse).OfType<MediaItem>().ToList() : [] },
                 _ => null
             };
         }
@@ -403,8 +418,9 @@ public static class CourseCapture
 
     // ------------------------------------------------------------------ captura
 
+    /// <param name="choice">Com <see cref="CaptureOptions.Detect"/>: a linha de <see cref="MediaDetection.Choice"/>, quando os vídeos forem escolhidos.</param>
     public static async Task<CaptureResult> RunAsync(CaptureOptions options, Version appVersion, bool removeDuplicateUrls,
-        IProgress<string> log, IProgress<CaptureEvent> events, CancellationToken token)
+        IProgress<string> log, IProgress<CaptureEvent> events, CancellationToken token, Task<string>? choice = null)
     {
         if (!IsValidUrl(options.Url, out _)) throw new FormatException("Cole o endereço (https://...) do curso ou de uma aula.");
         var node = await FindSupportedNodeAsync(NodeCandidates(), token);
@@ -434,6 +450,7 @@ public static class CourseCapture
             process.Start();
             process.BeginOutputReadLine();
             process.BeginErrorReadLine();
+            if (choice != null) _ = SendAsync(process, choice, token);
             try { await process.WaitForExitAsync(token); }
             catch (OperationCanceledException)
             {
@@ -446,6 +463,8 @@ public static class CourseCapture
                 string[] lines; lock (tail) lines = tail.ToArray();
                 throw new IOException(process.ExitCode switch
                 {
+                    4 when options.Detect => "Nenhum dos vídeos marcados pode ser baixado.",
+                    5 when options.Detect => "O navegador foi fechado antes de aparecer um vídeo.",
                     3 when options.Catalog => "Não encontrei a lista de aulas nesta página. Use o endereço da página do curso que mostra os módulos e as aulas. Se o site só mostra a lista depois do login, entre na janela do navegador que abre durante a leitura. Se usou o filtro, confira o nome.",
                     3 => "A lista de aulas não apareceu. Use o endereço da página do curso (a que mostra os módulos) ou de uma aula com a lista visível.",
                     4 => "Nenhuma aula teve link capturado (sem acesso, vídeo protegido por DRM ou player não reconhecido).",
@@ -456,11 +475,17 @@ public static class CourseCapture
                 new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? throw new FormatException("JSON vazio.");
             var manifest = options.ListOnly || options.Catalog ? CourseManifest.Validate(imported, allowMissingUrls: true)
                 : CourseManifest.PreserveMetadata(imported, null, null, removeDuplicateUrls: removeDuplicateUrls);
-            if (options.NumberModules && !options.Catalog) manifest = manifest with { Aulas = CourseManifest.NumberModules(manifest.Aulas) };
+            if (options.NumberModules && !options.Catalog && !options.Detect) manifest = manifest with { Aulas = CourseManifest.NumberModules(manifest.Aulas) };
             var total = finished?.Total ?? manifest.Aulas.Count;
-            return new(manifest, manifest.Aulas.Count, total, finished?.Missing ?? [], finished?.Expires) { ListOnly = options.ListOnly || options.Catalog };
+            return new(manifest, manifest.Aulas.Count, total, finished?.Missing ?? [], finished?.Expires) { ListOnly = options.ListOnly || options.Catalog, BestOnly = finished?.BestOnly ?? 0 };
         }
         finally { FinishOutput(output); } // o JSON tem cookies e links com token: o Studio guarda só o que importou
+    }
+
+    private static async Task SendAsync(Process process, Task<string> choice, CancellationToken token)
+    {
+        try { await process.StandardInput.WriteLineAsync((await choice.WaitAsync(token)).AsMemory(), token); await process.StandardInput.FlushAsync(token); }
+        catch (Exception ex) when (ex is OperationCanceledException or IOException or InvalidOperationException) { } // parado ou já terminou: quem espera o processo avisa
     }
 
     // Arquivos das capturas em andamento, uma por janela do Studio.

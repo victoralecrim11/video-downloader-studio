@@ -1,7 +1,7 @@
 const {test}=require("node:test");
 const assert=require("node:assert/strict");
 const vm=require("node:vm"),fs=require("node:fs"),path=require("node:path");
-const {classifyMedia,pickForwardedHeaders,headerFromResponse,mediaLabel,normalizeDownloadFormat,DOWNLOAD_FORMATS}=require("./media-types.js");
+const {classifyMedia,pickForwardedHeaders,headerFromResponse,mediaLabel,normalizeDownloadFormat,DOWNLOAD_FORMATS,parseHls,audioFor,visibleDetected,safeFileName}=require("./media-types.js");
 const {normalizeOrigin,registerOrigin,unregisterOrigin,loadOrigins,ORIGINS_KEY}=require("./origins.js");
 
 test("classifies playlists from any request and direct files only from media elements",()=>{
@@ -98,4 +98,63 @@ test("captures DASH, direct video and audio with their type and sends the chosen
  await w.send("edit",{url:"https://cdn.test/d.mp3",key:"selected",value:false});
  await w.send("settings",{value:{course:"Curso",formato:"webm"}});
  assert.equal((await w.send("manifest")).manifest.formato,"webm");
+});
+
+test("reads qualities, separate audio, live and protection from HLS playlists",()=>{
+ const base="https://cdn.test/v/master.m3u8";
+ const master=parseHls('#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="PT",DEFAULT=YES,URI="audio.m3u8"\n#EXT-X-STREAM-INF:BANDWIDTH=900,RESOLUTION=640x360,AUDIO="a"\nlow.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=3000,RESOLUTION=1920x1080,AUDIO="a"\nhigh.m3u8',base);
+ assert.deepEqual(master.variants.map(v=>v.height),[1080,360]);
+ assert.equal(audioFor(master,master.variants[0]).url,"https://cdn.test/v/audio.m3u8");
+ const vod=parseHls("#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:7\n#EXTINF:4,\n#EXT-X-BYTERANGE:10@5\na.ts\n#EXTINF:2.5,\n#EXT-X-BYTERANGE:20\na.ts\n#EXT-X-ENDLIST",base);
+ assert.equal(vod.live,false);assert.equal(vod.duration,6.5);
+ assert.deepEqual(vod.segments.map(s=>[s.seq,s.range.start,s.range.length]),[[7,5,10],[8,15,20]]);
+ assert.equal(parseHls("#EXTM3U\n#EXTINF:4,\na.ts",base).live,true);
+ const key=k=>parseHls("#EXTM3U\n#EXT-X-KEY:"+k+"\n#EXTINF:4,\na.ts\n#EXT-X-ENDLIST",base);
+ assert.equal(key('METHOD=AES-128,URI="k.key"').drm,false);
+ assert.equal(key('METHOD=SAMPLE-AES,URI="skd://x",KEYFORMAT="com.apple.streamingkeydelivery"').drm,true);
+ assert.throws(()=>parseHls("<html>",base));
+});
+
+test("lists a master once and makes safe file names",()=>{
+ const items=[{url:"https://c.test/m.m3u8",children:["https://c.test/720.m3u8"]},{url:"https://c.test/720.m3u8?t=9"},{url:"https://c.test/leg.m3u8",hidden:true},{url:"https://c.test/outro.mp4"}];
+ assert.deepEqual(visibleDetected(items).map(x=>x.url),["https://c.test/m.m3u8","https://c.test/outro.mp4"]);
+ assert.equal(safeFileName('Aula 1: "ação"/fim?'),"Aula 1 ação fim");
+ assert.equal(safeFileName("CON"),"video");assert.equal(safeFileName(" .. "),"video");
+});
+
+// Synthetic 0.4 s clip (test pattern and a tone), gzip of an MPEG-TS file.
+const CLIP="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";
+function engine(){
+ const ctx=vm.createContext({URL,console,TextEncoder,crypto,AbortSignal,AbortController,setTimeout,clearTimeout});
+ for(const f of ["media-types.js","mp4.js","downloader.js"])vm.runInContext(fs.readFileSync(path.join(__dirname,f),"utf8"),ctx);
+ return vm.runInContext("VideoDownload",ctx);
+}
+function memorySink(){
+ const sink={data:Buffer.alloc(0),write:async b=>{sink.data=Buffer.concat([sink.data,Buffer.from(b)]);},patch:async(o,b)=>{Buffer.from(b).copy(sink.data,o);},restart:async()=>{sink.data=Buffer.alloc(0);}};
+ return sink;
+}
+const served=(files,seen=[])=>async url=>{seen.push(url);const f=files[new URL(url).pathname];return f===undefined?new Response("",{status:404}):new Response(f);};
+
+test("downloads the chosen HLS quality as an MP4 with video and audio",async()=>{
+ const clip=require("node:zlib").gunzipSync(Buffer.from(CLIP,"base64")),seen=[],sink=memorySink();
+ const media="#EXTM3U\n#EXTINF:0.4,\nclip.ts\n#EXT-X-DISCONTINUITY\n#EXTINF:0.4,\nclip.ts\n#EXT-X-ENDLIST";
+ const files={"/m.m3u8":"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=9,RESOLUTION=1280x720\nhigh.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=3,RESOLUTION=64x48\nlow.m3u8","/high.m3u8":media,"/low.m3u8":media,"/clip.ts":clip};
+ const job=new (engine())({fetch:served(files,seen),sink,retryDelay:1});
+ assert.equal(await job.hls("https://c.test/m.m3u8","https://c.test/low.m3u8"),"mp4");
+ assert.ok(!seen.includes("https://c.test/high.m3u8"));
+ const boxes={};
+ for(let at=0;at<sink.data.length;){const size=sink.data.readUInt32BE(at)===1?Number(sink.data.readBigUInt64BE(at+8)):sink.data.readUInt32BE(at);assert.ok(size>=8);boxes[sink.data.toString("latin1",at+4,at+8)]=sink.data.subarray(at,at+size);at+=size;}
+ assert.ok(boxes.ftyp&&boxes.mdat&&boxes.moov);
+ const moov=boxes.moov.toString("latin1");
+ assert.match(moov,/avc1/);assert.match(moov,/mp4a/);
+ // 4 frames per piece, two pieces: the sample count of the video track.
+ const stsz=boxes.moov.indexOf("stsz");assert.equal(boxes.moov.readUInt32BE(stsz+12),8);
+});
+
+test("refuses protected videos and explains an expired link",async()=>{
+ const VideoDownload=engine();
+ const files={"/p.m3u8":'#EXTM3U\n#EXT-X-KEY:METHOD=SAMPLE-AES,URI="skd://x"\n#EXTINF:4,\na.ts\n#EXT-X-ENDLIST'};
+ const job=()=>new VideoDownload({fetch:served(files),sink:memorySink(),retryDelay:1});
+ await assert.rejects(job().hls("https://c.test/p.m3u8"),/DRM|protegido/i);
+ await assert.rejects(job().hls("https://c.test/x.m3u8"),/HTTP 404/);
 });

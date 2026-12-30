@@ -1,5 +1,10 @@
 <!doctype html><html lang="pt-BR"><meta charset="utf-8"><link rel="stylesheet" href="style.css"><title>Video Downloader Capture</title><body>
-<header><strong>Video Downloader Capture</strong><small>Studio Companion · Chrome / Edge / Chromium · 0.4.2</small></header>
+<header><strong>Video Downloader Capture</strong><small>Chrome / Edge / Chromium / Firefox · <span id="version"></span></small></header>
+<section id="quick"><h2>Vídeos desta página</h2>
+<div id="quickOff" hidden><p>Ligue a detecção para a extensão achar sozinha os vídeos (HLS, MP4 e ao vivo) das páginas que você abrir. O navegador vai pedir acesso aos sites. Nada sai do seu computador.</p><div class="actions"><button id="quickEnable" class="primary">Ligar detecção automática</button></div></div>
+<div id="quickOn" hidden><p id="quickEmpty"></p><div id="quickItems"></div><div class="actions"><button id="quickReload">Recarregar página</button><button id="quickDisable">Desligar detecção</button></div></div>
+<p id="quickStatus" role="status"></p><small>Baixe só o que você tem direito de baixar. Vídeo com DRM não é baixado.</small></section>
+<details id="course-capture"><summary>Captura de curso (lista de aulas para o Studio)</summary>
 <label>Curso<input id="course" placeholder="Nome do curso (opcional para exportar)"></label>
 <label><input type="checkbox" id="auto" checked> Sugerir módulo a partir da página</label>
 <label>Seletor CSS do título do módulo (opcional)<input id="moduleSelector" placeholder="[data-module-title]"></label><label>Módulo padrão (opcional)<input id="module" placeholder="Sem módulo definido"></label>
@@ -24,4 +29,5 @@
 <p id="captureState" role="status"></p><small id="permissionState" aria-live="polite"></small><p id="status" role="status"></p><small id="scope" class="scope-lines"></small><small id="networkState" aria-live="polite"></small><small>Captura playlists HLS (.m3u8) e DASH (.mpd) e arquivos de vídeo ou áudio carregados pelo player (MP4, WebM, MKV, MOV, MP3, M4A, AAC, Ogg, Opus, WAV, FLAC). Inicie antes de reproduzir uma aula autorizada. Se o vídeo já estava aberto, reproduza novamente ou recarregue a página. A captura depende das permissões das origens do player e da mídia.</small><div class="actions"><button id="ping">Testar conexão com Studio</button></div><p id="connection" role="status">Conexão ainda não testada.</p><section id="items"></section>
 <div class="actions"><button id="txt">Exportar TXT</button><button id="json">Exportar JSON</button><button id="send">Enviar ao Studio</button></div>
 <small>A lista fica no armazenamento local do navegador por até 24h sem alterações (limpeza na próxima utilização). URLs podem conter tokens e não são criptografadas pela extensão. Use Limpar lista ao terminar. O JSON preserva módulos; TXT não. Sem nome de curso, o JSON usa Curso.</small>
-<script src="diagnostics.js"></script><script src="frame-diagnostics.js"></script><script src="session-status.js"></script><script src="media-types.js"></script><script src="origins.js"></script><script src="course-structure.js"></script><script src="popup.js"></script></body></html>
+</details>
+<script src="diagnostics.js"></script><script src="frame-diagnostics.js"></script><script src="session-status.js"></script><script src="media-types.js"></script><script src="origins.js"></script><script src="course-structure.js"></script><script src="popup.js"></script><script src="quick.js"></script></body></html>
