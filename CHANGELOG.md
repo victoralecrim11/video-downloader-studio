@@ -2,6 +2,11 @@
 
 Versões publicadas do Video Downloader Studio, da mais nova para a mais antiga. Depois de cada release, o workflow **Changelog e README** acrescenta a versão aqui e atualiza o README. Números que faltam na sequência não tiveram release própria: as mudanças saíram na versão seguinte.
 
+## 1.1.97 - 30/12/2026
+
+- Adiciona à extensão a detecção automática dos vídeos da página, com escolha de qualidade e download direto em MP4 (HLS, ao vivo e arquivo direto) ([#115](https://github.com/victoralecrim11/video-downloader-studio/pull/115))
+- Adiciona ao Studio o botão "Detectar vídeos de uma página", que lista os vídeos de qualquer site e coloca os escolhidos na tabela, sem precisar da extensão ([#115](https://github.com/victoralecrim11/video-downloader-studio/pull/115))
+
 ## 1.1.96 - 30/12/2026
 
 - Corrige a janela de captura que podia ficar maior que a tela em notebooks, escondendo os botões ([#114](https://github.com/victoralecrim11/video-downloader-studio/pull/114))
