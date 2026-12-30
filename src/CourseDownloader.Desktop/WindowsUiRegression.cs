@@ -175,7 +175,7 @@ internal static class WindowsUiRegression
             foreach(var (a,b) in new[]{("Url","StartButton"),("Browser","Quality"),("CloseButton","AddButton")})
                 Require(Math.Abs(Bounds(a).Top-Bounds(b).Top)<0.6&&Math.Abs(Bounds(a).Height-Bounds(b).Height)<0.6,$"Detect controls misaligned: {a} {Bounds(a)} / {b} {Bounds(b)}");
             Require(Bounds("VideoGrid").Height>=110,$"Detect list collapsed at {width}x{height}: {Bounds("VideoGrid")}");
-            Require(headerScroll.ScrollableHeight<1,$"Detect fields scroll at {width}x{height}.");
+            Require(headerScroll.ScrollableHeight<1,$"Detect fields scroll at {width}x{height}: {headerScroll.ScrollableHeight:0} hidden.");
             Require(!((Button)window.FindName("AddButton")).IsEnabled,"Add enabled without an open page.");
             Save(window,$"detect-{width:0}x{height:0}-{(dark?"dark":"light")}");
         }
