@@ -2,6 +2,12 @@
 
 Versões publicadas do Video Downloader Studio, da mais nova para a mais antiga. Depois de cada release, o workflow **Changelog e README** acrescenta a versão aqui e atualiza o README. Números que faltam na sequência não tiveram release própria: as mudanças saíram na versão seguinte.
 
+## 1.1.92 - 30/12/2026
+
+- Corrige os botões Carregar vídeos da biblioteca e Enviar, que pareciam não responder em uma janela nova: agora o Studio sempre mostra o motivo ([#110](https://github.com/victoralecrim11/video-downloader-studio/pull/110))
+- Adiciona a escolha da pasta dos vídeos para montar a fila do YouTube quando a biblioteca da janela não tem MP4 ([#110](https://github.com/victoralecrim11/video-downloader-studio/pull/110))
+- Melhora a linha de situação do YouTube Studio no Windows, que agora fica sempre visível ([#110](https://github.com/victoralecrim11/video-downloader-studio/pull/110))
+
 ## 1.1.91 - 30/12/2026
 
 - Corrige a recusa de vídeos acima de 15 minutos em canal recém-conectado: o Studio desmarcava sozinho a opção de vídeos longos ([#109](https://github.com/victoralecrim11/video-downloader-studio/pull/109))

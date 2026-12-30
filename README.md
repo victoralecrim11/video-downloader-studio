@@ -41,7 +41,7 @@ A edição Linux tem as mesmas abas. As capturas das duas interfaces são gerada
 
 ## Instalação rápida
 
-A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.91 em 30/12/2026<!-- versao:fim -->). Cada release traz:
+A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.92 em 30/12/2026<!-- versao:fim -->). Cada release traz:
 
 | Asset | Para quem |
 | --- | --- |
@@ -65,6 +65,12 @@ Os motores externos FFmpeg e N_m3u8DL-RE (e o yt-dlp para YouTube e outros sites
 As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGELOG.md).
 
 <!-- novidades:inicio -->
+### 1.1.92 - 30/12/2026
+
+- Corrige os botões Carregar vídeos da biblioteca e Enviar, que pareciam não responder em uma janela nova: agora o Studio sempre mostra o motivo ([#110](https://github.com/victoralecrim11/video-downloader-studio/pull/110))
+- Adiciona a escolha da pasta dos vídeos para montar a fila do YouTube quando a biblioteca da janela não tem MP4 ([#110](https://github.com/victoralecrim11/video-downloader-studio/pull/110))
+- Melhora a linha de situação do YouTube Studio no Windows, que agora fica sempre visível ([#110](https://github.com/victoralecrim11/video-downloader-studio/pull/110))
+
 ### 1.1.91 - 30/12/2026
 
 - Corrige a recusa de vídeos acima de 15 minutos em canal recém-conectado: o Studio desmarcava sozinho a opção de vídeos longos ([#109](https://github.com/victoralecrim11/video-downloader-studio/pull/109))
@@ -87,13 +93,6 @@ As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGE
 - Adiciona ao capturador de cursos o reconhecimento de vídeos em arquivo direto (MP4, WebM, MOV e outros) e de players do YouTube, Vimeo, Dailymotion, Loom, Wistia e outras hospedagens ([#105](https://github.com/victoralecrim11/video-downloader-studio/pull/105))
 - Adiciona o motivo "vídeo protegido por DRM" às aulas que não podem ser baixadas ([#105](https://github.com/victoralecrim11/video-downloader-studio/pull/105))
 - Corrige a velocidade da união de vídeos, que ficava em "—" ao ajustar o áudio e ao trocar de aula.
-
-### 1.1.85 - 29/12/2026
-
-- Adiciona captura de cursos em paralelo: cada janela do Studio captura o seu curso ao mesmo tempo que as outras. ([#104](https://github.com/victoralecrim11/video-downloader-studio/pull/104))
-- Adiciona o YouTube Studio, o botão de tema e o botão Atualizações nas janelas extras; cada janela tem a própria fila de envio. ([#104](https://github.com/victoralecrim11/video-downloader-studio/pull/104))
-- Corrige a leitura dos nomes do site no Windows, que travava também as outras janelas do Studio. ([#104](https://github.com/victoralecrim11/video-downloader-studio/pull/104))
-- Remove da aba Configurações o texto sobre a extensão Chrome / Edge. ([#104](https://github.com/victoralecrim11/video-downloader-studio/pull/104))
 <!-- novidades:fim -->
 
 ## Visualização das tabelas
