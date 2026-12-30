@@ -29,6 +29,8 @@ public sealed class UploadRow(int order, string title, string module, string pat
     public string Path { get; } = path;
     private bool selected = true;
     public bool Selected { get => selected; set { selected = value; PropertyChanged?.Invoke(this,new(nameof(Selected))); } }
+    /// <summary>Adicionado pelo botão Adicionar MP4: não depende da pasta da biblioteca.</summary>
+    public bool Manual { get; init; }
     public string? VideoId { get; set; }
     public string? ChannelId { get; set; }
     public string? PlaylistId { get; set; }
@@ -42,10 +44,10 @@ public sealed class UploadRow(int order, string title, string module, string pat
     public string? PlaylistPrivacy { get; set; }
     public string DurationText { get; private set; } = "—";
     public void SetDuration(TimeSpan duration) { DurationText=duration.ToString(@"hh\:mm\:ss"); Changed(); }
-    internal SavedUpload Snapshot() => new(Ordem,Title,Module,Path,Selected,VideoId,ChannelId,PlaylistId,PlaylistPending,PlaylistIssue,State,Detail,Length,LastWriteUtc,PlaylistKey,PlaylistTitle,PlaylistPrivacy);
+    internal SavedUpload Snapshot() => new(Ordem,Title,Module,Path,Selected,VideoId,ChannelId,PlaylistId,PlaylistPending,PlaylistIssue,State,Detail,Length,LastWriteUtc,PlaylistKey,PlaylistTitle,PlaylistPrivacy,Manual);
     internal static UploadRow Restore(SavedUpload s)
     {
-        var row=new UploadRow(s.Order,s.Title,s.Module,s.Path){Selected=s.Selected,VideoId=s.VideoId,ChannelId=s.ChannelId,PlaylistId=s.PlaylistId,PlaylistPending=s.PlaylistPending,PlaylistIssue=s.PlaylistIssue,Length=s.Length,LastWriteUtc=s.LastWriteUtc,PlaylistKey=s.PlaylistKey,PlaylistTitle=s.PlaylistTitle,PlaylistPrivacy=s.PlaylistPrivacy};
+        var row=new UploadRow(s.Order,s.Title,s.Module,s.Path){Selected=s.Selected,VideoId=s.VideoId,ChannelId=s.ChannelId,PlaylistId=s.PlaylistId,PlaylistPending=s.PlaylistPending,PlaylistIssue=s.PlaylistIssue,Length=s.Length,LastWriteUtc=s.LastWriteUtc,PlaylistKey=s.PlaylistKey,PlaylistTitle=s.PlaylistTitle,PlaylistPrivacy=s.PlaylistPrivacy,Manual=s.Manual};
         row.SetState(s.State==UploadState.Sending?UploadState.Unconfirmed:s.State,s.State==UploadState.Sending?"Aplicação fechada durante envio. Confira no canal antes de repetir.":s.Detail);
         return row;
     }
@@ -264,7 +266,7 @@ public partial class YouTubePanel : UserControl
     private void Persist()
     {
         if(disk==null||string.IsNullOrEmpty(channelId)||loading)return;
-        disk.Save(ProtectedStudioStore.QueueName(channelId,window),new SavedQueue(rows.Select(r=>r.Snapshot()).ToList(),new(playlists),blockedUntil,Privacy.SelectedIndex,PlaylistMode.SelectedIndex,PlaylistName.Text,Audience.SelectedIndex,LongVideos.IsChecked==true,selectedPlaylistId,AutoOrder.IsChecked==true,cleared));
+        disk.Save(ProtectedStudioStore.QueueName(channelId,window),new SavedQueue(rows.Select(r=>r.Snapshot()).ToList(),new(playlists),blockedUntil,Privacy.SelectedIndex,PlaylistMode.SelectedIndex,PlaylistName.Text,Audience.SelectedIndex,LongVideos.IsChecked==true,selectedPlaylistId,AutoOrder.IsChecked==true,cleared,libraryRoot));
     }
     private void SaveQuietly()
     {
@@ -301,6 +303,10 @@ public partial class YouTubePanel : UserControl
                 selectedPlaylistId=saved.ExistingPlaylistId??(saved.Mode==3?saved.Name:null);PlaylistName.Text=saved.Mode==3&&saved.ExistingPlaylistId==null?"":saved.Name;PlaylistMode.SelectedIndex=Math.Clamp(saved.Mode,0,3);
                 Audience.SelectedIndex=Math.Clamp(saved.Audience,0,2);LongVideos.IsChecked=saved.LongVideos;AutoOrder.IsChecked=saved.AutoOrder;
             }
+            // A pasta mudou enquanto este canal estava desconectado. Janela extra não guarda a pasta: a fila dela volta inteira.
+            var root=LibraryPlace?.Invoke().Root;
+            if(window==1&&saved?.LibraryRoot is {} before&&Directory.Exists(root)&&!LocalLibrary.SameFolder(before,root))DropOutside(root);
+            if(Directory.Exists(root))libraryRoot=root;
         }
         finally{loading=false;FollowPrivacy();UpdatePlaylistPicker();RefreshCounters();}
     }
@@ -522,14 +528,38 @@ public partial class YouTubePanel : UserControl
         {
             try{var f=new FileInfo(row.Path);if(f.Exists){row.Length=f.Length;row.LastWriteUtc=f.LastWriteTimeUtc.Ticks;}}catch{}
         }
-        if(!loading&&cleared.FirstOrDefault(c=>c.VideoId!=null&&TableCleanup.SameFile(c.Path,c.Length,c.LastWriteUtc,row.Path,row.Length,row.LastWriteUtc,StringComparison.OrdinalIgnoreCase)) is SavedUpload sent)
+        if(!loading&&cleared.FirstOrDefault(c=>TableCleanup.SameFile(c.Path,c.Length,c.LastWriteUtc,row.Path,row.Length,row.LastWriteUtc,StringComparison.OrdinalIgnoreCase)) is SavedUpload sent)
         {
             // Mesmo arquivo já enviado antes de limpar a fila: volta com o ID do YouTube, sem novo upload.
             cleared.Remove(sent);
-            row=UploadRow.Restore(sent with {Order=row.Ordem,Title=row.Title,Module=row.Module,Selected=true});
+            row=UploadRow.Restore(sent with {Order=row.Ordem,Title=row.Title,Module=row.Module,Selected=true,Manual=row.Manual});
         }
         rows.Add(row);row.PropertyChanged+=(_,e)=>{RefreshCounters();if(e.PropertyName==nameof(UploadRow.Selected))SaveQuietly();};
         RefreshCounters();SaveQuietly();
+    }
+    // Pasta da biblioteca a que a fila pertence e a da última confirmação de direitos.
+    private string? libraryRoot,rightsRoot;
+    /// <summary>A pasta da biblioteca mudou: os vídeos da anterior saem da fila e os direitos precisam ser confirmados de novo.
+    /// Com um envio em andamento, ou se a pasta ainda não existe, a fila fica como está e é acertada na próxima verificação.</summary>
+    internal void LibraryFolderChanged(string root)
+    {
+        if(rightsRoot!=null&&!LocalLibrary.SameFolder(rightsRoot,root))Authorized.IsChecked=false;
+        rightsRoot=root;
+        if(libraryRoot==null){libraryRoot=root;return;}
+        if(LocalLibrary.SameFolder(libraryRoot,root)||IsBusy||!Directory.Exists(root))return;
+        libraryRoot=root;
+        var removed=DropOutside(root);
+        if(removed>0)Status.Text=UploadSources.FolderChanged(removed);
+        SaveQuietly();
+    }
+    private int DropOutside(string folder)
+    {
+        var old=rows.Where(r=>UploadSources.Leaves(r.Manual,r.Path,folder)).ToList();
+        // Envio feito ou não confirmado fica registrado: se o MP4 voltar à fila, não é publicado de novo.
+        Remember(old.Where(r=>r.VideoId!=null||r.State is UploadState.Unconfirmed or UploadState.Cancelled));
+        foreach(var row in old)rows.Remove(row);
+        if(old.Count>0)RefreshCounters();
+        return old.Count;
     }
     /// <summary>Pasta de destino e número de aulas da biblioteca desta janela.</summary>
     internal Func<(int Lessons,string? Root)>? LibraryPlace { get; set; }
@@ -559,16 +589,19 @@ public partial class YouTubePanel : UserControl
         if(service==null){Refuse(UploadSources.NotConnected);return;}
         try
         {
-            var found=(Library?.Invoke()??[]).ToList();
+            var found=(Library?.Invoke()??[]).ToList();var source=LibraryPlace?.Invoke().Root;
             if(found.Count==0)
             {
                 // Nada na biblioteca desta janela: sem isto o botão parecia não fazer nada.
                 if(AskFolder() is not { } folder){Status.Text=UploadSources.NothingAdded;return;}
                 found=LocalLibrary.Read(folder,true).Select(v=>new UploadRow(v.Lesson.Ordem,CourseManifest.FileStem(v.Lesson),v.Lesson.Modulo??"",v.Path)).ToList();
                 if(found.Count==0){Refuse(LocalLibrary.NoVideos);return;}
+                source=folder;
             }
+            var removed=!IsBusy&&Directory.Exists(source)?DropOutside(source):0;
+            if(removed>0)Authorized.IsChecked=false;
             foreach(var row in found)Add(row);
-            Status.Text=$"{rows.Count} MP4 na fila.";
+            Status.Text=$"{rows.Count} MP4 na fila."+(removed>0?$" {removed} de outra pasta saíram.":"");
         }
         catch(Exception ex){Refuse("Não foi possível montar a fila: "+ex.Message);}
     }
@@ -581,7 +614,7 @@ public partial class YouTubePanel : UserControl
     internal void AddFiles(IEnumerable<string> paths)
     {
         if(service==null){Status.Text="Conecte o canal antes de montar a fila.";return;}
-        foreach (var path in paths) Add(new(rows.Count + 1, System.IO.Path.GetFileNameWithoutExtension(path), "", path));
+        foreach (var path in paths) Add(new(rows.Count + 1, System.IO.Path.GetFileNameWithoutExtension(path), "", path){Manual=true});
     }
     private string counterSnapshot="";
     private void RefreshCounters()
@@ -986,13 +1019,19 @@ public partial class YouTubePanel : UserControl
     }
     internal void ClearQueue()
     {
-        foreach(var row in rows.Where(r=>r.VideoId!=null))
+        // Limpar é um pedido explícito: libera também os envios não confirmados guardados na troca de pasta.
+        cleared.RemoveAll(c=>c.VideoId==null);
+        Remember(rows.Where(r=>r.VideoId!=null));
+        rows.Clear();SaveQuietly();RefreshCounters();
+    }
+    private void Remember(IEnumerable<UploadRow> kept)
+    {
+        foreach(var row in kept)
         {
             var snap=row.Snapshot();
             cleared.RemoveAll(c=>string.Equals(c.Path,snap.Path,StringComparison.OrdinalIgnoreCase)&&c.Length==snap.Length&&c.LastWriteUtc==snap.LastWriteUtc);
             cleared.Add(snap);
         }
-        rows.Clear();SaveQuietly();RefreshCounters();
     }
     private string Explain(Exception ex)=>PlaylistCleanup.Explain(Reason(ex),Describe(ex));
     private void DetachRows(string playlistId,IReadOnlySet<string>? removedVideos,string detail)
@@ -1649,9 +1688,40 @@ public partial class YouTubePanel : UserControl
         }
         Console.WriteLine("PASS: YouTube buttons always explain why nothing was queued or sent");
     }
+    // Trocar a pasta tira da fila os vídeos da anterior, desmarca os direitos e não esquece o que já foi enviado.
+    private void VerifyFolderChange()
+    {
+        var folder=Directory.CreateTempSubdirectory("studio-troca-").FullName;
+        var (saved,savedRights,rights,text,kept)=(libraryRoot,rightsRoot,Authorized.IsChecked,Status.Text,cleared);
+        void Require(bool ok,string what){if(!ok)throw new InvalidOperationException($"YouTube queue after changing folders: {what} [{Status.Text}]");}
+        string File(string name){var path=Path.Combine(folder,name);Directory.CreateDirectory(Path.GetDirectoryName(path)!);System.IO.File.WriteAllText(path,"sintético");return path;}
+        try
+        {
+            string a=Path.Combine(folder,"A"),b=Path.Combine(folder,"B");
+            var (sent,unsure,waiting,manual,other)=(File("A/1.mp4"),File("A/2.mp4"),File("A/3.mp4"),File("avulso.mp4"),File("B/1.mp4"));
+            rows.Clear();cleared=[];libraryRoot=rightsRoot=null;LibraryFolderChanged(a);
+            var done=new UploadRow(1,"Enviado","",sent){VideoId="abcdefghijk"};done.SetState(UploadState.Processed);Add(done);
+            var doubt=new UploadRow(2,"Dúvida","",unsure);Add(doubt);doubt.SetState(UploadState.Unconfirmed);
+            Add(new UploadRow(3,"Pendente","",waiting));Add(new UploadRow(4,"Avulso","",manual){Manual=true});
+            Authorized.IsChecked=true;
+            LibraryFolderChanged(a+Path.DirectorySeparatorChar);
+            Require(rows.Count==4&&Authorized.IsChecked==true,"same folder must change nothing");
+            LibraryFolderChanged(Path.Combine(folder,"não existe"));
+            Require(rows.Count==4&&Authorized.IsChecked==false,"missing folder must keep the queue");
+            Authorized.IsChecked=true;LibraryFolderChanged(b);
+            Require(rows.Count==1&&rows[0].Path==manual&&Authorized.IsChecked==false&&Status.Text==UploadSources.FolderChanged(3),"old videos stayed");
+            Add(new UploadRow(1,"Outro","",other));LibraryFolderChanged(a);
+            foreach(var path in new[]{sent,unsure,waiting})Add(new UploadRow(1,"De volta","",path));
+            Require(rows.Count==4&&rows[1].VideoId=="abcdefghijk"&&rows[2].State==UploadState.Unconfirmed&&rows[3].State==UploadState.Waiting,"finished uploads forgotten");
+            Require(System.IO.File.Exists(sent),"file deleted");
+        }
+        finally{rows.Clear();(libraryRoot,rightsRoot,Authorized.IsChecked,Status.Text,cleared)=(saved,savedRights,rights,text,kept);RefreshCounters();Directory.Delete(folder,true);}
+        Console.WriteLine("PASS: changing folders clears the YouTube queue and the rights checkbox");
+    }
     internal void VerifyUploadUi()
     {
         VerifyVisibleRefusals();
+        VerifyFolderChange();
         var sample = new UploadRow(1,"Teste sintético","Módulo","");
         Add(sample);
         try

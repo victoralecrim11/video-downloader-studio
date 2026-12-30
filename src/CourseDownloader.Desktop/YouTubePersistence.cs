@@ -151,6 +151,6 @@ internal sealed class ProtectedOAuthStore(ProtectedStudioStore disk,ClientSecret
 }
 internal sealed record SavedUpload(int Order,string Title,string Module,string Path,bool Selected,string? VideoId,string? ChannelId,
     string? PlaylistId,bool PlaylistPending,string PlaylistIssue,UploadState State,string Detail,long Length,long LastWriteUtc,
-    string? PlaylistKey,string? PlaylistTitle,string? PlaylistPrivacy);
+    string? PlaylistKey,string? PlaylistTitle,string? PlaylistPrivacy,bool Manual=false);
 internal sealed record SavedQueue(List<SavedUpload> Rows,Dictionary<string,string> Playlists,DateTimeOffset? BlockedUntil,
-    int Privacy,int Mode,string Name,int Audience,bool LongVideos,string? ExistingPlaylistId=null,bool AutoOrder=true,List<SavedUpload>? Cleared=null);
+    int Privacy,int Mode,string Name,int Audience,bool LongVideos,string? ExistingPlaylistId=null,bool AutoOrder=true,List<SavedUpload>? Cleared=null,string? LibraryRoot=null);
