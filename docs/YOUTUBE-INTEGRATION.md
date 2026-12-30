@@ -3,6 +3,8 @@
 Use somente vídeos próprios ou licenciados para publicação, inclusive em modo privado.
 
 ## Conexão
+Primeira vez? Siga o passo a passo em [Configurar o login Google](GOOGLE-OAUTH.md).
+
 Crie um cliente OAuth 2.0 do tipo aplicativo para computador no Google Cloud, habilite YouTube Data API v3 e configure o consentimento. Se o projeto estiver em teste, adicione a conta como usuário de teste. Clique Conectar com Google; caso não haja cliente salvo ou incorporado, use Configurar OAuth (.json) uma vez e autorize no navegador. O SDK mantém PKCE e acesso offline. Conectar com Google prioriza a sessão salva; Adicionar conta Google inicia nova seleção sem consentimento forçado. Use Renovar permissões para solicitar novo consentimento se necessário. O navegador escolhido deve estar instalado. Consulte [diagnóstico de identidade](UPDATES.md#se-o-google-pedir-confirmação-de-identidade). Não versione o JSON nem os tokens.
 O aplicativo salva credenciais e tokens protegidos por DPAPI no Windows (%LOCALAPPDATA%/CourseDownloaderStudio/youtube) ou AES-GCM/Secret Service no Linux (~/.local/share/CourseDownloaderStudio/avalonia-linux/youtube, respeitando XDG_DATA_HOME), restaura a sessão sem abrir o navegador e confirma o canal pela API ao iniciar. O SDK renova o access token enquanto o refresh token for válido. Projetos OAuth externos em teste têm refresh token com validade de sete dias para os escopos do YouTube. Revogação, expiração ou políticas do Google podem exigir nova autorização. Desconectar remove somente a credencial local do canal ativo e preserva sua fila e as demais sessões; não revoga automaticamente a concessão no Google.
 
