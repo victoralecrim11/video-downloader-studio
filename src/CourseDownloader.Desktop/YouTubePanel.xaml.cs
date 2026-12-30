@@ -780,6 +780,9 @@ public partial class YouTubePanel : UserControl
         newPlaylists.Seen(id);
         return true;
     }
+    private const string UnansweredPlaylist="Playlist sem confirmação do YouTube na última tentativa. Aguarde 10 minutos e envie de novo; se ela já aparecer no canal, o Studio oferece reutilizar.";
+    private Task<Playlist> CreatePlaylist(UploadRow row,CancellationToken token)=>
+        service!.Playlists.Insert(new Playlist{Snippet=new PlaylistSnippet{Title=row.PlaylistTitle},Status=new PlaylistStatus{PrivacyStatus=row.PlaylistPrivacy}},"id,snippet,status").ExecuteAsync(token);
     private async Task<string> ResolvePlaylist(UploadRow row,CancellationToken token,bool allowCreate)
     {
         if(!string.IsNullOrWhiteSpace(row.PlaylistId)){await ValidatePlaylist(row.PlaylistId,token);return row.PlaylistId;}
@@ -804,9 +807,18 @@ public partial class YouTubePanel : UserControl
             await ValidatePlaylist(existing.Id,token);
             playlists[key]=existing.Id;Persist();return existing.Id;
         }
-        if(!allowCreate||playlists.ContainsKey(key))throw new InvalidOperationException("Playlist não confirmada. Atualize a lista e selecione uma existente. Não será criada outra automaticamente.");
-        playlists[key]="";Persist();
-        var created=await service!.Playlists.Insert(new Playlist{Snippet=new PlaylistSnippet{Title=row.PlaylistTitle},Status=new PlaylistStatus{PrivacyStatus=row.PlaylistPrivacy}},"id,snippet,status").ExecuteAsync(token);
+        if(!allowCreate)throw new InvalidOperationException("Playlist não confirmada. Atualize a lista e selecione uma existente. Não será criada outra automaticamente.");
+        // Sem resposta na última tentativa, a playlist pode existir e ainda não aparecer na lista: criar já poderia duplicar.
+        if(newPlaylists.MayBeHidden(key))throw new InvalidOperationException(UnansweredPlaylist);
+        playlists[key]="";newPlaylists.Add(key);Persist();
+        Playlist created;
+        try{created=await CreatePlaylist(row,token);}
+        catch(Exception ex) when(NewPlaylists.IsRefusal(ex is Google.GoogleApiException api?(int)api.HttpStatusCode:null))
+        {
+            // O YouTube recusou, então nada foi criado: a próxima tentativa pode criar.
+            playlists.Remove(key);newPlaylists.Seen(key);Persist();throw;
+        }
+        newPlaylists.Seen(key);
         if(string.IsNullOrWhiteSpace(created.Id))throw new IOException("Criação de playlist não confirmada.");
         if(created.Snippet?.ChannelId is { } owner&&owner!=channelId)throw new InvalidOperationException(ForeignPlaylist);
         // A resposta já confirma a criação; consultar agora pode não encontrar a playlist, que demora a aparecer.
@@ -1482,12 +1494,29 @@ public partial class YouTubePanel : UserControl
             catch(InvalidOperationException ex) when(ex.Message==ForeignPlaylist){}
             var second=Resolve();
             if(second==first||youtube.Created.Count!=1||playlists[row.PlaylistKey]!=second)throw new InvalidOperationException("A deleted playlist must be replaced by a new one.");
+            // Criação recusada (cota): a tentativa seguinte cria. Sem resposta: só depois do prazo, para não duplicar.
+            void Fails(Func<Exception,bool> expected,string message)
+            {
+                try{Resolve();}
+                catch(Exception ex) when(expected(ex)){return;}
+                throw new InvalidOperationException(message);
+            }
+            youtube.Created.Clear();playlists.Clear();
+            youtube.CreateFailure="quotaExceeded";Fails(ex=>Reason(ex)=="quotaExceeded","The refusal must be reported.");
+            youtube.CreateFailure=null;
+            if(playlists.Count!=0||Resolve()!=youtube.Created.Single().Id)throw new InvalidOperationException("A refused playlist must be created on the next attempt.");
+            youtube.Created.Clear();playlists.Clear();
+            youtube.CreateFailure="offline";Fails(ex=>ex is HttpRequestException,"The lost answer must be reported.");
+            youtube.CreateFailure=null;
+            Fails(ex=>ex.Message==UnansweredPlaylist&&Describe(ex)==UnansweredPlaylist&&youtube.Created.Count==0,"An unanswered creation must not be repeated at once.");
+            newPlaylists=new(_=>TimeSpan.Zero);
+            if(Resolve()!=youtube.Created.Single().Id)throw new InvalidOperationException("An old unanswered creation must not block a new playlist.");
             // Playlist escolhida na lista continua exigindo que ela exista.
             try{row.PlaylistId="deleted";wait(ResolvePlaylist(row,CancellationToken.None,true));throw new InvalidOperationException("A missing chosen playlist must be refused.");}
             catch(InvalidOperationException ex) when(ex.Message==ForeignPlaylist){}
-            Console.WriteLine("PASS: new playlist accepted before YouTube shows it; deleted playlist replaced by a new one");
+            Console.WriteLine("PASS: new playlist accepted before YouTube shows it; deleted playlist replaced by a new one; refused creation can be repeated");
         }
-        finally{newPlaylists=original;youtube.Created.Clear();youtube.Items.Clear();youtube.HiddenReads=0;playlists.Clear();}
+        finally{newPlaylists=original;youtube.Created.Clear();youtube.Items.Clear();youtube.HiddenReads=0;youtube.CreateFailure=null;playlists.Clear();}
     }
     // Troca de canal com o SDK real do Google contra um servidor simulado, sem rede.
     internal void VerifyChannelSwitch()

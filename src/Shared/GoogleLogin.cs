@@ -77,6 +77,8 @@ internal sealed class SyntheticYouTube : HttpMessageHandler
     internal readonly List<(string Id,string Channel,string Title,string Privacy)> Created=[];
     internal readonly List<(string Playlist,string Video)> Items=[];
     internal int HiddenReads;
+    // Falha ao criar playlist: "offline" perde a conexão; outro valor é o motivo da recusa.
+    internal string? CreateFailure;
     private int inserted;
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token)
     {
@@ -106,6 +108,8 @@ internal sealed class SyntheticYouTube : HttpMessageHandler
         }
         if(post&&!items)
         {
+            if(CreateFailure=="offline")throw new HttpRequestException("offline");
+            if(CreateFailure!=null)return Reply(403,new{error=new{code=403,message="refused",errors=new[]{new{reason=CreateFailure,message="refused"}}}});
             var made=($"new-{++inserted}",channel,snippet.GetProperty("title").GetString()!,status.GetProperty("privacyStatus").GetString()!);
             Created.Add(made);return Reply(200,Playlist(made));
         }
