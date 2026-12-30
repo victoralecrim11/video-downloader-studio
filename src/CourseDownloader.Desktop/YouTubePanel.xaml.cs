@@ -140,7 +140,7 @@ public partial class YouTubePanel : UserControl
         if(height<=0)return;
         var limit=Queue?.Visibility==Visibility.Collapsed?double.PositiveInfinity:OptionsHeight(height);
         if(OptionsScroll.MaxHeight!=limit)OptionsScroll.MaxHeight=limit;
-        StatusScroll.MaxHeight=Math.Clamp(height*0.16,60,130);
+        StatusScroll.MaxHeight=Math.Clamp(height*0.16,74,130);
     }
     private double OptionsHeight(double height)
     {
@@ -153,7 +153,7 @@ public partial class YouTubePanel : UserControl
             ? Math.Max(0,AccountSettingsExpander.ActualHeight-OptionsScroll.ActualHeight)
             : AccountSettingsExpander.ActualHeight;
         expanderChrome=Math.Max(36,expanderChrome);
-        var statusBudget=Math.Clamp(height*0.16,60,130)+StatusScroll.Margin.Top+StatusScroll.Margin.Bottom;
+        var statusBudget=Math.Clamp(height*0.16,74,130)+StatusScroll.Margin.Top+StatusScroll.Margin.Bottom;
         var available=height-QueueHeaderRow.ActualHeight-QueueFooterRow.ActualHeight-statusBudget-100;
         return Math.Max(0,Math.Floor(Math.Min(desired,available)-frameChrome-expanderChrome));
     }
