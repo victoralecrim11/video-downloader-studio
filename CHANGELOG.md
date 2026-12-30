@@ -2,6 +2,12 @@
 
 Versões publicadas do Video Downloader Studio, da mais nova para a mais antiga. Depois de cada release, o workflow **Changelog e README** acrescenta a versão aqui e atualiza o README. Números que faltam na sequência não tiveram release própria: as mudanças saíram na versão seguinte.
 
+## 1.1.89 - 29/12/2026
+
+- Corrige a conexão da conta Google em instalações novas: sem configuração OAuth válida, o Studio pede o arquivo JSON em vez de mostrar um erro do cofre ([#107](https://github.com/victoralecrim11/video-downloader-studio/pull/107))
+- Corrige a conexão da conta Google no Linux quando a chave do chaveiro se perde: o Studio explica a causa e permite recomeçar sem apagar os arquivos antigos ([#107](https://github.com/victoralecrim11/video-downloader-studio/pull/107))
+- Melhora os avisos de chaveiro bloqueado, sem resposta ou sem o secret-tool no Linux ([#107](https://github.com/victoralecrim11/video-downloader-studio/pull/107))
+
 ## 1.1.88 - 29/12/2026
 
 - Adiciona instruções para agentes de IA no repositório, sem mudança no aplicativo ([#106](https://github.com/victoralecrim11/video-downloader-studio/pull/106))

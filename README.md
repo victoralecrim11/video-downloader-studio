@@ -41,7 +41,7 @@ A edição Linux tem as mesmas abas. As capturas das duas interfaces são gerada
 
 ## Instalação rápida
 
-A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.88 em 29/12/2026<!-- versao:fim -->). Cada release traz:
+A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.89 em 29/12/2026<!-- versao:fim -->). Cada release traz:
 
 | Asset | Para quem |
 | --- | --- |
@@ -65,6 +65,12 @@ Os motores externos FFmpeg e N_m3u8DL-RE (e o yt-dlp para YouTube e outros sites
 As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGELOG.md).
 
 <!-- novidades:inicio -->
+### 1.1.89 - 29/12/2026
+
+- Corrige a conexão da conta Google em instalações novas: sem configuração OAuth válida, o Studio pede o arquivo JSON em vez de mostrar um erro do cofre ([#107](https://github.com/victoralecrim11/video-downloader-studio/pull/107))
+- Corrige a conexão da conta Google no Linux quando a chave do chaveiro se perde: o Studio explica a causa e permite recomeçar sem apagar os arquivos antigos ([#107](https://github.com/victoralecrim11/video-downloader-studio/pull/107))
+- Melhora os avisos de chaveiro bloqueado, sem resposta ou sem o secret-tool no Linux ([#107](https://github.com/victoralecrim11/video-downloader-studio/pull/107))
+
 ### 1.1.88 - 29/12/2026
 
 - Adiciona instruções para agentes de IA no repositório, sem mudança no aplicativo ([#106](https://github.com/victoralecrim11/video-downloader-studio/pull/106))
@@ -90,14 +96,6 @@ As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGE
 - Corrige "Exportar JSON": o arquivo sugerido leva o nome do curso. ([#102](https://github.com/victoralecrim11/video-downloader-studio/pull/102))
 - Adiciona um ícone próprio do Studio no executável, nas janelas, na barra de tarefas e no menu de aplicativos do Linux. ([#102](https://github.com/victoralecrim11/video-downloader-studio/pull/102))
 - Melhora os totais do download no Windows: etiquetas com cantos arredondados e espaçamento, iguais às do envio ao YouTube. ([#102](https://github.com/victoralecrim11/video-downloader-studio/pull/102))
-
-### 1.1.82 - 29/12/2026
-
-- Adiciona o motivo das falhas ao passar o cursor nos totais de download e de envio ao YouTube. ([#101](https://github.com/victoralecrim11/video-downloader-studio/pull/101))
-- Adiciona a busca de vídeos em subpastas: escolha a pasta raiz do curso e cada subpasta vira um módulo, na ordem certa. ([#101](https://github.com/victoralecrim11/video-downloader-studio/pull/101))
-- Corrige a ordem das aulas quando a numeração recomeça em cada subpasta. ([#101](https://github.com/victoralecrim11/video-downloader-studio/pull/101))
-- Melhora "Montar JSON com vídeos baixados": procura nas subpastas e usa o nome delas para separar aulas com o mesmo título. ([#101](https://github.com/victoralecrim11/video-downloader-studio/pull/101))
-- Corrige a tabela no Windows: Velocidade e Restante alinhados, e coluna Progresso sem bloco azul solto nem caixa escura. ([#101](https://github.com/victoralecrim11/video-downloader-studio/pull/101))
 <!-- novidades:fim -->
 
 ## Visualização das tabelas
