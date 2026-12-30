@@ -24,15 +24,28 @@ public static class FailureReport
         var reason = error switch
         {
             IOException or FormatException => error.Message.ReplaceLineEndings(" ").Trim(),
-            HttpRequestException => "Não foi possível conectar ao servidor do vídeo. Confira a internet, VPN ou proxy e tente de novo.",
-            UnauthorizedAccessException => "O sistema negou a gravação na pasta de destino. Confira a permissão da pasta ou escolha outra.",
-            Win32Exception => "O motor de download não pôde ser iniciado. Confira os caminhos em Configurações.",
+            HttpRequestException => "Não foi possível conectar ao servidor. Confira a internet, VPN ou proxy e tente de novo.",
+            UnauthorizedAccessException => "Sem permissão para gravar na pasta. Confira a permissão da pasta de destino ou escolha outra.",
+            Win32Exception => "O motor de download não abriu. Confira os caminhos em Configurações.",
             _ => $"Erro inesperado ({error.GetType().Name}). Tente novamente."
         };
         return reason.Length == 0 ? Failed : $"{Failed}: " + (reason.Length > 300 ? reason[..300] + "…" : reason);
     }
 
     public static bool IsFailure(string status) => status.StartsWith(Failed, StringComparison.Ordinal);
+
+    /// <summary>Larguras da coluna Situação: a normal e a que mostra por inteiro o motivo de uma falha.</summary>
+    public const double ColumnWidth = 190, FailureColumnWidth = 410;
+
+    /// <summary>
+    /// O que a coluna Situação mostra: numa falha, só a primeira frase, que é o motivo. O texto completo, com o que fazer, fica no aviso sob o cursor.
+    /// </summary>
+    public static string Short(string status)
+    {
+        if (!IsFailure(status)) return status;
+        var end = status.IndexOf(". ", StringComparison.Ordinal);
+        return (end < 0 ? status : status[..end]).TrimEnd('.');
+    }
 
     /// <summary>Aviso dos downloads, a partir da Situação de cada aula. Null quando nenhuma falhou.</summary>
     public static string? Downloads(IEnumerable<(int Order, string Title, string Status)> rows) =>

@@ -18,6 +18,8 @@ internal sealed class LessonRow(Lesson lesson, string? path = null) : INotifyPro
     public Lesson Lesson { get; private set; } = lesson;
     public string? LocalPath { get; set; } = path;
     public string State { get; private set; } = path == null ? "Aguardando" : "Local";
+    /// <summary>Texto da coluna Situação: numa falha, só o motivo; o texto inteiro fica no aviso sob o cursor.</summary>
+    public string ShortState => FailureReport.Short(State);
     public double Percent { get; private set; } = path == null ? 0 : 100;
     public int Order => Lesson.Ordem;
     public string Title => Lesson.Titulo;
@@ -711,6 +713,17 @@ public sealed partial class StudioWindow : Window
         titleColumn.Width=new DataGridLength(weights.Title,DataGridLengthUnitType.Star);
         moduleColumn.Width=new DataGridLength(weights.Module,DataGridLengthUnitType.Star);
     }
+    private DataGridColumn? statusColumn;
+    private bool statusWide;
+    /// <summary>Alarga a coluna Situação quando há falha, para o motivo caber. Só age quando isso muda, para não desfazer o ajuste manual.</summary>
+    private void FitStatusColumn()
+    {
+        var wide=rows.Any(r=>FailureReport.IsFailure(r.State));
+        if(statusColumn==null||wide==statusWide)return;
+        statusWide=wide;
+        if(!wide||statusColumn.ActualWidth<FailureReport.FailureColumnWidth)
+            statusColumn.Width=new DataGridLength(wide?FailureReport.FailureColumnWidth:FailureReport.ColumnWidth);
+    }
     private void BuildLibraryColumns()
     {
         DataGridTextColumn Text(string header,string property,double width,bool star=false)
@@ -725,7 +738,18 @@ public sealed partial class StudioWindow : Window
         titleColumn=Text("Nome da aula",nameof(LessonRow.Title),LibraryColumns.DefaultTitle,true);
         moduleColumn=Text("Módulo da aula",nameof(LessonRow.Module),LibraryColumns.DefaultModule,true);
         urlColumn=Text("URL",nameof(LessonRow.Url),2,true);urlColumn.IsVisible=false;
-        Text("Situação",nameof(LessonRow.State),190);
+        statusColumn=new DataGridTemplateColumn{Header="Situação",Width=new DataGridLength(FailureReport.ColumnWidth),MinWidth=FailureReport.ColumnWidth,IsReadOnly=true,
+            CellTemplate=new FuncDataTemplate<LessonRow>((_,_)=>{
+                var label=new TextBlock{Margin=new Thickness(12,0),VerticalAlignment=VerticalAlignment.Center,TextTrimming=Avalonia.Media.TextTrimming.CharacterEllipsis};
+                label.Bind(TextBlock.TextProperty,new Binding(nameof(LessonRow.ShortState)){Mode=BindingMode.OneWay});
+                var tip=new TextBlock{TextWrapping=Avalonia.Media.TextWrapping.Wrap,MaxWidth=480};
+                var cell=new Border{Background=Avalonia.Media.Brushes.Transparent,Child=label};
+                // O aviso fica fora da tabela e não herda os dados da linha: lê os da célula.
+                tip.Bind(TextBlock.TextProperty,new Binding("DataContext.State"){Source=cell,Mode=BindingMode.OneWay});
+                ToolTip.SetTip(cell,tip);
+                return cell;
+            })};
+        list.Columns.Add(statusColumn);
         list.Columns.Add(new DataGridTemplateColumn{Header="Progresso",Width=new DataGridLength(120),MinWidth=120,IsReadOnly=true,
             CellTemplate=new FuncDataTemplate<LessonRow>((_,_)=>{
                 var bar=new ProgressBar{Minimum=0,Maximum=100,Height=16,VerticalAlignment=VerticalAlignment.Center};
@@ -780,7 +804,7 @@ public sealed partial class StudioWindow : Window
         StudioCounters.Render(counters,$"Aulas: {rows.Count} | Selecionadas: {list.SelectedItems.Count} | Ativas: {rows.Count(r=>r.State=="Baixando"||LiveStreams.IsRecordingStatus(r.State))} | Concluídas/locais: {rows.Count(r => r.Percent == 100)} | Falhas: {rows.Count(r => FailureReport.IsFailure(r.State))} | Pausadas: {rows.Count(r=>r.State=="Pausado")}",
             part=>part.StartsWith("Falhas")?FailureReport.Downloads(rows.Select(r=>(r.Order,r.Title,r.State))):null);
         totalProgress.Value = rows.Count == 0 ? 0 : rows.Average(r => r.Percent);
-        FitTextColumns();
+        FitTextColumns();FitStatusColumn();
     }
     private string Root() => ExistingVideos.NormalizeRoot(root.Text ?? "");
     private string CourseName() => string.IsNullOrWhiteSpace(course.Text) ? "Curso" : course.Text.Trim();
@@ -1658,6 +1682,45 @@ public sealed partial class StudioWindow : Window
         finally{Application.Current.RequestedThemeVariant=theme;}
         Console.WriteLine("PASS: capture dialog fits low screens and returns the Studio to its previous state");
     }
+    /// <summary>O motivo de cada falha conhecida aparece inteiro na coluna Situação, e o aviso sob o cursor traz a explicação completa.</summary>
+    private void VerifyFailureColumn()
+    {
+        var tab=mainTabs!.SelectedIndex;var before=rows.Select(r=>r.Lesson).ToList();var (name,part)=(course.Text,module.Text);
+        void Pump(){UpdateLayout();Avalonia.Threading.Dispatcher.UIThread.RunJobs();UpdateLayout();}
+        try
+        {
+            mainTabs.SelectedIndex=0;SetLibraryView("expanded");
+            var known=DownloadFailures.KnownStatuses().ToArray();
+            SetManifest(new("Falhas",null,[new(1,"Aula A","https://example.com/a.mp4")]));Pump();
+            if(statusColumn!.ActualWidth!=FailureReport.ColumnWidth)throw new InvalidOperationException($"Status column wide without failures: {statusColumn.ActualWidth}.");
+            foreach(var failure in known)
+            {
+                rows[0].Update(failure);Refresh();Pump();
+                var cell=list.GetVisualDescendants().OfType<Border>().Single(b=>b.IsEffectivelyVisible&&b.DataContext==rows[0]&&ToolTip.GetTip(b) is TextBlock{MaxWidth:480});
+                var label=(TextBlock)cell.Child!;
+                var full=new TextBlock{Text=label.Text,FontFamily=label.FontFamily,FontSize=label.FontSize};full.Measure(Size.Infinity);
+                if(label.Text!=FailureReport.Short(failure)||full.DesiredSize.Width>label.Bounds.Width+0.5)throw new InvalidOperationException($"Failure reason cut in the table: {label.Text} needs {full.DesiredSize.Width:0} of {label.Bounds.Width:0}.");
+                if(((TextBlock)ToolTip.GetTip(cell)!).Text!=failure)throw new InvalidOperationException("Failure details missing under the cursor.");
+            }
+            if(Environment.GetEnvironmentVariable("COURSE_STUDIO_TEST_SCREENSHOTS") is {Length:>0} shots)
+            {
+                SetManifest(new("Falhas",null,known.Select((_,i)=>new Lesson(i+1,"Aula "+(i+1),$"https://example.com/{i}.mp4")).ToList()));
+                for(var i=0;i<known.Length;i++)rows[i].Update(known[i]);
+                Refresh();Pump();Directory.CreateDirectory(shots);
+                using var bitmap=new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize((int)Bounds.Width,(int)Bounds.Height),new Vector(96,96));
+                bitmap.Render(this);bitmap.Save(Path.Combine(shots,"linux-falhas.png"));
+            }
+            foreach(var row in rows)row.Update("Aguardando");
+            Refresh();Pump();
+            if(statusColumn.ActualWidth!=FailureReport.ColumnWidth)throw new InvalidOperationException("Status column stayed wide after the failures were cleared.");
+        }
+        finally
+        {
+            rows.Clear();foreach(var lesson in before)rows.Add(new(lesson,lesson.ArquivoLocal));
+            course.Text=name;module.Text=part;SetLibraryView("normal");Refresh();mainTabs.SelectedIndex=tab;UpdateLayout();
+        }
+        Console.WriteLine("PASS: every known failure reason fits the table and is explained under the cursor");
+    }
     /// <summary>Textos centralizados na linha, porcentagem dentro da coluna e velocidade/restante só enquanto baixa.</summary>
     private void VerifyProgressCells()
     {
@@ -2004,6 +2067,7 @@ public sealed partial class StudioWindow : Window
         VerifyTracks();VerifyDetect();
         VerifyCaptureDialog();
         VerifyProgressCells();
+        VerifyFailureColumn();
         VerifyExtraWindow();
         Console.WriteLine("PASS: rounded selected tabs without underline in light/dark themes, spaced controls");
         youtube.VerifyPersistence();youtube.VerifyCleanupUi();youtube.VerifyPlaylistUi();youtube.VerifyUploadUi();

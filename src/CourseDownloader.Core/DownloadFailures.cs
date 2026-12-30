@@ -1,10 +1,12 @@
+using System.Net.Http;
 using System.Text.RegularExpressions;
 
 namespace CourseDownloader.Core;
 
 /// <summary>
 /// Falha de download já explicada em linguagem simples. Continua sendo <see cref="IOException"/>
-/// para as telas mostrarem a mensagem na coluna Situação; <see cref="Permanent"/> indica que
+/// para as telas mostrarem a mensagem na coluna Situação. A primeira frase é o motivo curto que
+/// aparece na tabela (<see cref="FailureReport.Short"/>); o resto fica no aviso sob o cursor. <see cref="Permanent"/> indica que
 /// tentar de novo com o mesmo link não adianta (403, 404, vídeo privado).
 /// </summary>
 public sealed class DownloadFailedException(string message, int? status, bool permanent, Exception? inner = null)
@@ -79,11 +81,11 @@ public sealed class DownloadFailures
         lock (tail) return cause switch
         {
             Cause.Http => ForStatus(status!.Value, statusText!, sentHeaders),
-            Cause.YouTubeLogin => new("O YouTube exige login para este vídeo (restrito por idade, só para membros ou verificação anti-robô). Ele não pode ser baixado sem sessão.", null, true),
-            Cause.YouTubeUnavailable => new("O vídeo do YouTube é privado, foi removido ou está indisponível.", null, true),
-            Cause.UnsupportedPage => new("O yt-dlp não encontrou vídeo nesta página. Se for uma aula de curso, use Capturar curso pelo navegador, na Biblioteca.", null, true),
-            Cause.Drm => new("O vídeo é protegido por DRM e não pode ser baixado.", null, true),
-            Cause.Connection => new("Não foi possível conectar ao servidor do vídeo. Confira a internet, VPN ou proxy e tente de novo.", null, false),
+            Cause.YouTubeLogin => new("O YouTube exige login para este vídeo. Ele é restrito por idade, só para membros ou caiu na verificação anti-robô, e não pode ser baixado sem sessão.", null, true),
+            Cause.YouTubeUnavailable => new("Vídeo do YouTube privado ou indisponível. O dono pode ter mudado o acesso ou removido o vídeo.", null, true),
+            Cause.UnsupportedPage => new("A página não tem vídeo reconhecido. O yt-dlp não encontrou vídeo no link. Se for uma aula de curso, use Capturar curso pelo navegador, na Biblioteca.", null, true),
+            Cause.Drm => new("Vídeo protegido por DRM. Ele não pode ser baixado.", null, true),
+            Cause.Connection => new("Não foi possível conectar ao servidor. Confira a internet, VPN ou proxy e tente de novo.", null, false),
             _ => null
         };
     }
@@ -118,14 +120,28 @@ public sealed class DownloadFailures
         return code switch
         {
             401 or 403 => new(sentHeaders
-                    ? $"Acesso negado pelo servidor (HTTP {shown}), mesmo com os cabeçalhos capturados. O link provavelmente expirou. {recapture}"
+                    ? $"Acesso negado pelo servidor (HTTP {shown}). O link provavelmente expirou, porque foi recusado mesmo com os cabeçalhos capturados. {recapture}"
                     : $"Acesso negado pelo servidor (HTTP {shown}). O link provavelmente expirou ou exige Referer/cookies da página. {recapture}",
                 code, true),
-            404 or 410 => new($"O servidor não encontrou o vídeo (HTTP {shown}). O link expirou ou foi removido. {recapture}", code, true),
-            429 => new("O servidor limitou as requisições (HTTP 429). Aguarde alguns minutos ou reduza os downloads simultâneos.", code, false),
-            >= 500 => new($"O servidor do vídeo está com erro (HTTP {shown}). Tente novamente mais tarde.", code, false),
+            404 or 410 => new($"Link expirado ou removido (HTTP {shown}). O servidor não encontrou o vídeo. {recapture}", code, true),
+            429 => new("Muitos pedidos ao servidor (HTTP 429). Aguarde alguns minutos ou reduza os downloads simultâneos.", code, false),
+            >= 500 => new($"Servidor do vídeo com erro (HTTP {shown}). Tente novamente mais tarde.", code, false),
             _ => new($"O servidor recusou o pedido (HTTP {shown}). Confira a validade do link. {recapture}", code, true)
         };
+    }
+
+    /// <summary>Todas as falhas que a tabela sabe explicar. Os testes das duas telas conferem que o motivo de cada uma cabe na coluna.</summary>
+    public static IEnumerable<string> KnownStatuses()
+    {
+        foreach (var code in new[] { 400, 401, 403, 404, 410, 429, 500, 503 }) yield return FailureReport.Status(ForStatus(code, false));
+        foreach (var line in new[] { YouTubeLogin[0], YouTubeUnavailable[0], Connection[0], "Unsupported URL", "DRM protected" })
+        {
+            var failures = new DownloadFailures();
+            failures.Observe(line);
+            yield return FailureReport.Status(failures.Explain(false)!);
+        }
+        foreach (var error in new Exception[] { new HttpRequestException(), new UnauthorizedAccessException(), new System.ComponentModel.Win32Exception(), new InvalidOperationException() })
+            yield return FailureReport.Status(error);
     }
 
     private static bool IsAccess(int? code) => code is 401 or 403 or 404 or 410;
