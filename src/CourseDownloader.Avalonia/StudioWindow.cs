@@ -1573,6 +1573,13 @@ public sealed partial class StudioWindow : Window
                     using var bitmap=new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize((int)dialog.Bounds.Width,(int)dialog.Bounds.Height),new Vector(96,96));
                     bitmap.Render(dialog);bitmap.Save(Path.Combine(shots,$"linux-detect-{width:0}.png"));
                 }
+                void Click(Button button){button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));Avalonia.Threading.Dispatcher.UIThread.RunJobs();dialog.UpdateLayout();}
+                Require(Equals(dialog.Mark.Content,CourseTracks.UnmarkAllLabel),"all marked not shown");
+                Click(dialog.Mark);Require(dialog.List.Marked.Count==0&&!dialog.RemoveMarked.IsEnabled,"unmark all");
+                Click(dialog.Mark);Require(dialog.List.Marked.SequenceEqual([1,2]),"mark all");
+                Click(dialog.RemoveMarked);Require(dialog.List.Videos.Select(v=>v.Id).SequenceEqual([3])&&!dialog.Mark.IsEnabled,"remove marked");
+                Click(dialog.Grid.GetVisualDescendants().OfType<Button>().First(b=>Equals(b.Content,"✕")&&b.IsEffectivelyVisible&&b.DataContext is DetectedVideo));
+                Require(dialog.List.Videos.Count==0,"remove one row");
                 dialog.Close();
             }
         }

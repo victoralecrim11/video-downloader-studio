@@ -167,13 +167,14 @@ internal static class WindowsUiRegression
             var content=(FrameworkElement)window.Content;var root=(FrameworkElement)VisualTreeHelper.GetParent(content);
             var inside=new Rect(19,19,root.ActualWidth-38,root.ActualHeight-38);
             Rect Bounds(string name){var element=(FrameworkElement)window.FindName(name);return element.TransformToAncestor(root).TransformBounds(new Rect(element.RenderSize));}
-            foreach(var name in new[]{"Url","StartButton","Browser","Quality","OpenBrowser","SetupUrl","CopySetupUrl","VideoGrid","CloseButton","AddButton"})
+            foreach(var name in new[]{"Url","StartButton","Browser","Quality","OpenBrowser","SetupUrl","CopySetupUrl","VideoGrid","MarkButton","RemoveButton","CloseButton","AddButton"})
             {
                 var bounds=Bounds(name);
                 Require(bounds.Width>0&&bounds.Height>0&&inside.Contains(bounds),$"Detect control clipped at {width}x{height}: {name} {bounds} in {inside}");
             }
-            foreach(var (a,b) in new[]{("Url","StartButton"),("Browser","Quality"),("CloseButton","AddButton")})
+            foreach(var (a,b) in new[]{("Url","StartButton"),("Browser","Quality"),("MarkButton","RemoveButton"),("RemoveButton","CloseButton"),("CloseButton","AddButton")})
                 Require(Math.Abs(Bounds(a).Top-Bounds(b).Top)<0.6&&Math.Abs(Bounds(a).Height-Bounds(b).Height)<0.6,$"Detect controls misaligned: {a} {Bounds(a)} / {b} {Bounds(b)}");
+            Require(Bounds("RemoveButton").Right+8<=Bounds("CloseButton").Left,$"Detect buttons overlap at {width}x{height}: {Bounds("RemoveButton")} / {Bounds("CloseButton")}");
             Require(Bounds("VideoGrid").Height>=110,$"Detect list collapsed at {width}x{height}: {Bounds("VideoGrid")}");
             Require(headerScroll.ScrollableHeight<1,$"Detect fields scroll at {width}x{height}: {headerScroll.ScrollableHeight:0} hidden.");
             Require(!((Button)window.FindName("AddButton")).IsEnabled,"Add enabled without an open page.");
@@ -189,6 +190,16 @@ internal static class WindowsUiRegression
             Require(bounds.Height>0&&bounds.Bottom<=low.ActualHeight-19,$"Detect control hidden on a low screen: {name} {bounds}");
         }
         Require(headerScroll.ScrollableHeight>0,"Detect fields cut on a low screen.");
+        // Marcar todos, desmarcar, remover os marcados e tirar uma linha pelo ✕ (inclusive a protegida por DRM).
+        void Click(Button button){button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));Layout(window);}
+        Button mark=(Button)window.FindName("MarkButton"),remove=(Button)window.FindName("RemoveButton");
+        Require(Equals(mark.Content,CourseDownloader.Core.CourseTracks.UnmarkAllLabel)&&remove.IsEnabled,"Detect: all marked not shown.");
+        Click(mark);Require(window.List.Marked.Count==0&&!remove.IsEnabled&&Equals(mark.Content,CourseDownloader.Core.CourseTracks.MarkAllLabel),"Detect: unmark all.");
+        Click(mark);Require(window.List.Marked.SequenceEqual([1]),"Detect: mark all.");
+        Click(remove);Require(window.List.Videos.Select(v=>v.Id).SequenceEqual([2])&&!mark.IsEnabled&&!remove.IsEnabled,"Detect: remove marked.");
+        static IEnumerable<DependencyObject> Below(DependencyObject parent){for(var i=0;i<VisualTreeHelper.GetChildrenCount(parent);i++){var child=VisualTreeHelper.GetChild(parent,i);yield return child;foreach(var inner in Below(child))yield return inner;}}
+        var row=Below((DataGrid)window.FindName("VideoGrid")).OfType<Button>().Single(b=>Equals(b.Content,"✕"));
+        Click(row);Require(window.List.Videos.Count==0,"Detect: remove one row.");
     }
     /// <summary>Marca as trilhas do exemplo, confere os controles nos dois tamanhos e clica em Montar JSON.</summary>
     internal static void VerifyTracks(TracksWindow window)

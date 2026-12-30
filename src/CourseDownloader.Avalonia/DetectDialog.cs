@@ -26,6 +26,8 @@ internal sealed class DetectDialog : Window
     private readonly DataGrid grid=new(){AutoGenerateColumns=false,SelectionMode=DataGridSelectionMode.Single,CanUserSortColumns=false,CanUserReorderColumns=false,CanUserResizeColumns=true};
     private readonly Button close=Action("Fechar","red",120);
     private readonly Button add=Action(MediaDetection.AddLabel,"green",160);
+    private readonly Button mark=Action(CourseTracks.MarkAllLabel,"blue",136);
+    private readonly Button remove=Action(MediaDetection.RemoveLabel,"amber",136);
     private CancellationTokenSource? running;
     private TaskCompletionSource<string>? choice;
     internal bool IsRunning=>running!=null;
@@ -33,7 +35,9 @@ internal sealed class DetectDialog : Window
     internal bool CanAdd=>add.IsEnabled;
     internal DataGrid Grid=>grid;
     /// <summary>Controles de cada linha, que devem ficar alinhados (conferido em --verify-ui).</summary>
-    internal Control[][] Lines=>[[url,start],[browser,quality],[close,add]];
+    internal Control[][] Lines=>[[url,start],[browser,quality],[mark,remove,close,add]];
+    internal Button Mark=>mark;
+    internal Button RemoveMarked=>remove;
     public CaptureResult? Result{get;private set;}
 
     private static Button Action(string text,string color,double width)
@@ -46,7 +50,7 @@ internal sealed class DetectDialog : Window
     public DetectDialog(Version version)
     {
         this.version=version;
-        Title=MediaDetection.ButtonLabel;Width=820;Height=720;MinWidth=640;MinHeight=620;WindowStartupLocation=WindowStartupLocation.CenterOwner;
+        Title=MediaDetection.ButtonLabel;Width=820;Height=720;MinWidth=700;MinHeight=620;WindowStartupLocation=WindowStartupLocation.CenterOwner;
         start.IsDefault=true;close.IsCancel=true;add.IsEnabled=false;
         url.MinHeight=0;url.Height=40;url.Margin=new Thickness(0,0,10,0);url.VerticalContentAlignment=VerticalAlignment.Center;
         ToolTip.SetTip(quality,MediaDetection.QualityTip);
@@ -69,15 +73,23 @@ internal sealed class DetectDialog : Window
             new CheckBox{HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center,
                 [!CheckBox.IsCheckedProperty]=new Binding(nameof(DetectedVideo.Marcado),BindingMode.TwoWay),[!IsEnabledProperty]=new Binding(nameof(DetectedVideo.Disponivel))})});
         grid.Columns.Add(Text("Vídeo",nameof(DetectedVideo.Titulo),1));grid.Columns.Add(Text("Detalhes",nameof(DetectedVideo.Detalhes),1.2));
+        grid.Columns.Add(new DataGridTemplateColumn{Width=new DataGridLength(52),CanUserResize=false,CellTemplate=new FuncDataTemplate<DetectedVideo>((_,_)=>{
+            var one=new Button{Content="✕",Width=30,Height=28,MinWidth=0,MinHeight=0,Padding=new Thickness(0),Margin=new Thickness(0),HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center,
+                HorizontalContentAlignment=HorizontalAlignment.Center,VerticalContentAlignment=VerticalAlignment.Center};
+            ToolTip.SetTip(one,MediaDetection.RemoveOneTip);one.Click+=(s,_)=>{if((s as Control)?.DataContext is DetectedVideo video)Remove([video.Id]);};
+            return one;})});
         grid.ItemsSource=list.Videos;
-        var footer=new StackPanel{Orientation=Orientation.Horizontal,Spacing=10,HorizontalAlignment=HorizontalAlignment.Right,Children={close,add}};
+        ToolTip.SetTip(remove,MediaDetection.RemoveTip);mark.Padding=remove.Padding=new Thickness(12,8);
+        DockPanel LeftRight(Control left,Control right){DockPanel.SetDock(left,Dock.Left);right.HorizontalAlignment=HorizontalAlignment.Right;return new DockPanel{Children={left,right}};}
+        var footer=LeftRight(new StackPanel{Orientation=Orientation.Horizontal,Spacing=10,Children={mark,remove}},new StackPanel{Orientation=Orientation.Horizontal,Spacing=10,Children={close,add}});
         // Em tela baixa os campos rolam; a lista e os botões continuam à vista.
         var scroll=new ScrollViewer{Content=header,HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled};
         var layout=new Grid{Margin=new Thickness(20),RowDefinitions=new RowDefinitions("Auto,*,Auto"),RowSpacing=10,Children={scroll,grid,footer}};
         Avalonia.Controls.Grid.SetRow(grid,1);Avalonia.Controls.Grid.SetRow(footer,2);Content=layout;
         layout.SizeChanged+=(_,e)=>scroll.MaxHeight=Math.Max(60,e.NewSize.Height-MediaDetection.MinimumList-60);
 
-        list.Changed+=EnableAdd;
+        list.Changed+=EnableAdd;EnableAdd();
+        mark.Click+=(_,_)=>list.ToggleAll();remove.Click+=(_,_)=>Remove(list.Marked);
         browser.SelectionChanged+=(_,_)=>ShowSetup();openBrowser.IsCheckedChanged+=(_,_)=>ShowSetup();ShowSetup();
         start.Click+=async(_,_)=>await Detect();
         add.Click+=(_,_)=>{
@@ -90,7 +102,14 @@ internal sealed class DetectDialog : Window
     }
 
     private string SelectedBrowser=>CourseCapture.Browsers[Math.Max(0,browser.SelectedIndex)];
-    private void EnableAdd()=>add.IsEnabled=running!=null&&choice?.Task.IsCompleted==false&&list.Marked.Count>0;
+    private bool Sent=>choice?.Task.IsCompleted==true;
+    private void EnableAdd()
+    {
+        add.IsEnabled=running!=null&&!Sent&&list.Marked.Count>0;
+        mark.IsEnabled=!Sent&&list.Videos.Any(v=>v.Disponivel);mark.Content=list.AllMarked?CourseTracks.UnmarkAllLabel:CourseTracks.MarkAllLabel;
+        remove.IsEnabled=!Sent&&list.Marked.Count>0;
+    }
+    private void Remove(IReadOnlyCollection<int> ids){if(!Sent&&list.Remove(ids) is >0 and var count)message.Text=MediaDetection.Removed(count);}
     private void ShowSetup()
     {
         var supported=CourseCapture.SupportsOpenBrowser(SelectedBrowser);
@@ -119,14 +138,14 @@ internal sealed class DetectDialog : Window
             Result=await CourseCapture.RunAsync(options,version,true,new Progress<string>(line=>{if(list.Videos.Count==0&&running!=null)message.Text=line;}),new Progress<CaptureEvent>(e=>{
                 if(running==null)return;
                 if(e.Kind=="midias")list.Merge(e.Items);
-                if(choice?.Task.IsCompleted==false)message.Text=MediaDetection.Text(e);
+                if(choice?.Task.IsCompleted==false)message.Text=e.Kind=="midias"?MediaDetection.Found(list.Videos.Count):MediaDetection.Text(e);
             }),running.Token,choice.Task);
             running=null;Close();return;
         }
         catch(OperationCanceledException){message.Text="Detecção encerrada. Nada foi adicionado.";}
         catch(Exception ex) when(ex is NodeMissingException or IOException or FormatException or HttpRequestException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or System.Text.Json.JsonException)
         {message.Text=ex.Message;}
-        running=null;list.Clear();SetRunning(false);
+        running=null;choice=null;list.Clear();SetRunning(false);
         WindowFocus.BringToFront(this); // o navegador estava na frente: mostra o motivo
     }
 }

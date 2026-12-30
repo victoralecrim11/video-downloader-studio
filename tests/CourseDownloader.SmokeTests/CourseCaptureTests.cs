@@ -93,6 +93,13 @@ internal static class CourseCaptureTests
         // A página continua: o item 1 vira protegido, o 2 some (era uma qualidade do 4) e o 4 aparece.
         list.Merge([e.Items[0] with { Drm = true }, e.Items[2], new(4, "D", "hls", "s", [], "", true, false, 0)]);
         check(list.Videos.Select(v => v.Id).SequenceEqual([1, 3, 4]) && list.Marked.Count == 0, "The list follows the page and keeps only valid marks");
+        list.Clear(); list.Merge(e.Items); list.ToggleAll();
+        check(list.AllMarked && list.Marked.SequenceEqual([1, 2]), "Mark all skips DRM videos");
+        list.ToggleAll(); check(!list.AllMarked && list.Marked.Count == 0, "Unmark all");
+        list.Videos[0].Marcado = true;
+        check(list.Remove(list.Marked) == 1 && list.Remove([3]) == 1 && list.Videos.Select(v => v.Id).SequenceEqual([2]), "Marked and DRM videos leave the list");
+        list.Merge(e.Items); check(list.Videos.Select(v => v.Id).SequenceEqual([2]), "Removed videos do not come back when the page finds another one");
+        list.Clear(); list.Merge(e.Items); check(list.Videos.Count == 3 && !list.AllMarked, "A new detection starts clean");
         var added = MediaDetection.NewLessons([new(4, "Antiga", "https://s/a")], [new(1, "A", "https://s/a"), new(2, "B", "https://s/b"), new(3, "C", "https://s/c")]);
         check(added.Select(a => (a.Ordem, a.Titulo)).SequenceEqual([(5, "B"), (6, "C")]), "Detected videos go to the end of the table without repeated links");
         check(MediaDetection.Summary(2, 1, null, 1) == "2 vídeos adicionados à tabela. 1 já estava nela. 1 vai na melhor qualidade, porque o site não permite baixar só a escolhida.", "Detection summary");
