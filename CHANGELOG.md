@@ -2,6 +2,11 @@
 
 Versões publicadas do Video Downloader Studio, da mais nova para a mais antiga. Depois de cada release, o workflow **Changelog e README** acrescenta a versão aqui e atualiza o README. Números que faltam na sequência não tiveram release própria: as mudanças saíram na versão seguinte.
 
+## 1.1.96 - 30/12/2026
+
+- Corrige a janela de captura que podia ficar maior que a tela em notebooks, escondendo os botões ([#114](https://github.com/victoralecrim11/video-downloader-studio/pull/114))
+- Melhora a proteção contra a volta de erros já corrigidos, com as mesmas verificações no Windows e no Linux ([#114](https://github.com/victoralecrim11/video-downloader-studio/pull/114))
+
 ## 1.1.95 - 30/12/2026
 
 - Corrige a Biblioteca, que mantinha as aulas baixadas, o nome do curso e as caixas marcadas da pasta anterior ao trocar de pasta. ([#113](https://github.com/victoralecrim11/video-downloader-studio/pull/113))
