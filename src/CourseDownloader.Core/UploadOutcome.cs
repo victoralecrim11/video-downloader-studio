@@ -32,6 +32,13 @@ public static class UploadOutcome
         null or "" => "Motivo não informado.",
         _ => "Motivo informado pelo YouTube: " + reason
     };
+    // A coluna Detalhes corta o texto; o motivo da falha aparece inteiro no fim da fila.
+    public static string QueueDone(IReadOnlyList<string> failures)=>failures.Count switch
+    {
+        0=>"Fila finalizada. Atualize a situação para acompanhar o processamento.",
+        1=>"Fila finalizada com 1 falha: "+failures[0],
+        _=>$"Fila finalizada com {failures.Count} falhas. A primeira: {failures[0]}"
+    };
     public static bool IsDefiniteFailure(string? reason) => ContinueAfterUploadError(reason) || reason is "uploadLimitExceeded" or "quotaExceeded" or "dailyLimitExceeded" or "rateLimitExceeded" or "userRateLimitExceeded" or "forbidden" or "insufficientPermissions" or "youtubeSignupRequired";
     // Only explicitly rejected metadata errors can safely continue without retrying.
     public static bool ContinueAfterUploadError(string? reason) =>

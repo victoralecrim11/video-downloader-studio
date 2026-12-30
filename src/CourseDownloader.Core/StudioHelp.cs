@@ -80,7 +80,7 @@ public static class StudioHelp
         "Carregar vídeos da biblioteca" => "Monta a fila com os vídeos locais da biblioteca.",
         "Adicionar MP4" => "Seleciona vídeos locais para a fila de publicação.",
         "Atualizar situação no YouTube" => "Consulta o estado dos vídeos enviados.",
-        "Verificar canal" => "Consulta informações e limitações do canal.",
+        "Verificar canal" => "Abre a verificação do canal no YouTube, que libera vídeos acima de 15 minutos.",
         "Enviar / retomar selecionados" => "Publica os vídeos marcados ou retoma envios autorizados.",
         "Verificar atualizações" => "Consulta as versões estáveis publicadas no GitHub.",
         "Baixar atualização verificada" => "Baixa o pacote oficial compatível e verifica sua integridade.",
