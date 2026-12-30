@@ -84,6 +84,9 @@ public partial class MainWindow : Window
         return tableStore.Save(new(CourseName.Text,ModuleName.Text,OutputFormats.Id(SelectedFormat),localLibraryLoaded?localFolderLoaded:null,
             rows.Select(r=>new SavedRow(r.ToLesson(),r.LocalPath)).ToList()));
     }
+    // Nome e módulo que chegaram com a tabela atual; iguais aos campos, não foram digitados para a próxima lista.
+    private (string? Course,string? Module) tableNames;
+    private CourseManifest NewList(CourseManifest list)=>TableCleanup.NewList(list,CourseName.Text,ModuleName.Text,tableNames,rows.Select(r=>r.ToLesson()));
     private SavedTable? RestoreTable()
     {
         if(tableStore==null)return null;
@@ -91,7 +94,7 @@ public partial class MainWindow : Window
         tableUnreadable=state==TableLoad.Unreadable;
         if(table==null)return null;
         rows.Clear();
-        CourseName.Text=table.Curso;ModuleName.Text=table.Modulo??"";
+        CourseName.Text=table.Curso;ModuleName.Text=table.Modulo??"";tableNames=(CourseName.Text,ModuleName.Text);
         DownloadFormat.SelectedIndex=Math.Max(0,Array.FindIndex(OutputFormats.All.ToArray(),f=>OutputFormats.Id(f)==table.Formato));
         foreach(var row in table.Rows)rows.Add(new(row.Lesson){LocalPath=row.LocalPath});
         localLibraryLoaded=table.LocalFolder!=null;localFolderLoaded=table.LocalFolder;clearedRoot=null;tableRoot=null;
@@ -405,6 +408,7 @@ public partial class MainWindow : Window
         rows.Clear();
         CourseName.Text = manifest.Curso;
         ModuleName.Text = manifest.Modulo ?? "";
+        tableNames = (CourseName.Text, ModuleName.Text);
         if (manifest.Formato != null) DownloadFormat.SelectedIndex = OutputFormats.All.ToList().IndexOf(OutputFormats.Parse(manifest.Formato));
         if (manifest.PastaLocal is { } local)
         {
@@ -617,6 +621,7 @@ public partial class MainWindow : Window
         }
         if (otherCourse || string.IsNullOrWhiteSpace(CourseName.Text))
             CourseName.Text = LocalLibrary.CourseName(folder);
+        tableNames = (CourseName.Text, ModuleName.Text);
         if (discovery.Direct)
             DirectDestination.IsChecked = true;
         Progress.Maximum = rows.Count;
@@ -734,7 +739,7 @@ public partial class MainWindow : Window
         LessonGrid.CommitEdit(System.Windows.Controls.DataGridEditingUnit.Cell, true); LessonGrid.CommitEdit(System.Windows.Controls.DataGridEditingUnit.Row, true);
         var found = result.Manifest.Aulas;
         var lessons = MediaDetection.NewLessons(rows.Select(r => r.ToLesson()).ToList(), found);
-        if (rows.Count == 0) LoadManifest(result.Manifest with { Curso = string.IsNullOrWhiteSpace(CourseName.Text) ? result.Manifest.Curso : CourseName.Text.Trim(), Modulo = ModuleName.Text, Aulas = lessons });
+        if (rows.Count == 0) LoadManifest(NewList(result.Manifest with { Aulas = lessons }));
         else if (lessons.Count > 0)
         {
             localLibraryLoaded = false; // a tabela agora tem o que baixar: trocar de pasta não pode esvaziá-la
@@ -807,7 +812,7 @@ public partial class MainWindow : Window
     }
     private bool RemoveDuplicates => RemoveDuplicateUrls.IsChecked == true;
     private void SaveDestinationClick(object sender, RoutedEventArgs e) => SaveDestination();
-    private CourseManifest ReadList(string path) => CourseManifest.Import(path, CourseName.Text, ModuleName.Text, RemoveDuplicates);
+    private CourseManifest ReadList(string path) => NewList(CourseManifest.Import(path, removeDuplicateUrls: RemoveDuplicates));
     private void ImportFile(string path) => LoadManifest(ReadList(path));
     private DropPlace CurrentDropPlace => StudioTabs.SelectedItem == PublicationTab ? DropPlace.UploadQueue : DropPlace.Library;
     private DroppedFiles ReadDrop(IReadOnlyList<string>? paths)
@@ -933,6 +938,11 @@ public partial class MainWindow : Window
             DetectClick(this, new RoutedEventArgs()); CaptureClick(this, new RoutedEventArgs());
             Require(open != null && detectWindow == open && captureWindow == null, "a second window opened");
             open!.Close(); Require(detectWindow == null, "closed window still tracked");
+            var place = Destination.Text;
+            CourseName.Text = "Curso anterior"; ModuleName.Text = "Módulo anterior"; ClearTable();
+            Require(rows.Count == 0 && CourseName.Text == "" && ModuleName.Text == "" && Destination.Text == place, "cleared table kept the course name");
+            AddDetected(Found("d"));
+            Require(CourseName.Text == "Vídeos de site.com" && ModuleName.Text == "", "previous course name used for new videos");
         }
         finally
         {
@@ -985,6 +995,12 @@ public partial class MainWindow : Window
             Require(RemoveDuplicateUrls.IsChecked == true, "duplicate link option is off by default");
             LoadManifest(ReadList(list));
             Require(rows.Count == 2 && rows[1].Ordem == 2, $"repeated link kept: {rows.Count} lessons");
+            LoadManifest(new CourseManifest("Curso anterior", "Módulo anterior", [new(1, "Antiga", "https://example.com/antiga.m3u8")]));
+            LoadManifest(ReadList(list));
+            Require(CourseName.Text == "lista" && ModuleName.Text == "", $"previous course name used for a new list: {CourseName.Text}");
+            LoadManifest(new CourseManifest("Curso anterior", null, [new(1, "Antiga", "https://example.com/antiga.m3u8")])); CourseName.Text = "Nome digitado";
+            LoadManifest(ReadList(list)); LoadManifest(ReadList(list));
+            Require(CourseName.Text == "Nome digitado", $"typed course name lost: {CourseName.Text}");
             LoadManifest(new CourseManifest("Formato", null, [new(1, "Podcast", "https://example.com/a.mp3")]) { Formato = "mp3" });
             Require(SelectedFormat == OutputFormat.Mp3 && Snapshot().Formato == "mp3", $"format of the list ignored: {SelectedFormat}");
             LoadManifest(new CourseManifest("Rolagem", null, Enumerable.Range(1, 80).Select(i => new Lesson(i, $"Aula {i}", $"https://example.com/{i}.mp4")).ToList()));
@@ -1655,9 +1671,9 @@ public partial class MainWindow : Window
             string initial = "";
             try { if (Clipboard.ContainsText()) initial = Clipboard.GetText(); }
             catch (System.Runtime.InteropServices.ExternalException) { }
-            var dialog = new PasteWindow(CourseName.Text, initial, RemoveDuplicates) { Owner = this };
+            var dialog = new PasteWindow("", initial, RemoveDuplicates) { Owner = this };
             if (dialog.ShowDialog() != true || dialog.Result == null) return;
-            LoadManifest(CourseManifest.PreserveMetadata(dialog.Result, CourseName.Text, ModuleName.Text, removeDuplicateUrls: RemoveDuplicates));
+            LoadManifest(NewList(dialog.Result));
         });
     }
     private void TitlesClick(object sender, RoutedEventArgs e)
@@ -1727,6 +1743,8 @@ public partial class MainWindow : Window
         var total = rows.Count;
         tableUnreadable = false;
         LessonGrid.UnselectAllCells(); LessonGrid.UnselectAll(); rows.Clear(); localLibraryLoaded = false;
+        // O nome e o módulo são do curso que saiu; a pasta de destino é escolha do usuário e fica.
+        CourseName.Text = ModuleName.Text = ""; tableNames = default; SaveDestination();
         try { clearedRoot = Root(); } catch (Exception ex) when (ex is FormatException or ArgumentException) { clearedRoot = ""; }
         ExistingSummary.Text = "Lista vazia; use Carregar vídeos da pasta para recuperar os arquivos.";
         UpdateSelectionLabel(); RefreshMetrics();

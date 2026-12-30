@@ -14,6 +14,16 @@ public static class TableCleanup
     public static string LibraryDone(int rows) =>
         $"Tabela limpa: {rows} aula(s) removida(s) da lista. Os arquivos baixados continuam na pasta. Use Carregar MP4 da pasta para vê-los de novo.";
 
+    /// <summary>Nome e módulo de uma lista que entra no lugar da atual. O que está nos campos só vale se foi digitado:
+    /// se veio com a tabela anterior, é do outro curso. Reimportar a mesma lista (algum link igual) mantém os dois.</summary>
+    public static CourseManifest NewList(CourseManifest list,string? course,string? module,(string? Course,string? Module) table,IEnumerable<Lesson> current)
+    {
+        var links=current.Select(a=>a.Url).Where(u=>!string.IsNullOrWhiteSpace(u)).ToHashSet(StringComparer.Ordinal);
+        var same=list.Aulas.Any(a=>links.Contains(a.Url));
+        string? Typed(string? field,string? own)=>string.IsNullOrWhiteSpace(field)||!same&&field.Trim()==own?.Trim()?null:field.Trim();
+        return list with{Curso=Typed(course,table.Course)??list.Curso,Modulo=Typed(module,table.Module)??list.Modulo};
+    }
+
     public static string QueuePrompt(int rows,int sent) =>
         $"Limpar a fila do YouTube Studio com {rows} vídeo(s)? Só a tabela fica vazia: nenhum MP4 e nenhum vídeo do YouTube será apagado." +
         (sent>0?$" O app guarda os {sent} envio(s) já feitos; se o mesmo MP4 voltar à fila, ele aparece como já enviado e não é publicado de novo.":"");

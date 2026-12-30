@@ -123,12 +123,16 @@ public sealed partial class StudioWindow : Window
         return tableStore.Save(new(course.Text??"",module.Text,OutputFormats.Id(DownloadFormat),localLibraryLoaded?lastLocalFolder:null,
             rows.Select(r=>new SavedRow(r.Lesson,r.LocalPath)).ToList()));
     }
+    // Nome e módulo que chegaram com a tabela atual; iguais aos campos, não foram digitados para a próxima lista.
+    private (string? Course,string? Module) tableNames;
+    private string? importedPaste;
+    private CourseManifest NewList(CourseManifest list)=>TableCleanup.NewList(list,course.Text,module.Text,tableNames,rows.Select(r=>r.Lesson));
     private void RestoreTable((TableLoad State,SavedTable? Table) loaded)
     {
         tableUnreadable=loaded.State==TableLoad.Unreadable;
         if(loaded.Table is not {} table)return;
         rows.Clear();
-        course.Text=table.Curso;module.Text=table.Modulo;
+        course.Text=table.Curso;module.Text=table.Modulo;tableNames=(course.Text,module.Text);
         downloadFormat.SelectedIndex=Math.Max(0,Array.FindIndex(OutputFormats.All.ToArray(),f=>OutputFormats.Id(f)==table.Formato));
         foreach(var row in table.Rows)rows.Add(new(row.Lesson.WithModule(),row.LocalPath));
         moduleFolders.IsChecked=LibraryPreferences.UseModuleFolders(savedDestination,table);
@@ -812,7 +816,7 @@ public sealed partial class StudioWindow : Window
     private void SetManifest(CourseManifest manifest)
     {
         localLibraryLoaded=false;lastLocalFolder=null;suppressAutoDiscovery=false;tableRoot=null;tableUnreadable=false;
-        course.Text=manifest.Curso;module.Text=manifest.Modulo;rows.Clear();
+        course.Text=manifest.Curso;module.Text=manifest.Modulo;tableNames=(course.Text,module.Text);rows.Clear();
         if(manifest.Formato!=null)downloadFormat.SelectedIndex=OutputFormats.All.ToList().IndexOf(OutputFormats.Parse(manifest.Formato));
         if(manifest.PastaLocal is {} local)
         {
@@ -844,8 +848,9 @@ public sealed partial class StudioWindow : Window
             FileTypeFilter=[new FilePickerFileType("Listas"){Patterns=["*.txt","*.csv","*.json"]}]
         });
         if(selected.FirstOrDefault()?.TryGetLocalPath() is string path)
-            SetManifest(CourseManifest.Import(path,course.Text,module.Text,RemoveDuplicates));
+            SetManifest(ReadList(path));
     }
+    private CourseManifest ReadList(string path)=>NewList(CourseManifest.Import(path,removeDuplicateUrls:RemoveDuplicates));
     // Uma captura por janela do Studio; janelas diferentes capturam ao mesmo tempo.
     private CaptureDialog? captureDialog;
     private bool reading;
@@ -907,7 +912,7 @@ public sealed partial class StudioWindow : Window
         if(operation!=null){status.Text="Vídeos descartados: há uma operação em andamento. Detecte de novo quando ela terminar.";return;}
         var found=result.Manifest.Aulas;
         var lessons=MediaDetection.NewLessons(rows.Select(r=>r.Lesson).ToList(),found);
-        if(rows.Count==0)SetManifest(result.Manifest with{Curso=string.IsNullOrWhiteSpace(course.Text)?result.Manifest.Curso:course.Text.Trim(),Modulo=module.Text,Aulas=lessons});
+        if(rows.Count==0)SetManifest(NewList(result.Manifest with{Aulas=lessons}));
         else if(lessons.Count>0)
         {
             localLibraryLoaded=false; // a tabela agora tem o que baixar: trocar de pasta não pode esvaziá-la
@@ -945,7 +950,7 @@ public sealed partial class StudioWindow : Window
         paste.Text=CourseDownloader.Core.StudioHelp.ReadTextList(path);
         status.Text="TXT carregado no editor. Revise e clique em Adicionar à biblioteca.";
     }
-    private void ImportPaste() => SetManifest(CourseManifest.FromText(paste.Text??"",CourseName(),RemoveDuplicates) with {Modulo=module.Text});
+    private void ImportPaste(){SetManifest(NewList(CourseManifest.FromText(paste.Text??"","Curso",RemoveDuplicates)));importedPaste=paste.Text;}
     private async Task ExportFile()
     {
         var manifest=Snapshot(true);
@@ -1006,6 +1011,7 @@ public sealed partial class StudioWindow : Window
                     direct.IsChecked=discovery.Direct;
                     if(string.IsNullOrWhiteSpace(course.Text)||discovery.Direct)
                         course.Text=LocalLibrary.CourseName(discovery.Folder);
+                    tableNames=(course.Text,module.Text);
                     status.Text=$"{LocalLibrary.Summary(rows.Select(r=>r.Lesson))}: lista local carregada. Nenhum arquivo foi alterado.";
                 }
                 else
@@ -1064,6 +1070,10 @@ public sealed partial class StudioWindow : Window
         if(operation!=null)return;
         var total=rows.Count;
         list.SelectedItems.Clear();rows.Clear();localLibraryLoaded=false;tableUnreadable=false;
+        // Nome, módulo e textos são do curso que saiu; a pasta de destino é escolha do usuário e fica. Links colados e ainda não importados também.
+        course.Text=module.Text=editTitle.Text=editModule.Text=batchTitles.Text="";tableNames=default;
+        if(paste.Text==importedPaste)paste.Text="";
+        importedPaste=null;SaveDestination();
         // Mantém a tabela vazia: a descoberta automática da pasta não repõe os MP4 até o usuário pedir.
         suppressAutoDiscovery=true;try{lastLocalFolder=LocalLibrary.Discover(Root(),course.Text,direct.IsChecked==true).Folder;}catch(FormatException){}
         existingSummary.Text="Lista vazia; use Carregar MP4 da pasta para recuperar os arquivos.";
@@ -1571,6 +1581,24 @@ public sealed partial class StudioWindow : Window
             Require(dialog!=null&&detectDialog==dialog&&captureDialog==null,"a second window opened");
             dialog!.Close();Avalonia.Threading.Dispatcher.UIThread.RunJobs();
             Require(detectDialog==null,"closed window still tracked");
+            var place=root.Text;var links=paste.Text;
+            paste.Text="Aula | https://example.com/colada.m3u8";ImportPaste();
+            course.Text="Curso anterior";module.Text="Módulo anterior";editTitle.Text=editModule.Text=batchTitles.Text="Aula anterior";ClearTable();
+            Require(rows.Count==0&&course.Text==""&&module.Text==""&&editTitle.Text==""&&editModule.Text==""&&batchTitles.Text==""&&paste.Text==""&&root.Text==place,"cleared table kept the course name");
+            paste.Text="Nova | https://example.com/nova.m3u8";ClearTable();Require(paste.Text!="","links not imported yet were lost");paste.Text=links;
+            AddDetected(Found("d"));
+            Require(course.Text=="Vídeos de site.com"&&string.IsNullOrEmpty(module.Text),"previous course name used for new videos");
+            var lists=Directory.CreateTempSubdirectory("studio-list-").FullName;
+            try
+            {
+                var list=Path.Combine(lists,"lista.txt");File.WriteAllText(list,"https://example.com/a.m3u8\nhttps://example.com/b.m3u8");
+                void Previous()=>SetManifest(new("Curso anterior","Módulo anterior",[new(1,"Antiga","https://example.com/antiga.m3u8")]));
+                Previous();SetManifest(ReadList(list));
+                Require(course.Text=="lista"&&string.IsNullOrEmpty(module.Text),"previous course name used for a new list: "+course.Text);
+                Previous();course.Text="Nome digitado";SetManifest(ReadList(list));SetManifest(ReadList(list));
+                Require(course.Text=="Nome digitado","typed course name lost: "+course.Text);
+            }
+            finally{Directory.Delete(lists,true);}
             foreach(var size in new[]{"normal","mínimo","tela baixa"})
             {
                 dialog=new DetectDialog(InstalledVersion);
