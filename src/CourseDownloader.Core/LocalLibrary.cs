@@ -87,6 +87,34 @@ public static class LocalLibrary
     }
     private static string Count(int videos)=>$"{videos} {(videos==1?"vídeo":"vídeos")}";
 
+    /// <summary>Compara duas pastas digitadas ou escolhidas; um caminho inválido nunca é igual.</summary>
+    public static bool SameFolder(string? a,string? b)
+    {
+        try
+        {
+            return a!=null&&b!=null&&string.Equals(Path.TrimEndingDirectorySeparator(ExistingVideos.NormalizeRoot(a)),Path.TrimEndingDirectorySeparator(ExistingVideos.NormalizeRoot(b)),
+                OperatingSystem.IsWindows()?StringComparison.OrdinalIgnoreCase:StringComparison.Ordinal);
+        }
+        catch(Exception ex) when(ex is FormatException or ArgumentException or IOException or NotSupportedException){return false;}
+    }
+    /// <summary>A tabela mostra vídeos que já estão na pasta anterior: ao trocar de pasta, eles saem. Uma lista com aula por baixar acompanha a nova pasta.</summary>
+    /// <param name="previous">Pasta da última verificação destas aulas; nulo quando a lista acabou de chegar.</param>
+    public static bool LeavesTable(string? previous,string current,bool loadedFromFolder,IEnumerable<bool> finished)
+    {
+        if(previous==null||SameFolder(previous,current))return false;
+        var rows=finished.ToList();
+        return rows.Count>0&&(loadedFromFolder||rows.All(done=>done));
+    }
+    /// <summary>O nome do curso continua valendo na outra pasta: ela tem uma subpasta dele com vídeos.</summary>
+    public static bool HasCourse(string root,string? course)=>!string.IsNullOrWhiteSpace(course)&&Discover(root,course,false) is {Direct:false,Videos.Count:>0};
+    /// <summary>Nome do curso pela pasta. As pastas de trabalho do Studio (".compilados", ".aulas") usam o nome da pasta de cima.</summary>
+    public static string CourseName(string folder)
+    {
+        for(var path=Path.TrimEndingDirectorySeparator(folder);!string.IsNullOrEmpty(path);path=Path.GetDirectoryName(path)??"")
+            if(Path.GetFileName(path) is {Length:>0} name&&!name.StartsWith('.'))return name;
+        return "Curso";
+    }
+
     public static bool IsInside(string root, string path)
     {
         var relative = Path.GetRelativePath(Path.GetFullPath(root), Path.GetFullPath(path));

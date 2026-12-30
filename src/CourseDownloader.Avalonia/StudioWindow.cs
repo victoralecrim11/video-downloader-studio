@@ -50,6 +50,8 @@ public sealed partial class StudioWindow : Window
     private readonly ObservableCollection<LessonRow> rows = [];
     private bool destinationReady,scanningDestination,localLibraryLoaded;
     private string? lastLocalFolder;
+    // Pasta da última verificação: a da caixa de autorização e a das aulas da tabela (nula quando a lista acabou de chegar).
+    private string? authorizedRoot,tableRoot;
     private readonly TextBox course = new() { Watermark = "Nome do curso" };
     private readonly TextBox module = new() { Watermark = "Módulo padrão (opcional)" };
     private readonly TextBox root = new() { Watermark = "Pasta de destino (absoluta)" };
@@ -128,7 +130,7 @@ public sealed partial class StudioWindow : Window
         downloadFormat.SelectedIndex=Math.Max(0,Array.FindIndex(OutputFormats.All.ToArray(),f=>OutputFormats.Id(f)==table.Formato));
         foreach(var row in table.Rows)rows.Add(new(row.Lesson.WithModule(),row.LocalPath));
         moduleFolders.IsChecked=LibraryPreferences.UseModuleFolders(savedDestination,table);
-        localLibraryLoaded=table.LocalFolder!=null;lastLocalFolder=table.LocalFolder;suppressAutoDiscovery=false;
+        localLibraryLoaded=table.LocalFolder!=null;lastLocalFolder=table.LocalFolder;suppressAutoDiscovery=false;tableRoot=null;
     }
     // O cofre pode pedir desbloqueio; a leitura fica fora da thread da interface para a janela abrir na hora.
     private async Task RestoreTableOnOpen()
@@ -783,7 +785,7 @@ public sealed partial class StudioWindow : Window
     private CourseManifest Snapshot(bool organize = false) => CourseManifest.Validate(new(CourseName(),module.Text,rows.Select(r=>r.Lesson).ToList()){Formato=OutputFormats.Id(DownloadFormat),SemSubpastas=moduleFolders.IsChecked!=true},organizeOnly:organize);
     private void SetManifest(CourseManifest manifest)
     {
-        localLibraryLoaded=false;lastLocalFolder=null;suppressAutoDiscovery=false;tableUnreadable=false;
+        localLibraryLoaded=false;lastLocalFolder=null;suppressAutoDiscovery=false;tableRoot=null;tableUnreadable=false;
         course.Text=manifest.Curso;module.Text=manifest.Modulo;rows.Clear();
         if(manifest.Formato!=null)downloadFormat.SelectedIndex=OutputFormats.All.ToList().IndexOf(OutputFormats.Parse(manifest.Formato));
         if(manifest.PastaLocal is {} local)
@@ -907,6 +909,16 @@ public sealed partial class StudioWindow : Window
         }
         catch(FormatException){}
     }
+    /// <summary>Outra pasta com o curso anterior já baixado na tabela: tira as aulas, o nome e a opção de pasta dele. Os arquivos ficam onde estão.</summary>
+    private bool LeaveCourse(string selected)
+    {
+        if(!LocalLibrary.LeavesTable(tableRoot,selected,localLibraryLoaded,rows.Select(r=>r.Percent>=100)))return false;
+        localLibraryLoaded=true;
+        if(!Directory.Exists(selected))return false;
+        rows.Clear();module.Text="";direct.IsChecked=false;
+        if(!LocalLibrary.HasCourse(selected,course.Text))course.Text="";
+        return true;
+    }
     private void ScanDestination(bool force=false,bool refreshLocal=false)
     {
         if(!destinationReady||scanningDestination||tableLoading||operation!=null)return;
@@ -916,6 +928,10 @@ public sealed partial class StudioWindow : Window
         {
             var selected=Root();
             SaveDestination();
+            if(authorizedRoot!=null&&!LocalLibrary.SameFolder(authorizedRoot,selected))authorized.IsChecked=false;
+            authorizedRoot=selected;youtube.LibraryFolderChanged(selected);
+            if(LeaveCourse(selected))suppressAutoDiscovery=false;
+            if(tableRoot==null||!localLibraryLoaded||Directory.Exists(selected))tableRoot=selected;
             var discovery=LocalLibrary.Discover(selected,course.Text,direct.IsChecked==true,subfolders:force);
             if(force||refreshLocal||lastLocalFolder!=null&&lastLocalFolder!=discovery.Folder)suppressAutoDiscovery=false;
             if(suppressAutoDiscovery&&rows.Count==0&&!force){existingSummary.Text="Lista vazia; use Carregar MP4 da pasta para recuperar os arquivos.";return;}
@@ -928,7 +944,7 @@ public sealed partial class StudioWindow : Window
                     localLibraryLoaded=true;lastLocalFolder=discovery.Folder;
                     direct.IsChecked=discovery.Direct;
                     if(string.IsNullOrWhiteSpace(course.Text)||discovery.Direct)
-                        course.Text=Path.GetFileName(Path.TrimEndingDirectorySeparator(discovery.Folder)) is {Length:>0} name?name:"Curso";
+                        course.Text=LocalLibrary.CourseName(discovery.Folder);
                     status.Text=$"{LocalLibrary.Summary(rows.Select(r=>r.Lesson))}: lista local carregada. Nenhum arquivo foi alterado.";
                 }
                 else
@@ -1632,8 +1648,8 @@ public sealed partial class StudioWindow : Window
         try
         {
             Require(!keepLessons.IsEnabled&&keepLessons.IsChecked==false,"option should start off and disabled.");
-            root.Text=fixture.Root;direct.IsChecked=false;course.Text="";authorized.IsChecked=true;
-            SetManifest(fixture.Manifest);ScanDestination();
+            root.Text=fixture.Root;direct.IsChecked=false;course.Text="";
+            SetManifest(fixture.Manifest);ScanDestination();authorized.IsChecked=true;
             compilation.SelectedIndex=1;
             Require(keepLessons.IsEnabled,"option disabled with a single MP4.");
             Wait(StartDownloads);
@@ -1656,6 +1672,35 @@ public sealed partial class StudioWindow : Window
             (root.Text,course.Text,direct.IsChecked,authorized.IsChecked)=(savedRoot,savedCourse,savedDirect,savedAuthorized);
         }
         Console.WriteLine("PASS: single MP4 removes only the temporary lessons, resumes and is not downloaded again");
+    }
+    // Trocar a pasta não pode deixar aulas, nome do curso nem caixas marcadas da pasta anterior.
+    private void VerifyFolderChange(string folder)
+    {
+        void Require(bool ok,string message){if(!ok)throw new InvalidOperationException($"Folder change: {message} [{course.Text}] [{status.Text}] [{string.Join(" | ",rows.Select(r=>r.Title+": "+r.State))}]");}
+        void Video(string path){path=Path.Combine(folder,path);Directory.CreateDirectory(Path.GetDirectoryName(path)!);File.WriteAllText(path,"sintético");}
+        void Go(string name){root.Text=Path.Combine(folder,name);ScanDestination(refreshLocal:true);}
+        Video("Curso A/001 - Um.mp4");Video("Curso A/002 - Dois.mp4");Video("FastAPI/.compilados/Modulo 1.mp4");Video("Em módulos/Modulo 1/01 - Aula.mp4");
+        Directory.CreateDirectory(Path.Combine(folder,"Vazia"));
+        void Import(params string[] titles)
+        {
+            root.Text=Path.Combine(folder,"Curso A");direct.IsChecked=true;
+            SetManifest(new CourseManifest("Curso A",null,titles.Select((t,i)=>new Lesson(i+1,t,$"https://example.com/{i}.m3u8")).ToList()));
+            ScanDestination();authorized.IsChecked=true;
+        }
+        Import("Um","Dois");
+        Require(rows.Count==2&&rows.All(r=>r.Percent==100),"downloaded course not recognized");
+        ScanDestination();
+        Require(rows.Count==2&&authorized.IsChecked==true,"same folder must change nothing");
+        Go("FastAPI/.compilados");
+        Require(rows.Count==1&&rows[0].Title=="Modulo 1"&&course.Text=="FastAPI"&&direct.IsChecked==true&&authorized.IsChecked==false,"previous course stayed");
+        authorized.IsChecked=true;Go("Vazia");
+        Require(rows.Count==0&&course.Text==""&&direct.IsChecked==false&&authorized.IsChecked==false,"empty folder shows the previous course");
+        Go("Curso A");Require(rows.Count==2&&direct.IsChecked==true&&course.Text=="Curso A","videos not loaded when coming back");
+        Go("Em módulos");Require(rows.Count==0&&direct.IsChecked==false,"subfolders loaded without asking");
+        Import("Um","Dois","Três");Go("Vazia");
+        Require(rows.Count==3&&course.Text=="Curso A"&&direct.IsChecked==true&&authorized.IsChecked==false,"list with a pending lesson must follow the new folder");
+        rows.Clear();
+        Console.WriteLine("PASS: changing folders leaves nothing from the previous course");
     }
     // Versão publicada com o Studio aberto: a faixa aparece inteira, some em Depois e volta na próxima versão.
     private void VerifyUpdateNotice()
@@ -1751,6 +1796,7 @@ public sealed partial class StudioWindow : Window
             if(!rows.Select(r=>$"{r.Order} {r.Lesson.Modulo}/{r.Title}").SequenceEqual(["1 Modulo 0 - Introdução/Boas-vindas","2 Modulo 1 - Back End/API","3 Modulo 1 - Back End/RBAC"])||rows.Any(r=>r.Percent!=100)||course.Text!="Curso em pastas")
                 throw new InvalidOperationException("Subfolder course not loaded as modules.");
             ClearTable();
+            VerifyFolderChange(Path.Combine(localTest,"Troca de pasta"));
             suppressAutoDiscovery=false;
             rows.Clear();localLibraryLoaded=false;lastLocalFolder=null;course.Text="";
             root.Text=Path.Combine(localTest,"missing");direct.IsChecked=false;

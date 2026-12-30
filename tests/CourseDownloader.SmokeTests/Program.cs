@@ -288,6 +288,14 @@ Check(UploadOutcome.IsDefiniteFailure("uploadLimitExceeded")&&!UploadOutcome.Con
 Check(UploadOutcome.ContinueAfterUploadError("invalidTitle")&&!UploadOutcome.IsDefiniteFailure(null),"Only known metadata failures continue; uncertain result blocked");
 Check(UploadSources.Blocked(true,1,true,true)==null&&UploadSources.Blocked(true,0,true,false) is {} missing&&missing.Contains("monte a fila")&&missing.Contains("público infantil")&&!missing.Contains("conecte o canal"),"Upload lists everything that is missing");
 Check(UploadSources.FolderPrompt(0,null).StartsWith("A biblioteca desta janela está vazia.")&&UploadSources.FolderPrompt(2,"/cursos").Contains("As 2 aulas")&&UploadSources.FolderPrompt(2,"/cursos").Contains("/cursos"),"Empty library offers a folder");
+{
+    var rootA=Path.Combine(Path.GetTempPath(),"Curso A");var rootB=Path.Combine(Path.GetTempPath(),"Curso B");
+    Check(LocalLibrary.SameFolder(rootA,rootA+Path.DirectorySeparatorChar)&&!LocalLibrary.SameFolder(rootA,rootB)&&!LocalLibrary.SameFolder(rootA,"inválida"),"Same folder ignores the final separator");
+    Check(LocalLibrary.LeavesTable(rootA,rootB,false,[true,true])&&LocalLibrary.LeavesTable(rootA,rootB,true,[true,false]),"Downloaded course leaves the table with its folder");
+    Check(!LocalLibrary.LeavesTable(rootA,rootB,false,[true,false])&&!LocalLibrary.LeavesTable(null,rootB,false,[true])&&!LocalLibrary.LeavesTable(rootA,rootA,true,[true])&&!LocalLibrary.LeavesTable(rootA,rootB,true,[]),"Pending or just imported lessons stay");
+    Check(LocalLibrary.CourseName(Path.Combine(rootA,".compilados"))=="Curso A"&&LocalLibrary.CourseName(rootB)=="Curso B","Work folder uses the course folder name");
+    Check(UploadSources.Leaves(false,Path.Combine(rootA,"1.mp4"),rootB)&&!UploadSources.Leaves(true,Path.Combine(rootA,"1.mp4"),rootB)&&!UploadSources.Leaves(false,Path.Combine(rootB,"M","1.mp4"),rootB),"Only videos from the previous folder leave the upload queue");
+}
 Check(UploadPreflight.IsLimit("uploadLimitExceeded")&&!UploadPreflight.IsLimit("invalidTitle"),"Upload limit classification");
 var now=DateTimeOffset.UtcNow;
 Check(UploadPreflight.SuggestedRetry("uploadLimitExceeded",now)==now.AddHours(24)&&UploadPreflight.SuggestedRetry("quotaExceeded",now)==null,"Channel cooldown is an estimate, API quota not guessed");
