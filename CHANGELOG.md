@@ -2,6 +2,11 @@
 
 Versões publicadas do Video Downloader Studio, da mais nova para a mais antiga. Depois de cada release, o workflow **Changelog e README** acrescenta a versão aqui e atualiza o README. Números que faltam na sequência não tiveram release própria: as mudanças saíram na versão seguinte.
 
+## 1.1.101 - 30/12/2026
+
+- Adiciona a coluna Módulo à janela Detectar vídeos de uma página, preenchida pelo site quando possível e editável ([#119](https://github.com/victoralecrim11/video-downloader-studio/pull/119))
+- Adiciona Aplicar aos marcados e Numerar os módulos à detecção de vídeos, continuando a numeração da tabela ([#119](https://github.com/victoralecrim11/video-downloader-studio/pull/119))
+
 ## 1.1.100 - 30/12/2026
 
 - Corrige o nome do curso anterior, que continuava no campo depois de limpar a tabela ([#118](https://github.com/victoralecrim11/video-downloader-studio/pull/118))
