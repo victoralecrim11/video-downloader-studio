@@ -2,6 +2,10 @@
 
 Versões publicadas do Video Downloader Studio, da mais nova para a mais antiga. Depois de cada release, o workflow **Changelog e README** acrescenta a versão aqui e atualiza o README. Números que faltam na sequência não tiveram release própria: as mudanças saíram na versão seguinte.
 
+## 1.1.102 - 30/12/2026
+
+- Corrige os campos de texto no Linux com IBus, que não aceitavam acentos, como no Nome do curso ([#120](https://github.com/victoralecrim11/video-downloader-studio/pull/120))
+
 ## 1.1.101 - 30/12/2026
 
 - Adiciona a coluna Módulo à janela Detectar vídeos de uma página, preenchida pelo site quando possível e editável ([#119](https://github.com/victoralecrim11/video-downloader-studio/pull/119))

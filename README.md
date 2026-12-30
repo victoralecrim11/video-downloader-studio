@@ -42,7 +42,7 @@ A edição Linux tem as mesmas abas. As capturas das duas interfaces são gerada
 
 ## Instalação rápida
 
-A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.101 em 30/12/2026<!-- versao:fim -->). Cada release traz:
+A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.102 em 30/12/2026<!-- versao:fim -->). Cada release traz:
 
 | Asset | Para quem |
 | --- | --- |
@@ -66,6 +66,10 @@ Os motores externos FFmpeg e N_m3u8DL-RE (e o yt-dlp para YouTube e outros sites
 As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGELOG.md).
 
 <!-- novidades:inicio -->
+### 1.1.102 - 30/12/2026
+
+- Corrige os campos de texto no Linux com IBus, que não aceitavam acentos, como no Nome do curso ([#120](https://github.com/victoralecrim11/video-downloader-studio/pull/120))
+
 ### 1.1.101 - 30/12/2026
 
 - Adiciona a coluna Módulo à janela Detectar vídeos de uma página, preenchida pelo site quando possível e editável ([#119](https://github.com/victoralecrim11/video-downloader-studio/pull/119))
@@ -90,11 +94,6 @@ As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGE
 - Corrige o motivo da falha cortado na tabela: a coluna Situação mostra o motivo inteiro e cresce quando há falha ([#117](https://github.com/victoralecrim11/video-downloader-studio/pull/117))
 - Adiciona no Linux a explicação completa da falha ao passar o cursor na coluna Situação ([#117](https://github.com/victoralecrim11/video-downloader-studio/pull/117))
 - Melhora o texto dos motivos de falha, como "Link expirado ou removido (HTTP 404)" ([#117](https://github.com/victoralecrim11/video-downloader-studio/pull/117))
-
-### 1.1.97 - 30/12/2026
-
-- Adiciona à extensão a detecção automática dos vídeos da página, com escolha de qualidade e download direto em MP4 (HLS, ao vivo e arquivo direto) ([#115](https://github.com/victoralecrim11/video-downloader-studio/pull/115))
-- Adiciona ao Studio o botão "Detectar vídeos de uma página", que lista os vídeos de qualquer site e coloca os escolhidos na tabela, sem precisar da extensão ([#115](https://github.com/victoralecrim11/video-downloader-studio/pull/115))
 <!-- novidades:fim -->
 
 ## Visualização das tabelas
