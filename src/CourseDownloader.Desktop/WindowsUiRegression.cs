@@ -180,7 +180,8 @@ internal static class WindowsUiRegression
             Save(window,$"detect-{width:0}x{height:0}-{(dark?"dark":"light")}");
         }
         // 1366x768 com escala de 125%: os campos rolam, a lista e os botões ficam.
-        window.MinHeight=window.Height=480;Layout(window);
+        WindowFocus.Fit(window,800,500);Layout(window);
+        Require(window.ActualHeight<=500.6,$"Detect window larger than a low screen: {window.ActualHeight}");
         var low=(FrameworkElement)VisualTreeHelper.GetParent((FrameworkElement)window.Content);
         foreach(var name in new[]{"VideoGrid","CloseButton","AddButton"})
         {
