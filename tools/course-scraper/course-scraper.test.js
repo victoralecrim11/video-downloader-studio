@@ -1045,7 +1045,7 @@ test("ponta a ponta: detecção automática percorre as aulas e grava só as esc
     const file = req.url.split("?")[0], n = +(/^\/aula\/(\d)/.exec(file) || [])[1];
     res.setHeader("Content-Type", n ? "text/html; charset=utf-8" : "application/vnd.apple.mpegurl");
     if (!n) return res.end(file.endsWith("master.m3u8") ? MASTER : VOD);
-    return res.end(`<!doctype html><title>${names[n - 1]} | Violão | Escola</title><main><h1>${names[n - 1]}</h1>${n === 3 ? "<p>texto</p>" : `<video width="640" height="360"></video><script>fetch("/v${n}/master.m3u8?expires=1999999999")</script>`}</main>
+    return res.end(`<!doctype html><title>${names[n - 1]} | Violão | Escola</title><main><h1>${names[n - 1]}</h1>${n === 3 ? `<p>${"Leitura sem vídeo. ".repeat(20)}</p>` : `<video width="640" height="360"></video><script>fetch("/v${n}/master.m3u8?expires=1999999999")</script>`}</main>
       <aside><h3>Conteúdo</h3>${names.map((l, i) => `<a href="/aula/${i + 1}"><span>${l}</span><span>00:0${i + 1}:00</span></a>`).join("")}</aside>`);
   });
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "automatico-"));
