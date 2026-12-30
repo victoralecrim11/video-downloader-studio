@@ -10,7 +10,7 @@ internal static class FailureReportTests
         check(FailureReport.IsFailure(secret) && secret.Contains("InvalidOperationException") && !secret.Contains("segredo"), "Erro inesperado não mostra o link");
         check(FailureReport.Status(new UnauthorizedAccessException("x")).Contains("permissão da pasta") && FailureReport.Status(new HttpRequestException("x")).Contains("internet"), "Pasta sem permissão e falta de conexão explicadas");
         check(FailureReport.Short(DownloadFailures.KnownStatuses().ElementAt(3)) == "Falhou: Link expirado ou removido (HTTP 404)", "Tabela mostra só o motivo da falha");
-        check(DownloadFailures.KnownStatuses().All(s => FailureReport.Short(s) is { Length: > 12 and <= 52 } shown && s.Length > shown.Length + 1), "Todo motivo conhecido é curto e tem explicação completa");
+        check(DownloadFailures.KnownStatuses().All(s => FailureReport.Short(s) is { Length: > 12 and <= 50 } shown && s.Length > shown.Length + 1), "Todo motivo conhecido é curto e tem explicação completa");
         check(FailureReport.Short("Concluído (a gravação parou. Antes)") == "Concluído (a gravação parou. Antes)" && FailureReport.Short("Falhou") == "Falhou"
             && FailureReport.Short("Falhou: FFmpeg 7.1 não abriu.") == "Falhou: FFmpeg 7.1 não abriu", "Só a falha é resumida");
         check(FailureReport.Downloads([(1, "A", "Concluído"), (2, "B", "Cancelado")]) == null, "Sem falha não há aviso");

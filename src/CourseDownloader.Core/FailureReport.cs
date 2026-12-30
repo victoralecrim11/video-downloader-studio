@@ -27,7 +27,7 @@ public static class FailureReport
             HttpRequestException => "Não foi possível conectar ao servidor. Confira a internet, VPN ou proxy e tente de novo.",
             UnauthorizedAccessException => "Sem permissão para gravar na pasta. Confira a permissão da pasta de destino ou escolha outra.",
             Win32Exception => "O motor de download não abriu. Confira os caminhos em Configurações.",
-            _ => $"Erro inesperado ({error.GetType().Name}). Tente novamente."
+            _ => $"Erro inesperado. Tente novamente; se voltar a acontecer, informe o tipo do erro: {error.GetType().Name}."
         };
         return reason.Length == 0 ? Failed : $"{Failed}: " + (reason.Length > 300 ? reason[..300] + "…" : reason);
     }
