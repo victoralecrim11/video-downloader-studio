@@ -319,6 +319,7 @@ public partial class MainWindow : Window
         YouTubeDownloadsTab.Content=new YouTubeImportPanel(this,manifest=>ImportReceived(this,manifest),PublicationPanel.DownloadPlaylistCatalog,()=>PublicationPanel.DownloadCatalogChannel,PublicationPanel.InspectOwnedPlaylist);
         PublicationPanel.Course = () => CourseName.Text;
         PublicationPanel.Library = GetUploadRows;
+        PublicationPanel.LibraryPlace = () => (rows.Count, Destination.Text.Trim());
         if(primary==null&&!verifyImport)
         {
             tableStore=OpenTableStore(Path.GetDirectoryName(LibraryPreferences.DefaultPath)!);
@@ -1936,6 +1937,7 @@ public partial class MainWindow : Window
     private IEnumerable<UploadRow> GetUploadRows()
     {
         if (cancellation != null) throw new InvalidOperationException("Aguarde o término dos downloads.");
+        if (rows.Count == 0) yield break;
         var manifest = Current(organize: true);
         var root = Root();
         // Curso guardado só como MP4 unido: são eles que vão para o YouTube.

@@ -530,11 +530,46 @@ public partial class YouTubePanel : UserControl
         rows.Add(row);row.PropertyChanged+=(_,e)=>{RefreshCounters();if(e.PropertyName==nameof(UploadRow.Selected))SaveQuietly();};
         RefreshCounters();SaveQuietly();
     }
+    /// <summary>Pasta de destino e número de aulas da biblioteca desta janela.</summary>
+    internal Func<(int Lessons,string? Root)>? LibraryPlace { get; set; }
+    // Só o autoteste responde no lugar das caixas de diálogo.
+    private Action<string>? noticeProbe;
+    private Func<string,string?>? folderProbe;
+    /// <summary>Um clique que não pode continuar sempre avisa o motivo em uma caixa, além da linha de situação.</summary>
+    private void Refuse(string reason)
+    {
+        Status.Text=reason.ReplaceLineEndings(" ");
+        if(noticeProbe!=null){noticeProbe(reason);return;}
+        MessageBox.Show(Window.GetWindow(this),reason,"YouTube Studio",MessageBoxButton.OK,MessageBoxImage.Information);
+    }
+    private string? AskFolder()
+    {
+        var (lessons,root)=LibraryPlace?.Invoke()??(0,null);
+        var prompt=UploadSources.FolderPrompt(lessons,root);
+        if(folderProbe!=null)return folderProbe(prompt);
+        var owner=Window.GetWindow(this);
+        if(MessageBox.Show(owner,prompt,UploadSources.FolderTitle,MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.Yes)!=MessageBoxResult.Yes)return null;
+        var dialog=new OpenFolderDialog{Title=UploadSources.FolderTitle};
+        if(Directory.Exists(root))dialog.InitialDirectory=root;
+        return dialog.ShowDialog(owner)==true?dialog.FolderName:null;
+    }
     private void LoadClick(object sender, RoutedEventArgs e)
     {
-        if(service==null){Status.Text="Conecte o canal antes de montar a fila.";return;}
-        try { foreach (var row in Library?.Invoke() ?? []) Add(row); Status.Text = $"{rows.Count} MP4 na fila."; }
-        catch { Status.Text = "Confira a biblioteca e a pasta de destino."; }
+        if(service==null){Refuse(UploadSources.NotConnected);return;}
+        try
+        {
+            var found=(Library?.Invoke()??[]).ToList();
+            if(found.Count==0)
+            {
+                // Nada na biblioteca desta janela: sem isto o botão parecia não fazer nada.
+                if(AskFolder() is not { } folder){Status.Text=UploadSources.NothingAdded;return;}
+                found=LocalLibrary.Read(folder,true).Select(v=>new UploadRow(v.Lesson.Ordem,CourseManifest.FileStem(v.Lesson),v.Lesson.Modulo??"",v.Path)).ToList();
+                if(found.Count==0){Refuse(LocalLibrary.NoVideos);return;}
+            }
+            foreach(var row in found)Add(row);
+            Status.Text=$"{rows.Count} MP4 na fila.";
+        }
+        catch(Exception ex){Refuse("Não foi possível montar a fila: "+ex.Message);}
     }
     private void FilesClick(object sender, RoutedEventArgs e)
     {
@@ -1101,14 +1136,14 @@ public partial class YouTubePanel : UserControl
         if(IsBusy)return;
         Queue.CommitEdit(DataGridEditingUnit.Cell,true);Queue.CommitEdit(DataGridEditingUnit.Row,true);
         if(OtherChannelSelected())return;
-        if(service==null||Authorized.IsChecked!=true||Audience.SelectedIndex<1){Status.Text="Conecte a conta, confirme os direitos e selecione o público infantil.";return;}
+        if(UploadSources.Blocked(service!=null,rows.Count,Authorized.IsChecked==true,Audience.SelectedIndex>0) is { } blocked){Refuse(blocked);return;}
         if(blockedUntil is DateTimeOffset until&&until>DateTimeOffset.UtcNow)
-        {Status.Text="Aguardando o intervalo sugerido após limite diário. Nenhum upload iniciado.";return;}
+        {Refuse("Aguardando o intervalo sugerido após limite diário. Nenhum upload iniciado.");return;}
         var selected=rows.Where(r=>r.Selected&&r.VideoId==null&&r.State is UploadState.Waiting or UploadState.Failed or UploadState.WaitingLimit).OrderBy(r=>r.Ordem).ToList();
-        if(selected.Count==0){Status.Text="Nenhum vídeo elegível. Confira os envios não confirmados no YouTube antes de repetir.";return;}
+        if(selected.Count==0){Refuse("Nenhum vídeo elegível: marque na coluna Enviar os que ainda não foram enviados. Confira os envios não confirmados no YouTube antes de repetir.");return;}
         var privacy=((ComboBoxItem)Privacy.SelectedItem).Tag.ToString()!;
         var mode=PlaylistMode.SelectedIndex;var name=mode==3?(ExistingPlaylists.SelectedItem as PlaylistChoice)?.Id??"":PlaylistName.Text.Trim();var kids=Audience.SelectedIndex==1;
-        if(mode==3&&string.IsNullOrWhiteSpace(name)){Status.Text="Selecione uma playlist existente e atualize a lista se necessário.";return;}
+        if(mode==3&&string.IsNullOrWhiteSpace(name)){Refuse("Selecione uma playlist existente e atualize a lista se necessário.");return;}
         if(MessageBox.Show(Window.GetWindow(this),$"Enviar {selected.Count} vídeos autorizados para {connectedAs}? Visibilidade: {privacy}. Confira se já existem no canal.", "Confirmar publicação",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
         operation=new();Busy(true);
         var token=operation.Token;
@@ -1505,8 +1540,43 @@ public partial class YouTubePanel : UserControl
         }
         finally { catalog=[];selectedPlaylistId=null;PlaylistName.Text="";PlaylistMode.SelectedIndex=0;UpdatePlaylistPicker(); }
     }
+    private void VerifyVisibleRefusals()
+    {
+        var folder=Directory.CreateTempSubdirectory("studio-fila-").FullName;
+        var (library,place,connected,rights,kids,text)=(Library,LibraryPlace,service,Authorized.IsChecked,Audience.SelectedIndex,Status.Text);
+        string? notice=null,asked=null;
+        noticeProbe=reason=>notice=reason;folderProbe=prompt=>{asked=prompt;return folder;};
+        try
+        {
+            void Require(bool ok,string what){if(!ok)throw new InvalidOperationException("Silent YouTube button: "+what);}
+            service=null;LoadClick(this,new RoutedEventArgs());
+            Require(notice==UploadSources.NotConnected,"load without a channel");
+            service=new YouTubeService(new BaseClientService.Initializer());
+            Authorized.IsChecked=true;Audience.SelectedIndex=0;notice=null;UploadClick(this,new RoutedEventArgs());
+            Require(notice?.Contains("monte a fila")==true&&notice.Contains("público infantil")&&!notice.Contains("direitos"),"upload with an empty queue: "+notice);
+            // Janela nova: a biblioteca ainda não tem vídeos, mas a pasta escolhida tem.
+            Library=()=>[];LibraryPlace=()=>(2,folder);notice=null;LoadClick(this,new RoutedEventArgs());
+            Require(asked?.Contains("As 2 aulas")==true&&asked.Contains(folder)&&notice==LocalLibrary.NoVideos&&rows.Count==0,"empty folder: "+notice);
+            var module=Directory.CreateDirectory(Path.Combine(folder,"Modulo 1")).FullName;
+            File.WriteAllText(Path.Combine(module,"1 - Aula.mp4"),"sintético");notice=null;LoadClick(this,new RoutedEventArgs());
+            Require(notice==null&&rows.Count==1&&rows[0].Module=="Modulo 1"&&Status.Text=="1 MP4 na fila.","folder videos: "+Status.Text);
+            folderProbe=_=>null;Library=()=>throw new FormatException("motivo real");LoadClick(this,new RoutedEventArgs());
+            Require(notice?.Contains("motivo real")==true,"library error: "+notice);
+            UpdateLayout();
+            var place2=Status.TranslatePoint(new Point(0,0),LayoutRoot);
+            Require(Status.IsVisible&&place2.Y>=StatusScroll.TranslatePoint(new Point(0,StatusScroll.ActualHeight),LayoutRoot).Y-0.5&&place2.Y+16<=LayoutRoot.ActualHeight,"status line hidden");
+        }
+        finally
+        {
+            noticeProbe=null;folderProbe=null;rows.Clear();if(service!=connected)service?.Dispose();service=connected;
+            (Library,LibraryPlace)=(library,place);Authorized.IsChecked=rights;Audience.SelectedIndex=kids;Status.Text=text;
+            Busy(false);RefreshCounters();Directory.Delete(folder,true);
+        }
+        Console.WriteLine("PASS: YouTube buttons always explain why nothing was queued or sent");
+    }
     internal void VerifyUploadUi()
     {
+        VerifyVisibleRefusals();
         var sample = new UploadRow(1,"Teste sintético","Módulo","");
         Add(sample);
         try
