@@ -98,7 +98,7 @@ Os canais Pacman, APT e DNF estão publicados desde a v1.1.25 e usam pacotes ass
 Desde a v1.1.52, a tabela da biblioteca (títulos, ordem, módulos, links, aulas ainda não baixadas e formato escolhido) é gravada após cada alteração e ao fechar, em `CourseDownloaderStudio/library-table.bin` no perfil do usuário (`avalonia-linux/library-table.bin` no Linux). O arquivo fica fora da pasta do programa, por isso sobrevive à troca de versão, e é protegido pela conta do Windows (DPAPI) ou pelo cofre Secret Service no Linux, porque os links podem conter credenciais temporárias.
 
 - Ao reabrir, o Studio confere os arquivos na pasta e recalcula a situação de cada aula; downloads interrompidos voltam para a fila.
-- **Limpar tabela** apaga também a cópia guardada. Na abertura seguinte, os MP4 da pasta voltam a ser procurados.
+- **Limpar tabela** apaga também a cópia guardada e esvazia o nome do curso e o módulo padrão. A pasta de destino fica. Na abertura seguinte, os MP4 da pasta voltam a ser procurados.
 - Se a cópia não puder ser lida, ela é preservada e o Studio avisa; só é substituída ao importar outra lista ou limpar a tabela.
 - A tabela das janelas extras (**Nova janela**) não é guardada; a fila do YouTube delas é.
 - As versões anteriores não gravavam a tabela: ao sair de uma delas, exporte a lista em JSON antes de atualizar.

@@ -66,6 +66,8 @@ SCREENS = [
     ("Curso em subpastas", "folder not offered", "Subfolder course not offered."),
     ("Curso unido baixado de novo", "united course downloaded again.", "resumes and is not downloaded again"),
     ("Curso anterior e caixa marcada ao trocar de pasta", "previous course stayed", "previous course stayed"),
+    ("Nome do curso anterior ao limpar a tabela", "cleared table kept the course name", "cleared table kept the course name"),
+    ("Nome do curso anterior em lista nova", "previous course name used for a new list", "previous course name used for a new list"),
     ("Fila do YouTube com vídeos da pasta anterior", "old videos stayed", "old videos stayed"),
     ("Janelas do Studio disputando a mesma pasta", "Same folder accepted twice.", "Same folder accepted twice."),
     ("Uma captura por janela", "Extra window does not have its own capture.", "Extra window does not have its own capture."),
