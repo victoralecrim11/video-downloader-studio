@@ -1,4 +1,4 @@
-<Window x:Class="CourseDownloader.Desktop.DetectWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:core="clr-namespace:CourseDownloader.Core;assembly=CourseDownloader.Core" Title="{x:Static core:MediaDetection.ButtonLabel}" Width="820" Height="740" MinWidth="760" MinHeight="680" WindowStartupLocation="CenterOwner" Background="{DynamicResource StudioBackground}" Foreground="{DynamicResource StudioText}">
+<Window x:Class="CourseDownloader.Desktop.DetectWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:core="clr-namespace:CourseDownloader.Core;assembly=CourseDownloader.Core" Title="{x:Static core:MediaDetection.ButtonLabel}" Width="820" Height="790" MinWidth="760" MinHeight="730" WindowStartupLocation="CenterOwner" Background="{DynamicResource StudioBackground}" Foreground="{DynamicResource StudioText}">
   <Grid Margin="20" SizeChanged="FitHeader">
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <!-- Em tela baixa os campos rolam; a lista e os botões continuam à vista. -->
@@ -20,6 +20,12 @@
         <TextBlock Foreground="{DynamicResource StudioText}" Text="Qualidade" VerticalAlignment="Center" Margin="0,0,8,0"/>
         <ComboBox x:Name="Quality" MinWidth="150" Margin="0" AutomationProperties.Name="Qualidade" ToolTip="{x:Static core:MediaDetection.QualityTip}"/>
       </WrapPanel>
+      <DockPanel Margin="0,8,0,0">
+        <TextBlock Foreground="{DynamicResource StudioText}" Text="Módulo" VerticalAlignment="Center" Margin="0,0,8,0"/>
+        <CheckBox x:Name="NumberModules" DockPanel.Dock="Right" Foreground="{DynamicResource StudioText}" Content="{x:Static core:CourseCapture.NumberModulesLabel}" IsChecked="True" VerticalAlignment="Center" Margin="16,0,0,0" ToolTip="{x:Static core:CourseCapture.NumberModulesTip}"/>
+        <Button x:Name="ApplyModule" DockPanel.Dock="Right" Content="{x:Static core:MediaDetection.ApplyModuleLabel}" ToolTip="{x:Static core:MediaDetection.ApplyModuleTip}" ToolTipService.ShowOnDisabled="True" Click="ApplyModuleClick" Background="{DynamicResource StudioActionBlue}" Foreground="White" Padding="12,0" Margin="10,0,0,0" Height="36"/>
+        <TextBox x:Name="ModuleText" Height="36" VerticalContentAlignment="Center" Background="{DynamicResource StudioSurface}" Foreground="{DynamicResource StudioText}" BorderBrush="{DynamicResource StudioBorder}" Padding="6,0" AutomationProperties.Name="Módulo dos vídeos marcados" ToolTip="{x:Static core:MediaDetection.ModuleHint}"/>
+      </DockPanel>
       <TextBlock x:Name="BrowserHint" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource StudioText}" Margin="0,4,0,0"/>
       <CheckBox x:Name="OpenBrowser" Foreground="{DynamicResource StudioText}" Content="{x:Static core:CourseCapture.OpenBrowserLabel}" IsChecked="True" Margin="0,8,0,0"/>
       <StackPanel x:Name="OpenBrowserSetup" Margin="20,4,0,0">
@@ -37,7 +43,8 @@
       <DataGrid.Columns>
         <DataGridTemplateColumn Header="Usar" Width="56"><DataGridTemplateColumn.CellTemplate><DataTemplate><CheckBox IsChecked="{Binding Marcado, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding Disponivel}" HorizontalAlignment="Center" VerticalAlignment="Center" AutomationProperties.Name="{Binding Titulo}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
         <DataGridTextColumn Header="Vídeo" Binding="{Binding Titulo, Mode=OneWay}" IsReadOnly="True" Width="*"/>
-        <DataGridTextColumn Header="Detalhes" Binding="{Binding Detalhes, Mode=OneWay}" IsReadOnly="True" Width="1.2*"/>
+        <DataGridTextColumn Header="Detalhes" Binding="{Binding Detalhes, Mode=OneWay}" IsReadOnly="True" Width="1.1*"/>
+        <DataGridTemplateColumn Header="Módulo" Width="0.9*"><DataGridTemplateColumn.CellTemplate><DataTemplate><TextBox Text="{Binding Modulo, UpdateSourceTrigger=PropertyChanged}" Background="{DynamicResource StudioSurface}" Foreground="{DynamicResource StudioText}" BorderBrush="{DynamicResource StudioBorder}" Padding="4,2" Margin="2" MinHeight="0" VerticalAlignment="Center" AutomationProperties.Name="{Binding Titulo, StringFormat='Módulo de {0}'}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
         <DataGridTemplateColumn Width="48" CanUserResize="False"><DataGridTemplateColumn.CellTemplate><DataTemplate><Button Content="✕" Click="RemoveOneClick" ToolTip="{x:Static core:MediaDetection.RemoveOneTip}" AutomationProperties.Name="{Binding Titulo, StringFormat='Tirar da lista: {0}'}" Padding="0" Margin="2" MinHeight="0" MinWidth="0" Width="28" Height="26" HorizontalAlignment="Center" VerticalAlignment="Center"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
       </DataGrid.Columns>
     </DataGrid>

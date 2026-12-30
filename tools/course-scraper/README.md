@@ -40,7 +40,7 @@ O Studio usa este scraper no botão **Capturar curso pelo navegador**: roda `nod
 | `trilhas` | `total` (trilhas a ler, com `--catalogo`), `catalogo` (trilhas no catálogo) |
 | `trilha` | `atual`, `total`, `nome`, `aulas`, `erro` |
 | `detectando` | Página aberta, à espera de vídeos (com `--detectar`) |
-| `midias` | `itens`: a lista completa a cada mudança, com `id`, `titulo`, `formato`, `site`, `alturas`, `duracao`, `aoVivo`, `drm`, `bytes` |
+| `midias` | `itens`: a lista completa a cada mudança, com `id`, `titulo`, `formato`, `site`, `alturas`, `duracao`, `aoVivo`, `drm`, `bytes`, `modulo` |
 | `pronto` | `ok`, `total`: a leitura automática terminou e espera a escolha (com `--detectar --automatico`) |
 | `fechado` | O navegador foi fechado; a escolha ainda vale |
 | `fim` | `arquivo`, `ok`, `total`, `semLink` (ordens), `melhorQualidade` (com `--detectar`), `expira` (ISO, o primeiro link a expirar) |
@@ -137,7 +137,7 @@ ignorados. Se a plataforma pedir login e depois mostrar outra página, ele volta
 node course-scraper.js "https://site.com/pagina" --detectar
 ```
 
-Abre a página e lista cada vídeo que ela carregar (HLS, DASH, arquivo direto ou player incorporado). Digite `usar 1,3` para gravar o JSON só com esses ou `usar 1,3 720` para limitar a qualidade a 720p. É o que o botão **Detectar vídeos de uma página** do Studio usa: ele escreve a mesma linha na entrada do processo, e fechar a entrada cancela.
+Abre a página e lista cada vídeo que ela carregar (HLS, DASH, arquivo direto ou player incorporado). Digite `usar 1,3` para gravar o JSON só com esses ou `usar 1,3 720` para limitar a qualidade a 720p. Para definir módulos, acrescente um JSON com os números da lista: `usar 1,3 720 {"1":"Fundamentos"}`. É o que o botão **Detectar vídeos de uma página** do Studio usa: ele escreve a mesma linha na entrada do processo, e fechar a entrada cancela.
 
 Com `--detectar --automatico`, em vez de esperar o seu play, ele percorre a lista de aulas da página como na captura de cursos, em várias abas, e acrescenta cada vídeo à lista. A escolha vale a qualquer momento; feita antes do fim, encerra a leitura. Precisa de uma página com lista de aulas.
 

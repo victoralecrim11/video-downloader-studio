@@ -981,9 +981,10 @@ test("detecção: qualidades, duração, ao vivo e DRM de uma playlist", () => {
 });
 
 test("detecção: escolha digitada", () => {
-  assert.deepEqual(cs.parseChoice("usar 1, 3 720"), { ids: [1, 3], altura: 720 });
-  assert.deepEqual(cs.parseChoice("2,2\r"), { ids: [2], altura: 0 });
-  for (const bad of ["", "usar", "x 1", "1;2", undefined]) assert.equal(cs.parseChoice(bad), null);
+  assert.deepEqual(cs.parseChoice("usar 1, 3 720"), { ids: [1, 3], altura: 720, modulos: new Map() });
+  assert.deepEqual(cs.parseChoice("2,2\r"), { ids: [2], altura: 0, modulos: new Map() });
+  assert.deepEqual([...cs.parseChoice('usar 1,2 480 {"1":" Introdu\\u00e7\\u00e3o  {1} ","2":""}').modulos], [[1, "Introdução {1}"], [2, ""]]);
+  for (const bad of ["", "usar", "x 1", "1;2", "usar 1 {x}", undefined]) assert.equal(cs.parseChoice(bad), null);
 });
 
 test("ponta a ponta: detectar vídeos de uma página e gravar só os escolhidos", { skip: !hasPlaywright() && "playwright-core não instalado" }, async (t) => {
@@ -997,7 +998,7 @@ test("ponta a ponta: detectar vídeos de uma página e gravar só os escolhidos"
   const site = await listen((req, res) => {
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     res.setHeader("Set-Cookie", "sessao=abc; Path=/");
-    res.end(req.url === "/" ? `<title>Início | Site</title><h1>Aula de violão</h1><script>(async()=>{for(const u of ["/master.m3u8?expires=1999999999","/720/v.m3u8?t=9","/drm.m3u8"])await fetch("${media}"+u);setTimeout(()=>location="/dois",2500)})()</script>`
+    res.end(req.url === "/" ? `<title>Início | Site</title><h1>Aula de violão</h1><aside><section>${[["Acordes", "/", "Aula de violão"], ["Acordes", "/b", "Pestana"], ["Ritmo", "/c", "Batida"], ["Ritmo", "/d", "Compasso"]].map(([m, l, a], i) => `${i % 2 ? "" : `</section><section><h3>${m}</h3>`}<a href="${l}"><span>${a}</span><span>00:01:0${i}</span></a>`).join("")}</aside><script>(async()=>{for(const u of ["/master.m3u8?expires=1999999999","/720/v.m3u8?t=9","/drm.m3u8"])await fetch("${media}"+u);setTimeout(()=>location="/dois",2500)})()</script>`
       : `<title>Aula de violão</title><video src="${media}/direto.mp4" autoplay muted></video>`);
   });
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "detectar-")), out = path.join(tmp, "c.json");
@@ -1020,13 +1021,15 @@ test("ponta a ponta: detectar vídeos de uma página e gravar só os escolhidos"
   assert.deepEqual(run.items().map((m) => [m.id, m.titulo, m.formato, m.alturas, m.duracao, m.drm, m.site]).filter((m) => m[2] === "hls"), [
     [1, "Aula de violão", "hls", [720, 360], "00:01:05", false, "localhost"], [3, "Aula de violão", "hls", [], "00:00:01", true, "localhost"]]);
   const direct = run.items().find((m) => m.formato === "video");
+  assert.deepEqual([run.items().find((m) => m.id === 1).modulo, direct.modulo], ["Acordes", ""]); // só a primeira página mostra a lista do curso
   assert.ok(!JSON.stringify(run.events).includes("expires=") && !JSON.stringify(run.events).includes("sessao")); // sem links nem cookies nos eventos
-  run.child.stdin.write("bobagem\nusar 1,3," + direct.id + " 480\n"); // o 3, protegido, fica de fora
+  run.child.stdin.write("bobagem\nusar 1,3," + direct.id + ` 480 {"${direct.id}":"Extras"}\n`); // o 3, protegido, fica de fora
   assert.equal(await run.exit, 0);
   const { curso, aulas } = JSON.parse(fs.readFileSync(out, "utf8"));
   assert.equal(curso, "Aula de violão");
   assert.deepEqual(aulas.map((a) => [a.ordem, a.titulo, a.url, a.tipo]), [
     [1, "Aula de violão", `${media}/360/v.m3u8?t=1`, "hls"], [2, "Aula de violão (2)", `${media}/direto.mp4`, "video"]]);
+  assert.deepEqual(aulas.map((a) => a.modulo), ["Acordes", "Extras"]);
   assert.match(aulas[0].cabecalhos.Referer, /^http:\/\/127\.0\.0\.1/);
   assert.deepEqual([run.events.at(-1).tipo, run.events.at(-1).ok], ["fim", 2]);
 
@@ -1046,7 +1049,7 @@ test("ponta a ponta: detecção automática percorre as aulas e grava só as esc
     res.setHeader("Content-Type", n ? "text/html; charset=utf-8" : "application/vnd.apple.mpegurl");
     if (!n) return res.end(file.endsWith("master.m3u8") ? MASTER : VOD);
     return res.end(`<!doctype html><title>${names[n - 1]} | Violão | Escola</title><main><h1>${names[n - 1]}</h1>${n === 3 ? `<p>${"Leitura sem vídeo. ".repeat(20)}</p>` : `<video width="640" height="360"></video><script>fetch("/v${n}/master.m3u8?expires=1999999999")</script>`}</main>
-      <aside><h3>Conteúdo</h3>${names.map((l, i) => `<a href="/aula/${i + 1}"><span>${l}</span><span>00:0${i + 1}:00</span></a>`).join("")}</aside>`);
+      <aside>${names.map((l, i) => `${{ 0: "<section><h3>Começo</h3>", 3: "</section><section><h3>Final</h3>" }[i] || ""}<a href="/aula/${i + 1}"><span>${l}</span><span>00:0${i + 1}:00</span></a>`).join("")}</aside>`);
   });
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "automatico-"));
   t.after(() => { site.close(); fs.rmSync(tmp, { recursive: true, force: true }); });
@@ -1077,10 +1080,12 @@ test("ponta a ponta: detecção automática percorre as aulas e grava só as esc
   assert.deepEqual(all.items().map((m) => [m.id, m.titulo, m.formato, m.alturas, m.duracao]), [1, 2, 4, 5].map((n) => [n, names[n - 1], "hls", [720, 360], `00:0${n}:00`]));
   assert.deepEqual(all.events.find((e) => e.tipo === "pronto"), { tipo: "pronto", ok: 4, total: 4 });
   assert.ok(!JSON.stringify(all.events).includes("expires="));
-  all.child.stdin.write("usar 5,2 480\n");
+  assert.deepEqual(all.items().map((m) => m.modulo), ["Começo", "Começo", "Final", "Final"]);
+  all.child.stdin.write('usar 5,2 480 {"5":"Fim"}\n');
   assert.equal(await all.exit, 0);
   const saved = all.read();
   assert.equal(saved.curso, "Violão");
   assert.deepEqual(saved.aulas.map((a) => [a.ordem, a.titulo, a.tipo]), [[1, "Prática", "hls"], [2, "Encerramento", "hls"]]);
+  assert.deepEqual(saved.aulas.map((a) => a.modulo), ["Começo", "Fim"]);
   assert.ok(saved.aulas.every((a) => a.url.includes("/360/") && a.cabecalhos.Referer));
 });

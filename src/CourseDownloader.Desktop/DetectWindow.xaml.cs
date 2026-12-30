@@ -45,12 +45,13 @@ public partial class DetectWindow : Window
         AddButton.IsEnabled = running != null && !Sent && list.Marked.Count > 0;
         MarkButton.IsEnabled = !Sent && list.Videos.Any(v => v.Disponivel);
         MarkButton.Content = list.AllMarked ? CourseTracks.UnmarkAllLabel : CourseTracks.MarkAllLabel;
-        RemoveButton.IsEnabled = !Sent && list.Marked.Count > 0;
+        RemoveButton.IsEnabled = ApplyModule.IsEnabled = !Sent && list.Marked.Count > 0;
     }
     private void MarkClick(object sender, RoutedEventArgs e) => list.ToggleAll();
     private void RemoveClick(object sender, RoutedEventArgs e) => Remove(list.Marked);
     private void RemoveOneClick(object sender, RoutedEventArgs e) { if ((sender as FrameworkElement)?.DataContext is DetectedVideo video) Remove([video.Id]); }
     private void Remove(IReadOnlyCollection<int> ids) { if (!Sent && list.Remove(ids) is > 0 and var count) Message.Text = MediaDetection.Removed(count); }
+    private void ApplyModuleClick(object sender, RoutedEventArgs e) { if (!Sent) Message.Text = MediaDetection.ModuleApplied(ModuleText.Text, list.SetModule(ModuleText.Text)); }
     private void ShowSetup()
     {
         var supported = CourseCapture.SupportsOpenBrowser(SelectedBrowser);
@@ -83,12 +84,12 @@ public partial class DetectWindow : Window
         var options = new CaptureOptions(Url.Text.Trim(), SelectedBrowser, UseOpenBrowser: OpenBrowser.IsChecked == true, Detect: true, Automatic: Automatic);
         try
         {
-            Result = await CourseCapture.RunAsync(options, version, true, new Progress<string>(line => { if (list.Videos.Count == 0 && running != null) Message.Text = line; }), new Progress<CaptureEvent>(ev =>
+            Result = (await CourseCapture.RunAsync(options, version, true, new Progress<string>(line => { if (list.Videos.Count == 0 && running != null) Message.Text = line; }), new Progress<CaptureEvent>(ev =>
             {
                 if (running == null) return;
                 if (ev.Kind == "midias") list.Merge(ev.Items, options.Automatic);
                 if (choice?.Task.IsCompleted == false) Message.Text = MediaDetection.Text(ev, options.Automatic, list.Videos.Count);
-            }), running.Token, choice.Task);
+            }), running.Token, choice.Task)) with { NumberModules = NumberModules.IsChecked == true }; // vale o que estava marcado ao adicionar
             running = null; Close(); return;
         }
         catch (OperationCanceledException) { Message.Text = "Detecção encerrada. Nada foi adicionado."; }
@@ -100,7 +101,7 @@ public partial class DetectWindow : Window
 
     private void AddClick(object sender, RoutedEventArgs e)
     {
-        if (list.Marked.Count == 0 || choice?.TrySetResult(MediaDetection.Choice(list.Marked, MediaDetection.Heights[Math.Max(0, Quality.SelectedIndex)])) != true) return;
+        if (list.Marked.Count == 0 || choice?.TrySetResult(MediaDetection.Choice(list, Quality.SelectedIndex)) != true) return;
         Message.Text = "Adicionando à tabela..."; EnableAdd();
     }
 

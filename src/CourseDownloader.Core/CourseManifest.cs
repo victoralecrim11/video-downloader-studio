@@ -222,6 +222,28 @@ public sealed record CourseManifest(string Curso, string? Modulo, List<Lesson> A
             .ToDictionary(p => p.Item1, p => p.Item2, StringComparer.Ordinal);
         return list.Select(a => a.Modulo?.Trim() is { Length: > 0 } n ? a with { Modulo = numbered[n] } : a).ToList();
     }
+    /// <summary>
+    /// Numera os módulos das aulas novas continuando os da tabela: um módulo que já está nela recebe o mesmo nome. Tabela com módulos
+    /// sem número continua sem número.
+    /// </summary>
+    public static List<Lesson> NumberModules(IReadOnlyList<Lesson> lessons, IReadOnlyList<Lesson> table)
+    {
+        var known = table.Select(a => a.Modulo?.Trim()).OfType<string>().Where(n => n.Length > 0).Distinct(StringComparer.Ordinal).ToList();
+        if (known.Count == 0) return NumberModules(lessons);
+        static string Plain(string name) => System.Text.RegularExpressions.Regex.Replace(name, @"^\d+\s*[-.)_]\s*", "");
+        static int Number(string name) => int.TryParse(System.Text.RegularExpressions.Regex.Match(name, @"^\d+(?=\s*[-.)_])").Value, out var n) ? n : 0;
+        var numbering = known.Any(AlreadyNumbered);
+        var next = Math.Max(known.Count, known.Max(Number));
+        var names = new Dictionary<string, string>(StringComparer.Ordinal);
+        return lessons.Select(a =>
+        {
+            if (a.Modulo?.Trim() is not { Length: > 0 } name) return a;
+            if (!names.TryGetValue(name, out var numbered))
+                names[name] = numbered = known.FirstOrDefault(k => k == name) ?? known.FirstOrDefault(k => string.Equals(Plain(k), name, StringComparison.OrdinalIgnoreCase))
+                    ?? (!numbering || AlreadyNumbered(name) ? name : $"{++next:00} - {name}");
+            return a with { Modulo = numbered };
+        }).ToList();
+    }
     private static bool AlreadyNumbered(string? name) => name != null && System.Text.RegularExpressions.Regex.IsMatch(name, @"^\d+\s*[-.)_]|\b(m[oó]dulo|n[ií]vel|module|level)\s+\d+\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
     /// <summary>Módulo da aula para gerar um MP4 por módulo: o da aula ou o padrão do curso. Null se nenhum foi informado.</summary>

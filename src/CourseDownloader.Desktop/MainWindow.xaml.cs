@@ -738,7 +738,7 @@ public partial class MainWindow : Window
         if (cancellation != null) { Summary.Text = "Vídeos descartados: há downloads em andamento. Detecte de novo quando terminarem."; return; }
         LessonGrid.CommitEdit(System.Windows.Controls.DataGridEditingUnit.Cell, true); LessonGrid.CommitEdit(System.Windows.Controls.DataGridEditingUnit.Row, true);
         var found = result.Manifest.Aulas;
-        var lessons = MediaDetection.NewLessons(rows.Select(r => r.ToLesson()).ToList(), found);
+        var lessons = MediaDetection.NewLessons(rows.Select(r => r.ToLesson()).ToList(), found, result.NumberModules);
         if (rows.Count == 0) LoadManifest(NewList(result.Manifest with { Aulas = lessons }));
         else if (lessons.Count > 0)
         {
