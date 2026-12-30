@@ -13,6 +13,9 @@ public sealed class NewPlaylists(Func<int, TimeSpan?>? pause = null, TimeProvide
 
     public static TimeSpan? DefaultPause(int failures) => failures < 5 ? TimeSpan.FromSeconds(1 << failures) : null;
 
+    /// <summary>Resposta 4xx: o YouTube recusou o pedido e nada foi criado. Queda de rede, 408 ou 5xx não garantem isso.</summary>
+    public static bool IsRefusal(int? status) => status is >= 400 and < 500 and not 408;
+
     public void Add(string id) => created[id] = clock.GetUtcNow();
     /// <summary>O YouTube já mostrou a playlist: se ela sumir daqui em diante, foi excluída.</summary>
     public void Seen(string id) => created.Remove(id);

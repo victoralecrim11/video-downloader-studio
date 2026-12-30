@@ -302,6 +302,7 @@ Check(UploadPreflight.ParseDuration("  Duration: 00:15:10.25, start: 0.000000")=
     var fresh=new NewPlaylists(failures=>failures<3?TimeSpan.Zero:null);fresh.Add("new");int calls=0;
     Task<int> Find(string id,int hidden){calls=0;return fresh.RunAsync(id,()=>++calls>hidden?Task.FromResult(calls):throw new KeyNotFoundException(),ex=>ex is KeyNotFoundException,CancellationToken.None);}
     async Task<bool> Missing(string id,int hidden){try{await Find(id,hidden);return false;}catch(KeyNotFoundException){return true;}}
+    Check(NewPlaylists.IsRefusal(403)&&!NewPlaylists.IsRefusal(503)&&!NewPlaylists.IsRefusal(408)&&!NewPlaylists.IsRefusal(null),"Only a refusal proves that no playlist was created");
     Check(await Find("new",2)==3,"New playlist is retried until it appears");
     Check(await Missing("new",9)&&calls==4,"New playlist retries are limited");
     Check(await Missing("other",1)&&calls==1,"Other playlists fail at once");
