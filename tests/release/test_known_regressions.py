@@ -38,6 +38,7 @@ SHARED = [
     ("Parar a live perdia o final", "HLS espera o segmento em andamento depois de parar"),
     ("Live interrompida aparecia como completa", "Live interrompida por 403 explicada"),
     ("Playlist parava em 500 vídeos", "YouTube playlist with 523 videos is accepted"),
+    ("Motivo da falha longo demais para a tabela", "Todo motivo conhecido é curto e tem explicação completa"),
     ("Erro 403 e 404 sem explicação", "404 e 410 viram link expirado ou removido"),
     ("Fila esperava o lote inteiro", "Free slot starts next job without waiting for batch"),
     ("Tabela perdida ao fechar", "Reopened table keeps pending lessons, links, modules, headers and local files"),
@@ -78,6 +79,7 @@ SCREENS = [
     ("Fila escondida em janela baixa", "Upload queue clipped", "compact window regression"),
     ("Conta trocada por outra ao salvar", "Cross-channel refresh token reuse.", "Cross-channel refresh token reuse."),
     ("Falhas sem motivo no total", "Failure notice missing in the download totals.", "Failure notice missing in the download totals."),
+    ("Motivo da falha cortado na tabela", "Failure reason cut in the table", "Failure reason cut in the table"),
 ]
 
 CAPTURE = [

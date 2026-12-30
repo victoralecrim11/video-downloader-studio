@@ -50,7 +50,9 @@ public sealed class LessonRow(Lesson lesson) : INotifyPropertyChanged
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
     }
     private string status = "Na fila";
-    public string Status { get => status; set { status = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Status))); NotifyTelemetry(); } }
+    public string Status { get => status; set { status = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Status))); PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ShortStatus))); NotifyTelemetry(); } }
+    /// <summary>Texto da coluna Situação: numa falha, só o motivo; o texto inteiro fica no aviso sob o cursor.</summary>
+    public string ShortStatus => FailureReport.Short(status);
     public event PropertyChangedEventHandler? PropertyChanged;
     public Lesson ToLesson() => source with { Ordem = Ordem, Titulo = Titulo, Url = Url, Duracao = Duracao, Modulo = Modulo, Nivel = null };
 }
@@ -1233,6 +1235,7 @@ public partial class MainWindow : Window
         rows[1].Status = "Baixando..."; RefreshMetrics();
         if (Counters.Children.OfType<System.Windows.Controls.Border>().Any(c => StudioCounters.Tip(c) != null) || Summary.IsVisible)
             throw new InvalidOperationException("Failure notice kept after the failure was cleared.");
+        VerifyFailureColumn();
         var telemetryShown = ShowDetails.IsChecked; var themeBefore = ThemeToggle.IsChecked == true;
         try
         {
@@ -2027,6 +2030,46 @@ public partial class MainWindow : Window
         Progress.Value = rows.Count(r => DownloadStatus.IsCompleted(r.Status) || r.Status.StartsWith("Já existe") || FailureReport.IsFailure(r.Status) || r.Status == "Cancelado");
         Summary.Text = "";
         ShowCounters();
+        FitStatusColumn();
+    }
+    /// <summary>O motivo de cada falha conhecida aparece inteiro na coluna Situação, e o aviso sob o cursor traz a explicação completa.</summary>
+    private void VerifyFailureColumn()
+    {
+        void Idle() { UpdateLayout(); Dispatcher.Invoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, new Action(() => { })); UpdateLayout(); }
+        var before = rows[1].Status;
+        LessonGrid.ScrollIntoView(rows[1], StatusColumn); Idle();
+        if (Math.Abs(StatusColumn.ActualWidth - FailureReport.ColumnWidth) > 1) throw new InvalidOperationException($"Status column wide without failures: {StatusColumn.ActualWidth}.");
+        foreach (var failure in DownloadFailures.KnownStatuses())
+        {
+            rows[1].Status = failure; RefreshMetrics(); LessonGrid.ScrollIntoView(rows[1], StatusColumn); Idle();
+            var label = StatusColumn.GetCellContent(rows[1]) as System.Windows.Controls.TextBlock ?? throw new InvalidOperationException("Status cell was not rendered.");
+            var full = new System.Windows.Controls.TextBlock { Text = label.Text, FontFamily = label.FontFamily, FontSize = label.FontSize };
+            full.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            // A célula menos a margem do texto: com reticências, a largura do próprio texto já viria reduzida.
+            var room = StatusColumn.ActualWidth - 2 * label.TranslatePoint(new Point(0, 0), (UIElement)FindCell(label)).X;
+            if (label.Text != FailureReport.Short(failure) || full.DesiredSize.Width > room + 0.5) throw new InvalidOperationException($"Failure reason cut in the table: {label.Text} needs {full.DesiredSize.Width:0} of {room:0}.");
+            var tip = label.ToolTip as System.Windows.Controls.ToolTip ?? throw new InvalidOperationException("Failure details missing under the cursor.");
+            tip.PlacementTarget = label; tip.IsOpen = true; Idle();
+            var details = (tip.Content as System.Windows.Controls.TextBlock)?.Text; tip.IsOpen = false;
+            if (details != failure) throw new InvalidOperationException($"Failure details missing under the cursor: {details}");
+        }
+        rows[1].Status = before; RefreshMetrics(); Idle();
+        if (Math.Abs(StatusColumn.ActualWidth - FailureReport.ColumnWidth) > 1) throw new InvalidOperationException("Status column stayed wide after the failures were cleared.");
+        static DependencyObject FindCell(DependencyObject item)
+        {
+            while (item is not System.Windows.Controls.DataGridCell) item = System.Windows.Media.VisualTreeHelper.GetParent(item);
+            return item;
+        }
+    }
+    private bool statusWide;
+    /// <summary>Alarga a coluna Situação quando há falha, para o motivo caber. Só age quando isso muda, para não desfazer o ajuste manual.</summary>
+    private void FitStatusColumn()
+    {
+        var wide = rows.Any(r => FailureReport.IsFailure(r.Status));
+        if (wide == statusWide || StatusColumn == null) return;
+        statusWide = wide;
+        if (!wide || StatusColumn.ActualWidth < FailureReport.FailureColumnWidth)
+            StatusColumn.Width = new System.Windows.Controls.DataGridLength(wide ? FailureReport.FailureColumnWidth : FailureReport.ColumnWidth);
     }
     /// <summary>
     /// Etiquetas dos totais, com o mesmo visual das do envio ao YouTube. Passar o cursor nelas mostra quais vídeos falharam e por quê.

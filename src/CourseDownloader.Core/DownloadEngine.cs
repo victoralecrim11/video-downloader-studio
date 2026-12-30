@@ -123,7 +123,7 @@ public sealed class DownloadEngine(string executable, string ffmpeg, string? ytD
             output = PageAudioSource(work, stem) ?? output;
         if (!Produced(exitCode, output))
             throw failures.Explain(headers != null) ?? new IOException(
-                $"Motor retornou código {exitCode} ou não produziu o arquivo. Confira a validade e a permissão do link. {failures.Tail}".Trim());
+                $"O motor não gerou o vídeo (código {exitCode}). Confira a validade e a permissão do link. {failures.Tail}".Trim());
         if (output != final)
         {
             await ConvertAsync(ffmpeg, output, final, format, token).ConfigureAwait(false);
@@ -232,7 +232,7 @@ public sealed class DownloadEngine(string executable, string ffmpeg, string? ytD
             if (recorded.Count == 0)
             {
                 if (!live.StopRequested && failures.Explain(headers != null) is { } reason)
-                    throw new DownloadFailedException("A gravação ao vivo não começou. " + reason.Message, reason.Status, reason.Permanent);
+                    throw new DownloadFailedException(reason.Message + " A gravação ao vivo não começou.", reason.Status, reason.Permanent);
                 throw new IOException($"A gravação ao vivo terminou sem dados ({(live.StopRequested ? "parada manual" : "código " + process.ExitCode)}). {failures.Tail}".Trim());
             }
             var source = recorded[0].FullName;
