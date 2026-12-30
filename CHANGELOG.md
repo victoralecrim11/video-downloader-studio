@@ -2,6 +2,10 @@
 
 Versões publicadas do Video Downloader Studio, da mais nova para a mais antiga. Depois de cada release, o workflow **Changelog e README** acrescenta a versão aqui e atualiza o README. Números que faltam na sequência não tiveram release própria: as mudanças saíram na versão seguinte.
 
+## 1.1.93 - 30/12/2026
+
+- Corrige o aviso "Playlist não pertence ao canal conectado ou não existe" ao enviar com a opção de criar uma nova playlist ([#111](https://github.com/victoralecrim11/video-downloader-studio/pull/111))
+
 ## 1.1.92 - 30/12/2026
 
 - Corrige os botões Carregar vídeos da biblioteca e Enviar, que pareciam não responder em uma janela nova: agora o Studio sempre mostra o motivo ([#110](https://github.com/victoralecrim11/video-downloader-studio/pull/110))

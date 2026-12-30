@@ -41,7 +41,7 @@ A edição Linux tem as mesmas abas. As capturas das duas interfaces são gerada
 
 ## Instalação rápida
 
-A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.92 em 30/12/2026<!-- versao:fim -->). Cada release traz:
+A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.93 em 30/12/2026<!-- versao:fim -->). Cada release traz:
 
 | Asset | Para quem |
 | --- | --- |
@@ -65,6 +65,10 @@ Os motores externos FFmpeg e N_m3u8DL-RE (e o yt-dlp para YouTube e outros sites
 As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGELOG.md).
 
 <!-- novidades:inicio -->
+### 1.1.93 - 30/12/2026
+
+- Corrige o aviso "Playlist não pertence ao canal conectado ou não existe" ao enviar com a opção de criar uma nova playlist ([#111](https://github.com/victoralecrim11/video-downloader-studio/pull/111))
+
 ### 1.1.92 - 30/12/2026
 
 - Corrige os botões Carregar vídeos da biblioteca e Enviar, que pareciam não responder em uma janela nova: agora o Studio sempre mostra o motivo ([#110](https://github.com/victoralecrim11/video-downloader-studio/pull/110))
@@ -87,12 +91,6 @@ As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGE
 ### 1.1.88 - 29/12/2026
 
 - Adiciona instruções para agentes de IA no repositório, sem mudança no aplicativo ([#106](https://github.com/victoralecrim11/video-downloader-studio/pull/106))
-
-### 1.1.87 - 29/12/2026
-
-- Adiciona ao capturador de cursos o reconhecimento de vídeos em arquivo direto (MP4, WebM, MOV e outros) e de players do YouTube, Vimeo, Dailymotion, Loom, Wistia e outras hospedagens ([#105](https://github.com/victoralecrim11/video-downloader-studio/pull/105))
-- Adiciona o motivo "vídeo protegido por DRM" às aulas que não podem ser baixadas ([#105](https://github.com/victoralecrim11/video-downloader-studio/pull/105))
-- Corrige a velocidade da união de vídeos, que ficava em "—" ao ajustar o áudio e ao trocar de aula.
 <!-- novidades:fim -->
 
 ## Visualização das tabelas
