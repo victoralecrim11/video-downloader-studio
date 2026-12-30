@@ -831,7 +831,7 @@ public sealed partial class StudioWindow : Window
         var dialog=captureDialog=new CaptureDialog(InstalledVersion,RemoveDuplicates,root.Text??"",direct.IsChecked==true,rows.Count>0,listOnly);
         var closed=new TaskCompletionSource();
         dialog.Closed+=(_,_)=>closed.TrySetResult();
-        WindowFocus.Track(this);
+        WindowFocus.Track(this);WindowFocus.FitToScreen(dialog,this);
         dialog.Show(this);
         try{await closed.Task;}finally{captureDialog=null;}
         WindowFocus.BringToFront(this); // com ou sem aulas capturadas: volta para o Studio, não para o navegador nem para a área de trabalho
@@ -862,7 +862,7 @@ public sealed partial class StudioWindow : Window
         if(videos.Count==0){status.Text=CourseTracks.NoVideos;return;}
         videos=videos.Select(v=>v with{Lesson=v.Lesson with{Url=history.Read(v.Path)??""}}).ToList();
         var dialog=new TracksDialog(InstalledVersion,folder,videos);
-        WindowFocus.Track(this);
+        WindowFocus.Track(this);WindowFocus.FitToScreen(dialog,this);
         bool built;reading=true;
         try{built=await dialog.ShowDialog<bool>(this);}finally{reading=false;}
         if(!built||dialog.Result is not {} list)return;
@@ -1532,6 +1532,68 @@ public sealed partial class StudioWindow : Window
         if(Press(Key.D2)!=1)throw new InvalidOperationException("Tab shortcut from a text field regression.");
         Console.WriteLine("PASS: browser-style tab shortcuts");
     }
+    /// <summary>Janela de captura inteira em telas baixas e o Studio de volta, no estado em que estava, quando ela fecha.</summary>
+    private void VerifyCaptureDialog()
+    {
+        var theme=Application.Current!.RequestedThemeVariant;
+        void Pump(){for(var i=0;i<5;i++){Avalonia.Threading.Dispatcher.UIThread.RunJobs();Thread.Sleep(10);}}
+        try
+        {
+            foreach(var variant in new[]{ThemeVariant.Light,ThemeVariant.Dark})
+            {
+                Application.Current.RequestedThemeVariant=variant;
+                var dialog=new CaptureDialog(InstalledVersion,true,Path.GetTempPath(),false);
+                dialog.Show(this);dialog.UpdateLayout();
+                try{dialog.VerifyLayout(variant.ToString());}finally{dialog.Close();}
+            }
+            foreach(var small in new Window[]{new CaptureDialog(InstalledVersion,true,"",false),new TracksDialog(InstalledVersion,Path.GetTempPath(),[],Path.Combine(Path.GetTempPath(),"studio-no-catalog.json"))})
+            {
+                WindowFocus.Fit(small,800,540);
+                if(small.Height>540||small.MinHeight>540||small.Width>800||small.MinWidth>800)throw new InvalidOperationException($"Dialog larger than a low screen: {small.Title} {small.Width}x{small.Height}");
+            }
+            WindowFocus.Track(this);
+            var state=WindowState;
+            foreach(var afterwards in new[]{WindowState.Maximized,WindowState.Normal})
+            {
+                WindowState=afterwards;Pump();
+                _=CaptureCourse();var capture=captureDialog!;Pump();
+                WindowState=WindowState.Minimized;Pump();
+                capture.Close();Pump();
+                if(captureDialog!=null||WindowState!=afterwards||Topmost||!IsVisible)throw new InvalidOperationException($"Studio not restored after a capture: {WindowState} (expected {afterwards}).");
+            }
+            WindowState=state;Pump();
+        }
+        finally{Application.Current.RequestedThemeVariant=theme;}
+        Console.WriteLine("PASS: capture dialog fits low screens and returns the Studio to its previous state");
+    }
+    /// <summary>Textos centralizados na linha, porcentagem dentro da coluna e velocidade/restante só enquanto baixa.</summary>
+    private void VerifyProgressCells()
+    {
+        var tab=mainTabs!.SelectedIndex;var before=rows.Select(r=>r.Lesson).ToList();var (name,part)=(course.Text,module.Text);
+        try
+        {
+            mainTabs.SelectedIndex=0;
+            SetManifest(new("Progresso",null,[new(1,"Aula A","https://example.com/a.mp4"),new(2,"Aula B","https://example.com/b.mp4")]));
+            rows[0].Telemetry(new DownloadTelemetry(42,1048576,TimeSpan.FromSeconds(10)));
+            SetLibraryView("expanded");UpdateLayout();Avalonia.Threading.Dispatcher.UIThread.RunJobs();UpdateLayout();
+            if(rows[0] is not {PercentText:"42%",Speed:"1,00 MiB/s" or "1.00 MiB/s",Remaining:"00:00:10"})throw new InvalidOperationException($"Download figures missing: {rows[0].PercentText} {rows[0].Speed} {rows[0].Remaining}");
+            var cells=list.GetVisualDescendants().OfType<DataGridCell>().Where(c=>c.IsEffectivelyVisible&&c.DataContext is LessonRow).ToList();
+            var bars=cells.SelectMany(c=>c.GetVisualDescendants().OfType<ProgressBar>()).OrderBy(b=>b.Value).ToList();
+            if(bars.Count!=2||bars[0].Value!=0||bars[1].Value!=42)throw new InvalidOperationException("Progress column does not follow the download.");
+            var texts=cells.SelectMany(c=>c.GetVisualDescendants().OfType<TextBlock>().Where(t=>t.IsEffectivelyVisible&&t.Bounds.Height>0&&!string.IsNullOrEmpty(t.Text)&&t.FindAncestorOfType<ProgressBar>()==null).Select(t=>(Cell:c,Text:t))).ToList();
+            foreach(var (cell,text) in texts)
+            {
+                var middle=text.TranslatePoint(new Point(0,text.Bounds.Height/2),cell)!.Value.Y;
+                if(Math.Abs(middle-cell.Bounds.Height/2)>1.5||text.Bounds.Height>cell.Bounds.Height)throw new InvalidOperationException($"Text not centered in the table: {text.Text} at {middle:0.#} of {cell.Bounds.Height:0.#}");
+            }
+            foreach(var expected in new[]{"42%","0%",rows[0].Speed,"00:00:10"})
+                if(!texts.Any(t=>t.Text.Text==expected))throw new InvalidOperationException("Download figure not shown in the table: "+expected);
+            rows[0].Update("Concluído",100);
+            if(rows[0].Speed!="—"||rows[0].Remaining!="—"||rows[0].PercentText!="100%")throw new InvalidOperationException("Speed kept after the download ended.");
+        }
+        finally{SetLibraryView("normal");SetManifest(new(name??"Curso",part,before));mainTabs.SelectedIndex=tab;UpdateLayout();}
+        Console.WriteLine("PASS: progress, speed and remaining time shown and centered in the table");
+    }
     private void VerifyExtraWindow()
     {
         var (savedRoot,savedDirect,savedRows,savedTitle)=(root.Text,direct.IsChecked,rows.Count,Title);
@@ -1848,6 +1910,8 @@ public sealed partial class StudioWindow : Window
         VerifyUpdateNotice();
         VerifySavedTable();
         VerifyTracks();
+        VerifyCaptureDialog();
+        VerifyProgressCells();
         VerifyExtraWindow();
         Console.WriteLine("PASS: rounded selected tabs without underline in light/dark themes, spaced controls");
         youtube.VerifyPersistence();youtube.VerifyCleanupUi();youtube.VerifyPlaylistUi();youtube.VerifyUploadUi();

@@ -140,6 +140,19 @@ internal static class WindowsUiRegression
             Require(Bounds("Log").Height>=60,$"Capture log collapsed at {width}x{height}: {Bounds("Log")}");
             Save(window,$"capture-{width:0}x{height:0}-{(dark?"dark":"light")}");
         }
+        // Tela baixa ou com escala alta: os campos rolam; andamento, registro e botões ficam inteiros.
+        WindowFocus.Fit(window,800,500);Layout(window);
+        Require(window.MinHeight<=500&&window.ActualHeight<=500.6,$"Capture window larger than a low screen: {window.ActualHeight}");
+        var body=(FrameworkElement)window.Content;var frame=(FrameworkElement)VisualTreeHelper.GetParent(body);
+        var visible=new Rect(-0.6,-0.6,frame.ActualWidth+1.2,frame.ActualHeight+1.2);
+        foreach(var name in new[]{"Progress","Log","CloseButton","StartButton"})
+        {
+            var element=(FrameworkElement)window.FindName(name);
+            var bounds=element.TransformToAncestor(frame).TransformBounds(new Rect(element.RenderSize));
+            Require(bounds.Width>0&&bounds.Height>0&&visible.Contains(bounds),$"Capture control outside a low screen: {name} {bounds} in {visible}");
+        }
+        Require(((FrameworkElement)window.FindName("Log")).ActualHeight>=60&&((ScrollViewer)window.FindName("HeaderScroll")).ScrollableHeight>0,"Capture fields do not scroll on a low screen.");
+        Save(window,$"capture-low-{(dark?"dark":"light")}");
     }
     /// <summary>Marca as trilhas do exemplo, confere os controles nos dois tamanhos e clica em Montar JSON.</summary>
     internal static void VerifyTracks(TracksWindow window)
