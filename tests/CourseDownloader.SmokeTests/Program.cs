@@ -286,6 +286,8 @@ Check(UploadOutcome.FromRemote("rejected",null)==UploadState.Rejected && UploadO
 Check(UploadOutcome.FromRemote("failed","failed")==UploadState.Failed,"YouTube processing failure");
 Check(UploadOutcome.IsDefiniteFailure("uploadLimitExceeded")&&!UploadOutcome.ContinueAfterUploadError("uploadLimitExceeded"),"Daily limit stops queue without retry");
 Check(UploadOutcome.ContinueAfterUploadError("invalidTitle")&&!UploadOutcome.IsDefiniteFailure(null),"Only known metadata failures continue; uncertain result blocked");
+Check(UploadSources.Blocked(true,1,true,true)==null&&UploadSources.Blocked(true,0,true,false) is {} missing&&missing.Contains("monte a fila")&&missing.Contains("público infantil")&&!missing.Contains("conecte o canal"),"Upload lists everything that is missing");
+Check(UploadSources.FolderPrompt(0,null).StartsWith("A biblioteca desta janela está vazia.")&&UploadSources.FolderPrompt(2,"/cursos").Contains("As 2 aulas")&&UploadSources.FolderPrompt(2,"/cursos").Contains("/cursos"),"Empty library offers a folder");
 Check(UploadPreflight.IsLimit("uploadLimitExceeded")&&!UploadPreflight.IsLimit("invalidTitle"),"Upload limit classification");
 var now=DateTimeOffset.UtcNow;
 Check(UploadPreflight.SuggestedRetry("uploadLimitExceeded",now)==now.AddHours(24)&&UploadPreflight.SuggestedRetry("quotaExceeded",now)==null,"Channel cooldown is an estimate, API quota not guessed");

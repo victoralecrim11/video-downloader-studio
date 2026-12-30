@@ -631,11 +631,49 @@ public partial class YouTubePanel : UserControl
         rows.Add(row);row.PropertyChanged+=(_,e)=>{RefreshCounters();if(e.PropertyName==nameof(UploadRow.Selected))SaveQuietly();};
         RefreshCounters();SaveQuietly();
     }
-    private void LoadClick(object sender, RoutedEventArgs e)
+    /// <summary>Pasta de destino e número de aulas da biblioteca desta janela.</summary>
+    internal Func<(int Lessons,string? Root)>? LibraryPlace { get; set; }
+    // Só o autoteste responde no lugar das caixas de diálogo.
+    private Action<string>? noticeProbe;
+    private Func<string,string?>? folderProbe;
+    /// <summary>Um clique que não pode continuar sempre avisa o motivo em uma caixa, além da linha de situação.</summary>
+    private async Task Refuse(string reason)
     {
-        if(service==null){Status.Text="Conecte o canal antes de montar a fila.";return;}
-        try { foreach (var row in Library?.Invoke() ?? []) Add(row); Status.Text = $"{rows.Count} MP4 na fila."; }
-        catch { Status.Text = "Confira a biblioteca e a pasta de destino."; }
+        Status.Text=reason.ReplaceLineEndings(" ");
+        if(noticeProbe!=null){noticeProbe(reason);return;}
+        if(TopLevel.GetTopLevel(this) is not Window owner)return;
+        var dialog=new Window{Title="YouTube Studio",Width=480,SizeToContent=SizeToContent.Height,CanResize=false,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var ok=new Button{Content="OK",IsDefault=true,IsCancel=true,HorizontalAlignment=HorizontalAlignment.Right};ok.Click+=(_,_)=>dialog.Close();
+        dialog.Content=new StackPanel{Margin=new Thickness(18),Spacing=12,Children={new TextBlock{Text=reason,TextWrapping=Avalonia.Media.TextWrapping.Wrap},ok}};
+        await dialog.ShowDialog(owner);
+    }
+    private async Task<string?> AskFolder()
+    {
+        var (lessons,root)=LibraryPlace?.Invoke()??(0,null);
+        var prompt=UploadSources.FolderPrompt(lessons,root);
+        if(folderProbe!=null)return folderProbe(prompt);
+        if(TopLevel.GetTopLevel(this) is not { } top||!await Confirm(prompt,UploadSources.FolderTitle))return null;
+        var start=Directory.Exists(root)?await top.StorageProvider.TryGetFolderFromPathAsync(root):null;
+        var picked=await top.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions{Title=UploadSources.FolderTitle,AllowMultiple=false,SuggestedStartLocation=start});
+        return picked.FirstOrDefault()?.TryGetLocalPath();
+    }
+    private async void LoadClick(object sender, RoutedEventArgs e)
+    {
+        if(service==null){await Refuse(UploadSources.NotConnected);return;}
+        try
+        {
+            var found=(Library?.Invoke()??[]).ToList();
+            if(found.Count==0)
+            {
+                // Nada na biblioteca desta janela: sem isto o botão parecia não fazer nada.
+                if(await AskFolder() is not { } folder){Status.Text=UploadSources.NothingAdded;return;}
+                found=LocalLibrary.Read(folder,true).Select(v=>new UploadRow(v.Lesson.Ordem,CourseManifest.FileStem(v.Lesson),v.Lesson.Modulo??"",v.Path)).ToList();
+                if(found.Count==0){await Refuse(LocalLibrary.NoVideos);return;}
+            }
+            foreach(var row in found)Add(row);
+            Status.Text=$"{rows.Count} MP4 na fila.";
+        }
+        catch(Exception ex){await Refuse("Não foi possível montar a fila: "+ex.Message);}
     }
     private async void FilesClick(object sender, RoutedEventArgs e)
     {
@@ -1171,14 +1209,15 @@ public partial class YouTubePanel : UserControl
         if(IsBusy)return;
 
         if(OtherChannelSelected())return;
-        if(service==null||Authorized.IsChecked!=true||Audience.SelectedIndex<1){Status.Text="Conecte a conta, confirme os direitos e selecione o público infantil.";return;}
+        if(UploadSources.Blocked(service!=null,rows.Count,Authorized.IsChecked==true,Audience.SelectedIndex>0) is { } blocked){await Refuse(blocked);return;}
+        if(service==null)return;
         if(blockedUntil is DateTimeOffset until&&until>DateTimeOffset.UtcNow)
-        {Status.Text="Aguardando o intervalo sugerido após limite diário. Nenhum upload iniciado.";return;}
+        {await Refuse("Aguardando o intervalo sugerido após limite diário. Nenhum upload iniciado.");return;}
         var selected=rows.Where(r=>r.Selected&&r.VideoId==null&&r.State is UploadState.Waiting or UploadState.Failed or UploadState.WaitingLimit).OrderBy(r=>r.Ordem).ToList();
-        if(selected.Count==0){Status.Text="Nenhum vídeo elegível. Confira os envios não confirmados no YouTube antes de repetir.";return;}
+        if(selected.Count==0){await Refuse("Nenhum vídeo elegível: marque na coluna Enviar os que ainda não foram enviados. Confira os envios não confirmados no YouTube antes de repetir.");return;}
         var privacy=((ComboBoxItem)Privacy.SelectedItem).Tag.ToString()!;
         var mode=PlaylistMode.SelectedIndex;var name=mode==3?(ExistingPlaylists.SelectedItem as PlaylistChoice)?.Id??"":(PlaylistName.Text??"").Trim();var kids=Audience.SelectedIndex==1;
-        if(mode==3&&string.IsNullOrWhiteSpace(name)){Status.Text="Selecione uma playlist existente e atualize a lista se necessário.";return;}
+        if(mode==3&&string.IsNullOrWhiteSpace(name)){await Refuse("Selecione uma playlist existente e atualize a lista se necessário.");return;}
         if(!await Confirm($"Enviar {selected.Count} vídeos autorizados para {connectedAs}? Visibilidade: {privacy}. Confira se já existem no canal.","Confirmar publicação"))return;
         operation=new();Busy(true);
         var token=operation.Token;
@@ -1578,8 +1617,42 @@ public partial class YouTubePanel : UserControl
         finally { catalog=[];selectedPlaylistId=null;PlaylistName.Text="";PlaylistMode.SelectedIndex=0;UpdatePlaylistPicker(); }
     }
     internal void VerifyCompactWindow()=>StudioWindow.VerifyCompactLayout("YouTube Studio",queueLayout!,queueTableArea!,queueFooter!,ResizeQueueSettings,MinimumQueueHeight);
+    private void VerifyVisibleRefusals()
+    {
+        var folder=Directory.CreateTempSubdirectory("studio-fila-").FullName;
+        var (library,place,connected,rights,kids,text)=(Library,LibraryPlace,service,Authorized.IsChecked,Audience.SelectedIndex,Status.Text);
+        string? notice=null,asked=null;
+        noticeProbe=reason=>notice=reason;folderProbe=prompt=>{asked=prompt;return folder;};
+        try
+        {
+            void Require(bool ok,string what){if(!ok)throw new InvalidOperationException("Silent YouTube button: "+what);}
+            service=null;LoadClick(this,new RoutedEventArgs());
+            Require(notice==UploadSources.NotConnected,"load without a channel");
+            service=new YouTubeService(new BaseClientService.Initializer());
+            Authorized.IsChecked=true;Audience.SelectedIndex=0;notice=null;UploadClick(this,new RoutedEventArgs());
+            Require(notice?.Contains("monte a fila")==true&&notice.Contains("público infantil")&&!notice.Contains("direitos"),"upload with an empty queue: "+notice);
+            // Janela nova: a biblioteca ainda não tem vídeos, mas a pasta escolhida tem.
+            Library=()=>[];LibraryPlace=()=>(2,folder);notice=null;LoadClick(this,new RoutedEventArgs());
+            Require(asked?.Contains("As 2 aulas")==true&&asked.Contains(folder)&&notice==LocalLibrary.NoVideos&&rows.Count==0,"empty folder: "+notice);
+            var module=Directory.CreateDirectory(Path.Combine(folder,"Modulo 1")).FullName;
+            File.WriteAllText(Path.Combine(module,"1 - Aula.mp4"),"sintético");notice=null;LoadClick(this,new RoutedEventArgs());
+            Require(notice==null&&rows.Count==1&&rows[0].Module=="Modulo 1"&&Status.Text=="1 MP4 na fila.","folder videos: "+Status.Text);
+            folderProbe=_=>null;Library=()=>throw new FormatException("motivo real");LoadClick(this,new RoutedEventArgs());
+            Require(notice?.Contains("motivo real")==true,"library error: "+notice);
+            UpdateLayout();
+            Require(Status.IsEffectivelyVisible,"status line hidden");
+        }
+        finally
+        {
+            noticeProbe=null;folderProbe=null;rows.Clear();if(service!=connected)service?.Dispose();service=connected;
+            (Library,LibraryPlace)=(library,place);Authorized.IsChecked=rights;Audience.SelectedIndex=kids;Status.Text=text;
+            Busy(false);RefreshCounters();Directory.Delete(folder,true);
+        }
+        Console.WriteLine("PASS: YouTube buttons always explain why nothing was queued or sent");
+    }
     internal void VerifyUploadUi()
     {
+        VerifyVisibleRefusals();
         if(Queue.Columns.Count!=11||SettingsExpander?.HorizontalContentAlignment!=HorizontalAlignment.Stretch||!EmptyQueue.IsVisible)throw new InvalidOperationException("Upload layout regression.");
         if(ToolbarHost?.Margin.Top<10||Options.Spacing<10||Authorized.Margin.Right<12||focusQueue.MinHeight<36)throw new InvalidOperationException("YouTube toolbar spacing/style regression.");
         var sample = new UploadRow(1,"Teste sintético","Módulo","");

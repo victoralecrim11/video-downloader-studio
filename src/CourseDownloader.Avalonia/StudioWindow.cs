@@ -466,6 +466,7 @@ public sealed partial class StudioWindow : Window
             // Curso guardado só como MP4 unido: são eles que vão para o YouTube.
             ?rows.Count==0?[]:UnitedDownloads.FindAny(Snapshot(true),Root(),direct.IsChecked==true).Values.Distinct().Order(StringComparer.Ordinal).Select((p,i)=>new UploadRow(i+1,Path.GetFileNameWithoutExtension(p),"",p))
             :rows.Where(r=>r.LocalPath!=null&&ExistingVideos.IsUsable(r.LocalPath)&&!OutputFormats.IsAudioFile(r.LocalPath)&&LocalLibrary.IsInside(Root(),r.LocalPath)).Select(r=>new UploadRow(r.Lesson.Ordem,r.Lesson.Titulo,r.Lesson.Modulo??"",r.LocalPath!));
+        youtube.LibraryPlace=()=>(rows.Count,root.Text?.Trim());
         youtube.Course=CourseName;youtube.Ffmpeg=()=>ffmpeg.Text;
         if(!Program.VerifyUi)Opened+=(_,_)=>{youtube.InitializePersistence(windowNumber);if(primary==null)_=WatchUpdatesAsync();};
         var folderRow=new Grid{ColumnDefinitions=new ColumnDefinitions("*,Auto")};
