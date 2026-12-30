@@ -20,27 +20,38 @@ async function run(){
  ffmpeg(...input,...codec,"-movflags","+faststart",path.join(media,"direto.mp4"));
  fs.writeFileSync(path.join(media,"master.m3u8"),"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=900000,RESOLUTION=640x360\nalta.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=300000,RESOLUTION=320x180\nbaixa.m3u8\n");
  fs.writeFileSync(path.join(media,"drm.m3u8"),'#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXT-X-KEY:METHOD=SAMPLE-AES,URI="skd://x",KEYFORMAT="com.apple.streamingkeydelivery"\n#EXTINF:1,\nalta0.ts\n#EXT-X-ENDLIST\n');
- let site="",liveStart=0;
+ let site="",player="",liveStart=0;
  const cdn=await listen((req,res)=>{
   const name=path.basename(new URL(req.url,"http://x").pathname),file=path.join(media,name);
   res.setHeader("Access-Control-Allow-Origin","*");
-  if(req.headers.referer!==site+"/"){res.writeHead(403).end();return;}
+  if(![site+"/",player+"/"].includes(req.headers.referer)){res.writeHead(403).end();return;}
   if(name==="live.m3u8"){
    // Ao vivo: um trecho novo por segundo, janela de 3.
    liveStart||=Date.now();const n=Math.min(5,Math.floor((Date.now()-liveStart)/1000));
    res.end("#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXT-X-MEDIA-SEQUENCE:"+n+"\n"+[n,n+1,n+2].map(i=>"#EXTINF:1,\nalta"+i+".ts\n").join(""));return;
   }
+  if(name==="preso.mp4"){res.writeHead(200,{"Content-Type":"video/mp4","Content-Length":500000000});res.write(fs.readFileSync(path.join(media,"direto.mp4")).subarray(0,200000));return;}
   if(!fs.existsSync(file)){res.writeHead(404).end();return;}
   const data=fs.readFileSync(file),range=/bytes=(\d+)-(\d*)/.exec(req.headers.range||"");
   if(name.endsWith(".mp4"))res.setHeader("Content-Type","video/mp4");
   if(range){const a=+range[1],b=range[2]?+range[2]:data.length-1;res.writeHead(206,{"Content-Range":`bytes ${a}-${b}/${data.length}`,"Content-Length":b-a+1});res.end(data.subarray(a,b+1));}
   else {res.setHeader("Content-Length",data.length);res.end(data);}
  });
+ // Player com service worker que busca a mídia no lugar da página.
+ const playerPage=(req,res)=>{
+  if(req.url==="/sw.js"){res.setHeader("Content-Type","text/javascript");res.end(`self.addEventListener("install",()=>self.skipWaiting());self.addEventListener("activate",e=>e.waitUntil(clients.claim()));self.addEventListener("fetch",e=>{if(e.request.url.includes("/via/"))e.respondWith(fetch("${cdn}/alta.m3u8",{referrer:"/sw"}));});`);return true;}
+  if(req.url!=="/sw")return false;
+  res.end('<!doctype html><title>Player</title><script>(async()=>{await navigator.serviceWorker.register("/sw.js");await navigator.serviceWorker.ready;if(!navigator.serviceWorker.controller)await new Promise(r=>navigator.serviceWorker.oncontrollerchange=r);await fetch("/via/x")})()</script>');return true;
+ };
+ player=await listen((req,res)=>{res.setHeader("Content-Type","text/html; charset=utf-8");if(!playerPage(req,res))res.writeHead(404).end();});
  site=await listen((req,res)=>{
   res.setHeader("Content-Type","text/html; charset=utf-8");res.setHeader("Referrer-Policy","origin");
   const body={"/hls":`<title>Aula 1: Introdução</title><script>(async()=>{for(const f of ["master","alta"])await fetch("${cdn}/"+f+".m3u8")})()</script>`,
    "/mp4":`<title>Vídeo direto</title><video src="${cdn}/direto.mp4" preload="auto" muted autoplay></video>`,
+   "/grande":`<title>Vídeo grande</title><video src="${cdn}/preso.mp4" preload="auto" muted autoplay></video>`,"/quadro":`<title>Aula com player</title><iframe src="${player}/sw"></iframe>`,
    "/live":`<title>Transmissão</title><script>fetch("${cdn}/live.m3u8")</script>`,"/drm":`<title>Protegido</title><script>fetch("${cdn}/drm.m3u8")</script>`}[req.url];
+  if(req.url==="/lenta"){res.write("<!doctype html><title>Lenta</title>"+`<script>fetch("${cdn}/alta.m3u8")</script>`+" ".repeat(2000));setTimeout(()=>res.end("<p>fim"),900);return;}
+  if(playerPage(req,res))return;
   res.end("<!doctype html>"+(body||"<title>Vazia</title>"));
  });
  fs.cpSync(source,ext,{recursive:true});
@@ -97,6 +108,13 @@ async function run(){
   await page.goto(site+"/mp4");await until("MP4",async()=>(await detected()).length===1);
   p=await popup();d=await download(p,"Baixar");
   assert.ok(fs.readFileSync(d.file).equals(fs.readFileSync(path.join(media,"direto.mp4"))));console.log("PASS arquivo direto igual ao do servidor");await p.close();
+
+  // Casos de site real: o MP4 grande não termina de carregar, a página termina depois do vídeo, e o player
+  // busca a playlist por um service worker, que não tem aba.
+  await page.goto(site+"/grande");await until("MP4 que ainda está carregando",async()=>(await detected()).length===1);console.log("PASS MP4 detectado antes de terminar de carregar");
+  await page.goto(site+"/lenta");await sleep(500);assert.equal((await detected()).length,1);console.log("PASS página que termina depois do vídeo não apaga a lista");
+  await page.goto(site+"/sw");await until("service worker",async()=>(await detected()).length===1);console.log("PASS playlist pedida por service worker");
+  await page.goto(site+"/quadro");await until("service worker do player",async()=>(await detected()).length===1);console.log("PASS service worker de um player incorporado");
 
   await page.goto(site+"/live");await until("ao vivo",async()=>(await detected())[0]?.live);
   p=await popup();

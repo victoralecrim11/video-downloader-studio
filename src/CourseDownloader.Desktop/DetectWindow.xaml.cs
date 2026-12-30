@@ -26,17 +26,31 @@ public partial class DetectWindow : Window
         InitializeComponent();
         WindowFocus.Fit(this, SystemParameters.WorkArea.Width, SystemParameters.WorkArea.Height);
         Browser.ItemsSource = CourseCapture.BrowserLabels; Browser.SelectedIndex = 0;
+        Mode.ItemsSource = MediaDetection.ModeLabels; Mode.SelectedIndex = 0;
+        Mode.SelectionChanged += (_, _) => { if (running == null) Message.Text = Automatic ? MediaDetection.AutomaticHint : MediaDetection.ManualHint; };
         Quality.ItemsSource = MediaDetection.HeightLabels; Quality.SelectedIndex = 0;
         VideoGrid.ItemsSource = list.Videos;
         list.Changed += EnableAdd;
         Browser.SelectionChanged += (_, _) => ShowSetup();
         OpenBrowser.Checked += (_, _) => ShowSetup(); OpenBrowser.Unchecked += (_, _) => ShowSetup();
-        ShowSetup();
+        ShowSetup(); EnableAdd();
         Loaded += (_, _) => Url.Focus();
     }
 
     private string SelectedBrowser => CourseCapture.Browsers[Math.Max(0, Browser.SelectedIndex)];
-    private void EnableAdd() => AddButton.IsEnabled = running != null && choice?.Task.IsCompleted == false && list.Marked.Count > 0;
+    private bool Automatic => Mode.SelectedIndex == 1;
+    private bool Sent => choice?.Task.IsCompleted == true;
+    private void EnableAdd()
+    {
+        AddButton.IsEnabled = running != null && !Sent && list.Marked.Count > 0;
+        MarkButton.IsEnabled = !Sent && list.Videos.Any(v => v.Disponivel);
+        MarkButton.Content = list.AllMarked ? CourseTracks.UnmarkAllLabel : CourseTracks.MarkAllLabel;
+        RemoveButton.IsEnabled = !Sent && list.Marked.Count > 0;
+    }
+    private void MarkClick(object sender, RoutedEventArgs e) => list.ToggleAll();
+    private void RemoveClick(object sender, RoutedEventArgs e) => Remove(list.Marked);
+    private void RemoveOneClick(object sender, RoutedEventArgs e) { if ((sender as FrameworkElement)?.DataContext is DetectedVideo video) Remove([video.Id]); }
+    private void Remove(IReadOnlyCollection<int> ids) { if (!Sent && list.Remove(ids) is > 0 and var count) Message.Text = MediaDetection.Removed(count); }
     private void ShowSetup()
     {
         var supported = CourseCapture.SupportsOpenBrowser(SelectedBrowser);
@@ -48,7 +62,7 @@ public partial class DetectWindow : Window
     }
     private void SetRunning(bool value)
     {
-        StartButton.IsEnabled = Url.IsEnabled = Browser.IsEnabled = OpenBrowser.IsEnabled = !value;
+        StartButton.IsEnabled = Url.IsEnabled = Mode.IsEnabled = Browser.IsEnabled = OpenBrowser.IsEnabled = !value;
         CloseButton.Content = value ? "Parar" : "Fechar";
         Progress.IsIndeterminate = value;
         ShowSetup(); EnableAdd();
@@ -66,21 +80,21 @@ public partial class DetectWindow : Window
         if (MediaDetection.Problem(Url.Text) is { } problem) { Message.Text = problem; Url.Focus(); return; }
         running = new CancellationTokenSource(); choice = new(TaskCreationOptions.RunContinuationsAsynchronously);
         list.Clear(); Message.Text = "Preparando o navegador..."; SetRunning(true);
-        var options = new CaptureOptions(Url.Text.Trim(), SelectedBrowser, UseOpenBrowser: OpenBrowser.IsChecked == true, Detect: true);
+        var options = new CaptureOptions(Url.Text.Trim(), SelectedBrowser, UseOpenBrowser: OpenBrowser.IsChecked == true, Detect: true, Automatic: Automatic);
         try
         {
             Result = await CourseCapture.RunAsync(options, version, true, new Progress<string>(line => { if (list.Videos.Count == 0 && running != null) Message.Text = line; }), new Progress<CaptureEvent>(ev =>
             {
                 if (running == null) return;
-                if (ev.Kind == "midias") list.Merge(ev.Items);
-                if (choice?.Task.IsCompleted == false) Message.Text = MediaDetection.Text(ev);
+                if (ev.Kind == "midias") list.Merge(ev.Items, options.Automatic);
+                if (choice?.Task.IsCompleted == false) Message.Text = MediaDetection.Text(ev, options.Automatic, list.Videos.Count);
             }), running.Token, choice.Task);
             running = null; Close(); return;
         }
         catch (OperationCanceledException) { Message.Text = "Detecção encerrada. Nada foi adicionado."; }
         catch (Exception ex) when (ex is NodeMissingException or IOException or FormatException or HttpRequestException or UnauthorizedAccessException or Win32Exception or System.Text.Json.JsonException)
         { Message.Text = ex.Message; }
-        running = null; list.Clear(); SetRunning(false);
+        running = null; choice = null; list.Clear(); SetRunning(false);
         WindowFocus.BringToFront(this); // o navegador estava na frente: mostra o motivo
     }
 

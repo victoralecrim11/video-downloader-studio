@@ -4,6 +4,8 @@
 // request.mode = "sections" / "expand" -> collapsible sections ("API Gateway 24 aulas") and opening one by label.
 // request.mode = "sectionHrefs" -> same-site links inside the section with that label (course contents page).
 // request.mode = "next" -> same-site link "Próximo conteúdo - módulo" (courses split into several pages).
+// request.mode = "prev" / "moduleHrefs" -> link to the previous module / same-site links in page order, without the previous/next/continue shortcuts.
+// request.mode = "document" -> "documento", "texto" or "" : what the open lesson shows when it has no video player.
 // request.mode = "cards"  -> course/track cards of a catalog page ({ nome, link }).
 // request.mode = "scroll" -> scrolls a catalog that loads more cards near the end.
 // request.mode = "tracks" -> lessons of a track overview page, one list per section, including locked lessons.
@@ -25,6 +27,9 @@
     } catch { return ""; }
   }
 
+  // PDF, planilhas e outros arquivos para baixar não são aulas em vídeo.
+  const isDocument = (href) => { try { return /\.(pdf|docx?|odt|rtf|txt|md|epub|pptx?|xlsx?|csv|zip|rar|7z)$/i.test(new URL(href, document.baseURI).pathname); } catch { return false; } };
+
   // Rows that are not links (buttons/divs) but show a duration, like "Aula X 00:20:31" (Rocketseat).
   function durationRows() {
     const groups = new Map();
@@ -36,6 +41,8 @@
         if (lines.some((t) => /[A-Za-zÀ-ÿ]{3}/.test(t))) break;
       }
       if (!row || row === document.body || !row.parentElement) continue;
+      const file = row.closest("a[href]") || row.querySelector("a[href]");
+      if (file && isDocument(file.getAttribute("href"))) continue;
       const list = groups.get(row.parentElement) || [];
       if (!list.includes(row)) list.push(row);
       groups.set(row.parentElement, list);
@@ -90,7 +97,7 @@
     const seen = new Set();
     for (const a of anchors) {
       const href = sameSite(a.getAttribute("href"));
-      if (!href || seen.has(href.split("?")[0])) continue;
+      if (!href || isDocument(href) || seen.has(href.split("?")[0])) continue;
       seen.add(href.split("?")[0]);
       unique.push({ a, href });
     }
@@ -187,14 +194,43 @@
     if (toggles.length === 1) box = el.closest("main") || document.body;
     return [...box.querySelectorAll("a[href]")].map((a) => sameSite(a.getAttribute("href"))).filter(Boolean);
   }
-  // Link "Próximo conteúdo - módulo" / "Próximo módulo" / "Next module" no fim da lista.
-  function next() {
+  // Link "Próximo conteúdo - módulo" / "Próximo módulo" / "Next module" no fim da lista, ou o "Módulo anterior".
+  const NEXT = /pr[oó]xim[oa]\s+(conte[uú]do|m[oó]dulo|n[ií]vel|se[cç][aã]o)|next\s+(module|section|chapter)/i;
+  const PREVIOUS = /(conte[uú]do|m[oó]dulo|n[ií]vel|se[cç][aã]o)\s+anterior|previous\s+(module|section|chapter)/i;
+  function jump(pattern) {
     for (const a of document.querySelectorAll("a[href]")) {
-      if (!/pr[oó]xim[oa]\s+(conte[uú]do|m[oó]dulo|n[ií]vel|se[cç][aã]o)|next\s+(module|section|chapter)/i.test(a.innerText || "")) continue;
+      if (!pattern.test(a.innerText || "")) continue;
       const href = sameSite(a.getAttribute("href"));
       if (href) return href;
     }
     return "";
+  }
+  // Os atalhos ("Continuar", "Próxima aula") ficam fora da ordem do curso.
+  function moduleHrefs() {
+    const shortcut = /^\W*(pr[oó]xim[oa]|anterior|continuar|retomar|voltar|next|previous|continue|resume|back)(?![a-zà-ÿ])/i;
+    return [...document.querySelectorAll("a[href]")]
+      .filter((a) => { const text = clean(a.innerText || a.getAttribute("aria-label") || a.title); return !shortcut.test(text) && !NEXT.test(text) && !PREVIOUS.test(text); })
+      .map((a) => sameSite(a.getAttribute("href"))).filter(Boolean);
+  }
+
+  // Aula sem vídeo: um leitor de PDF ou documento na tela ("documento"), ou só texto e arquivos para baixar ("texto").
+  // Havendo player, botão de play ou um quadro grande desconhecido, não dá para afirmar: "".
+  function documentPage() {
+    const aside = (el) => !!el.closest("aside,nav,header,footer,form");
+    const large = (el) => { const r = el.getBoundingClientRect(); return r.width >= 300 && r.height >= 150; };
+    const viewer = (el) => {
+      const src = el.getAttribute("src") || el.getAttribute("data") || "";
+      return /application\/pdf/i.test(el.type || "") || isDocument(src) || /docs\.google\.com\/(viewer|gview|document|presentation|spreadsheets)|view\.officeapps\.live\.com|\/pdfjs\/|viewer\.html\?file=/i.test(src);
+    };
+    if (document.readyState !== "complete" || document.querySelector("video") || read().player) return "";
+    if ([...document.querySelectorAll("button[aria-label*='play' i],.plyr,.video-js,.jwplayer")].some((el) => !aside(el))) return "";
+    const frames = [...document.querySelectorAll("iframe,embed,object")].filter(large);
+    if (frames.some((el) => !viewer(el))) return "";
+    if (frames.length || isDocument(location.href)) return "documento";
+    const root = document.querySelector("main,[role=main],article") || document.body;
+    if ([...root.querySelectorAll("a[href]")].some((a) => !aside(a) && isDocument(a.getAttribute("href")))) return "texto";
+    const blocks = [...root.querySelectorAll("p,li,pre,blockquote,td")].filter((el) => !aside(el) && !el.closest("a,button") && !el.querySelector("a,button,p,li,pre,blockquote,td"));
+    return blocks.reduce((n, el) => n + clean(el.innerText).length, 0) >= 200 ? "texto" : "";
   }
 
   // Cartões de um catálogo: links do conteúdo com um título, do endereço mais comum (/jornada/...). Menus não contam.
@@ -525,7 +561,10 @@
     case "sections": return sections();
     case "expand": return expand();
     case "sectionHrefs": return sectionHrefs();
-    case "next": return next();
+    case "next": return jump(NEXT);
+    case "prev": return jump(PREVIOUS);
+    case "moduleHrefs": return moduleHrefs();
+    case "document": return documentPage();
     case "hrefs": return [...document.querySelectorAll("a[href]")].map((a) => sameSite(a.getAttribute("href"))).filter(Boolean);
     default: return read();
   }

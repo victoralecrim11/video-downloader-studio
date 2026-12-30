@@ -486,6 +486,91 @@ test("ponta a ponta: várias abas ao mesmo tempo, sem trocar vídeos entre aulas
   assert.equal(segments, 0);
 });
 
+test("ponta a ponta: partindo do meio ou do fim, a lista começa pela primeira aula do curso", { skip: !hasPlaywright() && "playwright-core não instalado" }, async (t) => {
+  const names = { 1: ["Boas-vindas", "Instalação"], 2: ["Variáveis", "Funções"], 3: ["Projeto", "Encerramento"] };
+  const lessons = (list) => list.map((x) => `<button><span>${x}</span><span>00:01:00</span></button>`).join("");
+  const link = (href, text) => `<a href="${href}">${text}</a>`;
+  const next = (href) => link(href, "Próximo conteúdo - módulo");
+  const site = await listen((req, res) => {
+    const route = req.url.split("?")[0], [, kind, course, , id] = route.split("/"), n = +(/^m(\d)$/.exec(id || "") || [])[1];
+    const at = (k) => `/${kind}/${course}/sala/m${k}`;
+    let body = "";
+    if (route === "/jornada/niveis/conteudos") {
+      // Página do curso com os níveis recolhidos, um de cada vez.
+      body = `<main><h1>Curso</h1>${[1, 2, 3].map((k) => `<div><button aria-expanded="false" data-n="${k}">NÍVEL ${k}<span>2 AULAS</span></button><div></div></div>`).join("")}</main>
+        <script>for (const b of document.querySelectorAll("button")) b.onclick = () => { for (const o of document.querySelectorAll("button")) {
+          o.setAttribute("aria-expanded", o === b); o.nextElementSibling.innerHTML = o === b ? '<a href="/jornada/niveis/sala/m' + o.dataset.n + '">Aulas</a>' : ""; } };</script>`;
+    } else if (kind === "curso" && course === "unica") {
+      body = `<main><h1>Aula</h1><video></video></main><aside>${lessons([...names[1], ...names[2], ...names[3]])}</aside>`;
+    } else if (n) {
+      const extra = {
+        // Menu com todos os módulos, depois do caminho da página, que aponta o módulo atual.
+        menu: `<nav>${link(at(n), "Módulo atual")}</nav><ul>${[1, 2, 3].map((k) => `<li>${link(at(k), "Módulo " + k)}</li>`).join("")}</ul>`,
+        // O módulo aberto aparece no menu sem link.
+        semlink: `<ul>${[1, 2, 3].map((k) => `<li>${k === n ? "Módulo " + k : link(at(k), "Módulo " + k)}</li>`).join("")}</ul>`,
+        // Só o "Próximo"; o do último nível leva a outro curso.
+        niveis: next(n < 3 ? at(n + 1) : "/jornada/outro/visao-geral"),
+        // Só "anterior" e "próximo", sem página do curso.
+        corrente: (n > 1 ? link(at(n - 1), "Módulo anterior") : "") + (n < 3 ? next(at(n + 1)) : ""),
+      }[course];
+      body = `<main><h1>Módulo ${n}</h1><video></video></main><aside>${lessons(names[n])}${extra}</aside>`;
+    } else if (/^\/c\/passos\/\d$/.test(route)) {
+      // Endereços sem o molde de módulo.
+      const k = +route.slice(-1);
+      body = `<main><h1>Módulo ${k}</h1><video></video></main><aside>${lessons(names[k])}${k > 1 ? link(`/c/passos/${k - 1}`, "Módulo anterior") : ""}${k < 3 ? next(`/c/passos/${k + 1}`) : ""}</aside>`;
+    }
+    res.writeHead(body ? 200 : 404, { "Content-Type": "text/html; charset=utf-8" });
+    res.end(`<!doctype html><title>Curso</title>${body || "<p>Não encontrada</p>"}`);
+  });
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "scraper-inicio-"));
+  t.after(() => { site.close(); fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 }); });
+  const engine = process.env.COURSE_SCRAPER_FIREFOX ? ["--navegador", "firefox"] : chromium ? ["--navegador", "chromium", "--executavel", chromium] : [];
+  const wrong = [];
+  for (const start of ["/curso/unica/aula", "/curso/menu/sala/m3/aula/2", "/curso/menu/sala/m2", "/curso/semlink/sala/m2", "/jornada/niveis/sala/m3/aula/2", "/jornada/niveis/sala/m2",
+    "/curso/corrente/sala/m3", "/c/passos/3"]) {
+    const out = path.join(tmp, "lista.json");
+    fs.rmSync(out, { force: true });
+    const code = await cs.main([`http://127.0.0.1:${site.address().port}${start}`, "--headless", "--perfil", path.join(tmp, "perfil"), "--tempo-lista", "8", "--somente-lista", "--saida", out, ...engine]);
+    const got = code ? [] : JSON.parse(fs.readFileSync(out, "utf8")).aulas.map((a) => a.titulo);
+    if (got.join() !== [...names[1], ...names[2], ...names[3]].join()) wrong.push(`${start}: ${got.join(", ")}`);
+  }
+  assert.deepEqual(wrong, []);
+});
+
+test("ponta a ponta: PDF, documentos e aulas de texto ficam de fora, sem virar falha", { skip: !hasPlaywright() && "playwright-core não instalado" }, async (t) => {
+  const text = `<p>${"Texto para ler com calma. ".repeat(12)}</p>`;
+  const pages = {
+    1: ["Lendo PDF com Python", `<video src="/v/1.mp4" controls width="640" height="360"></video><p>${text}</p><a href="/apoio.pdf">Material</a>`],
+    2: ["Artigo", text],
+    3: ["Apostila", '<iframe src="/apostila.pdf" width="640" height="480"></iframe>'],
+    4: ["Exercícios", '<p>Baixe o arquivo.</p><a href="/exercicios.docx?v=1">Baixar</a>'],
+    5: ["Player desconhecido", `<iframe src="/quadro" width="640" height="360"></iframe>${text}`],
+    6: ["Player demorado", `${text}<div id="p"></div><script>setTimeout(() => { p.innerHTML = '<video src="/v/6.mp4" controls width="640" height="360"></video>'; }, 6000)</script>`],
+  };
+  const site = await listen((req, res) => {
+    const file = req.url.split("?")[0], n = +(/^\/curso\/aula\/(\d)$/.exec(file) || [])[1];
+    res.writeHead(200, { "Content-Type": file.endsWith(".mp4") ? "video/mp4" : file.endsWith(".pdf") ? "text/plain" : "text/html; charset=utf-8" });
+    res.end(!n ? "x" : `<!doctype html><title>Aula | Mistura | Escola</title><main><h1>${pages[n][0]}</h1>${pages[n][1]}</main>
+      <aside>${Object.keys(pages).map((k) => `<a href="/curso/aula/${k}">${pages[k][0]}</a>`).join("")}<a href="/curso/aula/resumo.pdf">Resumo em PDF</a></aside>`);
+  });
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "scraper-texto-"));
+  t.after(() => { site.close(); fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 }); });
+  const out = path.join(tmp, "curso.json");
+  const args = [`http://127.0.0.1:${site.address().port}/curso/aula/3`, "--headless", "--perfil", path.join(tmp, "perfil"), "--tempo", "10", "--pausa", "0", "--saida", out, "--eventos"];
+  if (process.env.COURSE_SCRAPER_FIREFOX) args.push("--navegador", "firefox");
+  else if (chromium) args.push("--navegador", "chromium", "--executavel", chromium);
+  const lines = [], original = console.log;
+  console.log = (m) => lines.push(String(m));
+  let code;
+  try { code = await cs.main(args); } finally { console.log = original; }
+  assert.equal(code, 0, lines.join("\n"));
+  assert.deepEqual(JSON.parse(fs.readFileSync(out, "utf8")).aulas.map((a) => [a.ordem, a.titulo]), [[1, "Lendo PDF com Python"], [6, "Player demorado"]], lines.join("\n"));
+  const events = lines.filter((l) => l.startsWith(cs.EVENT_PREFIX)).map((l) => JSON.parse(l.slice(cs.EVENT_PREFIX.length)));
+  const end = events.find((e) => e.tipo === "fim");
+  assert.deepEqual([end.ok, end.total, end.semLink], [2, 3, [5]], lines.join("\n"));
+  for (const n of [2, 3, 4]) assert.deepEqual(events.filter((e) => e.tipo === "aula" && e.ordem === n).map((e) => e.erro), ["aula sem vídeo (texto ou documento), ignorada"]);
+});
+
 test("repeatedMedia: aulas diferentes com o mesmo vídeo", () => {
   assert.deepEqual(cs.repeatedMedia([{ url: "https://a/1.m3u8?t=1" }, { erro: "x" }, { url: "https://a/2.m3u8" }, { url: "https://a/1.m3u8?t=2" }]), [0, 3]);
 });
@@ -510,6 +595,13 @@ test("moduleKey e orderModules", () => {
   assert.equal(cs.moduleKey("https://a.com/classroom/x"), null);
   assert.deepEqual(cs.orderModules("s/2", [["s/2"], ["s/1", "s/2", "s/3"]]), ["s/1", "s/2", "s/3"]);
   assert.deepEqual(cs.orderModules("s/1", [["s/1"]]), ["s/1"]);
+  // O módulo aberto, sem link no próprio menu, entra ao lado do vizinho.
+  assert.deepEqual(cs.orderModules("s/2", [["s/1", "s/3"], ["s/2", "s/3"]]), ["s/1", "s/2", "s/3"]);
+  assert.deepEqual(cs.orderModules("s/2", [["s/1", "s/3"], ["s/1", "s/2"]]), ["s/1", "s/2", "s/3"]);
+  assert.deepEqual(cs.menuOrder([3, 1, 2, 3], 3), [1, 2, 3]);
+  assert.deepEqual(cs.menuOrder([2, 1, 2, 3, 3], 2), [1, 2, 3]);
+  assert.deepEqual(cs.menuOrder([1, 2, 3, 1], 2), [1, 2, 3]);
+  assert.deepEqual(cs.menuOrder([], 1), []);
 });
 
 test("userDataDir, activePort e sameSite", () => {
@@ -945,4 +1037,50 @@ test("ponta a ponta: detectar vídeos de uma página e gravar só os escolhidos"
   denied.child.stdin.write("usar 3\n"); // só o protegido por DRM
   assert.deepEqual([await stopped.exit, await denied.exit], [130, 4]);
   assert.ok(!fs.existsSync(out));
+});
+
+test("ponta a ponta: detecção automática percorre as aulas e grava só as escolhidas", { skip: !hasPlaywright() && "playwright-core não instalado" }, async (t) => {
+  const names = ["Abertura", "Prática", "Leitura", "Revisão", "Encerramento"];
+  const site = await listen((req, res) => {
+    const file = req.url.split("?")[0], n = +(/^\/aula\/(\d)/.exec(file) || [])[1];
+    res.setHeader("Content-Type", n ? "text/html; charset=utf-8" : "application/vnd.apple.mpegurl");
+    if (!n) return res.end(file.endsWith("master.m3u8") ? MASTER : VOD);
+    return res.end(`<!doctype html><title>${names[n - 1]} | Violão | Escola</title><main><h1>${names[n - 1]}</h1>${n === 3 ? `<p>${"Leitura sem vídeo. ".repeat(20)}</p>` : `<video width="640" height="360"></video><script>fetch("/v${n}/master.m3u8?expires=1999999999")</script>`}</main>
+      <aside><h3>Conteúdo</h3>${names.map((l, i) => `<a href="/aula/${i + 1}"><span>${l}</span><span>00:0${i + 1}:00</span></a>`).join("")}</aside>`);
+  });
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "automatico-"));
+  t.after(() => { site.close(); fs.rmSync(tmp, { recursive: true, force: true }); });
+  const start = (name, ...more) => {
+    const out = path.join(tmp, name + ".json");
+    const args = [path.join(__dirname, "course-scraper.js"), `http://127.0.0.1:${site.address().port}/aula/1`, "--detectar", "--automatico", "--headless", "--eventos", "--parar-pela-entrada",
+      "--tempo", "5", "--saida", out, "--perfil", path.join(tmp, name), ...more];
+    if (chromium) args.push("--navegador", "chromium", "--executavel", chromium);
+    const child = require("node:child_process").spawn(process.execPath, args), events = [];
+    let text = "";
+    child.stdout.setEncoding("utf8").on("data", (d) => {
+      const lines = (text += d).split("\n"); text = lines.pop();
+      for (const l of lines) if (l.startsWith(cs.EVENT_PREFIX)) events.push(JSON.parse(l.slice(cs.EVENT_PREFIX.length)));
+    });
+    t.after(() => child.kill());
+    return { child, events, exit: new Promise((r) => child.on("exit", r)), read: () => JSON.parse(fs.readFileSync(out, "utf8")), out, items: () => events.filter((e) => e.tipo === "midias").at(-1)?.itens || [] };
+  };
+  const wait = async (check) => { for (let i = 0; i < 200 && !check(); i++) await new Promise((r) => setTimeout(r, 200)); assert.ok(check(), "tempo esgotado"); };
+  const all = start("tudo"), early = start("antes", "--abas", "1"), stopped = start("parado", "--abas", "1");
+  await wait(() => early.items().length && stopped.items().length);
+  early.child.stdin.write("usar 1\n"); // escolher no meio da leitura encerra o resto
+  stopped.child.stdin.end();
+  assert.deepEqual([await early.exit, await stopped.exit], [0, 130]);
+  assert.deepEqual(early.read().aulas.map((a) => a.titulo), ["Abertura"]);
+  assert.ok(!early.events.some((e) => e.tipo === "pronto") && !fs.existsSync(stopped.out));
+
+  await wait(() => all.events.some((e) => e.tipo === "pronto"));
+  assert.deepEqual(all.items().map((m) => [m.id, m.titulo, m.formato, m.alturas, m.duracao]), [1, 2, 4, 5].map((n) => [n, names[n - 1], "hls", [720, 360], `00:0${n}:00`]));
+  assert.deepEqual(all.events.find((e) => e.tipo === "pronto"), { tipo: "pronto", ok: 4, total: 4 });
+  assert.ok(!JSON.stringify(all.events).includes("expires="));
+  all.child.stdin.write("usar 5,2 480\n");
+  assert.equal(await all.exit, 0);
+  const saved = all.read();
+  assert.equal(saved.curso, "Violão");
+  assert.deepEqual(saved.aulas.map((a) => [a.ordem, a.titulo, a.tipo]), [[1, "Prática", "hls"], [2, "Encerramento", "hls"]]);
+  assert.ok(saved.aulas.every((a) => a.url.includes("/360/") && a.cabecalhos.Referer));
 });

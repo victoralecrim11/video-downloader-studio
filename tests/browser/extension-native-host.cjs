@@ -67,7 +67,7 @@ async function main(){
    sendMessage:msg=>new Promise(resolve=>messageListener(msg,{id:"synthetic"},resolve)),
    sendNativeMessage,openOptionsPage:async()=>{}},
   storage:{local:storageArea(local),session:storageArea(session),onChanged:{addListener(){}}},
-  webRequest:{onCompleted:{addListener:f=>webRequestListener=f}},
+  webRequest:{onResponseStarted:{addListener:f=>webRequestListener=f}},
   tabs:{get:async()=>tab,query:async()=>[tab],onRemoved:{addListener(){}}},
   permissions:{contains:async q=>q.origins.every(o=>granted.has(o)),request:async q=>{for(const o of q.origins||[])granted.add(o);return true;},remove:async q=>{for(const o of q.origins||[])granted.delete(o);return true;}},
   scripting:{executeScript:async()=>[{result:{title:"Aula 1 — Introdução",module:"Módulo 1",duration:125}}]},

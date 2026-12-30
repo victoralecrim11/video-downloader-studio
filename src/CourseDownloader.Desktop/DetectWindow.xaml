@@ -1,4 +1,4 @@
-<Window x:Class="CourseDownloader.Desktop.DetectWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:core="clr-namespace:CourseDownloader.Core;assembly=CourseDownloader.Core" Title="{x:Static core:MediaDetection.ButtonLabel}" Width="820" Height="740" MinWidth="640" MinHeight="680" WindowStartupLocation="CenterOwner" Background="{DynamicResource StudioBackground}" Foreground="{DynamicResource StudioText}">
+<Window x:Class="CourseDownloader.Desktop.DetectWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:core="clr-namespace:CourseDownloader.Core;assembly=CourseDownloader.Core" Title="{x:Static core:MediaDetection.ButtonLabel}" Width="820" Height="740" MinWidth="760" MinHeight="680" WindowStartupLocation="CenterOwner" Background="{DynamicResource StudioBackground}" Foreground="{DynamicResource StudioText}">
   <Grid Margin="20" SizeChanged="FitHeader">
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <!-- Em tela baixa os campos rolam; a lista e os botões continuam à vista. -->
@@ -13,8 +13,10 @@
         <TextBox x:Name="Url" Height="36" VerticalContentAlignment="Center" Background="{DynamicResource StudioSurface}" Foreground="{DynamicResource StudioText}" BorderBrush="{DynamicResource StudioBorder}" Padding="6,0" AutomationProperties.Name="Endereço da página" ToolTip="{x:Static core:MediaDetection.UrlHint}"/>
       </DockPanel>
       <WrapPanel Margin="0,8,0,0">
+        <TextBlock Foreground="{DynamicResource StudioText}" Text="Captura" VerticalAlignment="Center" Margin="0,0,8,0"/>
+        <ComboBox x:Name="Mode" MinWidth="120" Margin="0,0,16,0" AutomationProperties.Name="Captura" ToolTip="{x:Static core:MediaDetection.ModeTip}"/>
         <TextBlock Foreground="{DynamicResource StudioText}" Text="Navegador" VerticalAlignment="Center" Margin="0,0,8,0"/>
-        <ComboBox x:Name="Browser" MinWidth="170" Margin="0,0,20,0" AutomationProperties.Name="Navegador"/>
+        <ComboBox x:Name="Browser" MinWidth="160" Margin="0,0,16,0" AutomationProperties.Name="Navegador"/>
         <TextBlock Foreground="{DynamicResource StudioText}" Text="Qualidade" VerticalAlignment="Center" Margin="0,0,8,0"/>
         <ComboBox x:Name="Quality" MinWidth="150" Margin="0" AutomationProperties.Name="Qualidade" ToolTip="{x:Static core:MediaDetection.QualityTip}"/>
       </WrapPanel>
@@ -36,8 +38,13 @@
         <DataGridTemplateColumn Header="Usar" Width="56"><DataGridTemplateColumn.CellTemplate><DataTemplate><CheckBox IsChecked="{Binding Marcado, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding Disponivel}" HorizontalAlignment="Center" VerticalAlignment="Center" AutomationProperties.Name="{Binding Titulo}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
         <DataGridTextColumn Header="Vídeo" Binding="{Binding Titulo, Mode=OneWay}" IsReadOnly="True" Width="*"/>
         <DataGridTextColumn Header="Detalhes" Binding="{Binding Detalhes, Mode=OneWay}" IsReadOnly="True" Width="1.2*"/>
+        <DataGridTemplateColumn Width="48" CanUserResize="False"><DataGridTemplateColumn.CellTemplate><DataTemplate><Button Content="✕" Click="RemoveOneClick" ToolTip="{x:Static core:MediaDetection.RemoveOneTip}" AutomationProperties.Name="{Binding Titulo, StringFormat='Tirar da lista: {0}'}" Padding="0" Margin="2" MinHeight="0" MinWidth="0" Width="28" Height="26" HorizontalAlignment="Center" VerticalAlignment="Center"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
       </DataGrid.Columns>
     </DataGrid>
+    <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Left" Margin="0,12,0,0">
+      <Button x:Name="MarkButton" Click="MarkClick" Background="{DynamicResource StudioActionBlue}" Foreground="White" Padding="12,8" Margin="0,0,10,0" MinHeight="40" MinWidth="136"/>
+      <Button x:Name="RemoveButton" Content="{x:Static core:MediaDetection.RemoveLabel}" ToolTip="{x:Static core:MediaDetection.RemoveTip}" ToolTipService.ShowOnDisabled="True" Click="RemoveClick" Padding="12,8" Margin="0" MinHeight="40" MinWidth="136"/>
+    </StackPanel>
     <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
       <Button x:Name="CloseButton" Content="Fechar" Click="CloseClick" Background="{DynamicResource StudioActionRed}" Foreground="White" FontWeight="SemiBold" Padding="16,8" Margin="0,0,10,0" MinHeight="40" MinWidth="120"/>
       <Button x:Name="AddButton" Content="{x:Static core:MediaDetection.AddLabel}" IsEnabled="False" Click="AddClick" Background="{DynamicResource StudioActionGreen}" Foreground="White" FontWeight="SemiBold" Padding="16,8" Margin="0" MinHeight="40" MinWidth="160"/>

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Video Downloader Capture",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Detecta vídeos HLS, MP4 e lives da página, baixa em MP4 ou envia ao Video Downloader Studio.",
   "permissions": [
     "storage",

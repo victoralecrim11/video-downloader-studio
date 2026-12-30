@@ -12,7 +12,7 @@ bash /opt/course-downloader-studio/register-native-host-linux.sh firefox video-d
 
 No Windows: `./scripts/register-native-host.ps1 -Browser Firefox -ExtensionId video-downloader-capture@victoralecrim11.github.io -ExecutablePath "C:\\Apps\\CourseDownloaderStudio.exe"`. O Firefox usa `allowed_extensions` e exige um Studio atualizado; o Studio antigo v1.1.63 não aceita essa invocação. O uso de Firefox Flatpak/Snap pode requerer integração adicional do host; nesses casos, exporte JSON. O navegador continua pedindo permissão explícita de cada origem. O registro de host não concede acesso às páginas nem instala a extensão.
 
-A versão atual está no `manifest.json` da extensão e no [README](../README.md#funcionalidades). Este guia vale para a 0.5.0 ou mais nova. No Chrome e no Edge é preciso a versão 116 ou mais nova.
+A versão atual está no `manifest.json` da extensão e no [README](../README.md#funcionalidades). Este guia vale para a 0.5.1 ou mais nova. No Chrome e no Edge é preciso a versão 116 ou mais nova.
 
 Para capturar um curso inteiro, o botão **Capturar curso pelo navegador** do Studio funciona independentemente desta extensão externa. No Firefox, a captura automática usa um perfil próprio persistente do Playwright, não o perfil do navegador instalado. A extensão é opcional e não faz parte desse diálogo. Veja o [guia do Studio](COURSE-STUDIO.md#capturar-curso-pelo-navegador).
 
@@ -41,9 +41,11 @@ O popup abre em **Vídeos desta página**. A captura de curso, das versões ante
 | HLS ao vivo | **Gravar** a partir de agora. **Parar e salvar** guarda o que já foi gravado em MP4. |
 | Vídeo ou áudio direto (MP4, WebM, MP3 e outros) | **Baixar** no formato original. |
 | DASH (.mpd) | **Enviar ao Studio** ou **Copiar link**: o navegador sozinho não junta esse formato. |
+| Player incorporado do YouTube, Vimeo, Loom, Wistia e outros | **Enviar ao Studio** ou **Copiar link**, para colar na aba **YouTube e sites**. |
 | Vídeo com DRM | Só um aviso. Não é baixado. |
 
 - **Enviar ao Studio** usa o Native Messaging (abaixo) e leva os cabeçalhos do player. Sem o registro, use **Copiar link**.
+- A 0.5.1 corrige vídeos que a 0.5.0 não achava: MP4 grande, que ainda está carregando enquanto toca; página que termina de carregar depois do vídeo; e player que busca o vídeo por um service worker.
 - A lista fica na memória do navegador, por aba, e some ao trocar de página ou fechar a aba. Guarda até 60 vídeos por página.
 - A extensão pede a playlist de novo, uma vez, para ler qualidades, duração e se é ao vivo. Nessa leitura e no download ela repete o `Referer` e o `Origin` do player, com regras que valem só para as requisições dela (permissão `declarativeNetRequestWithHostAccess`).
 - MP4 é montado com vídeo H.264 e áudio AAC em `.ts`, ou com qualquer codec em fMP4. Codec antigo em `.ts` é salvo como `.ts`, que o Studio e os players comuns abrem.
