@@ -83,6 +83,7 @@ SCREENS = [
 CAPTURE = [
     "arquivo direto, players incorporados e DRM", "sem trocar vídeos entre aulas nem baixar segmentos",
     "duas capturas ao mesmo tempo", "arquivo de porta que sobrou não conta", "curso em níveis com seções em sanfona e próximo módulo",
+    "partindo do meio ou do fim, a lista começa pela primeira aula do curso", "PDF, documentos e aulas de texto ficam de fora, sem virar falha",
 ]
 
 

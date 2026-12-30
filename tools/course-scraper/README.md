@@ -118,6 +118,12 @@ Opções úteis:
 
 ## Começar pela página do curso
 
+A captura começa sempre pela primeira aula do curso, mesmo que o endereço seja o de uma aula do meio ou do fim. Para achar o
+que vem antes, o scraper usa o menu de módulos, a página do curso e o link “Módulo anterior”, o que a plataforma tiver.
+
+PDFs, documentos e aulas só de texto são ignorados: links para esses arquivos nem entram na lista, e uma aula que abre sem player
+aparece no registro como ignorada, fora do total e das falhas. Se houver um player que o scraper não reconhece, a aula continua como falha.
+
 O endereço pode ser o de uma aula ou o da página do curso que mostra os módulos (na Rocketseat,
 `https://app.rocketseat.com.br/jornada/<curso>/conteudos`). Nesse caso o scraper abre cada módulo recolhido, junta os
 endereços deles na ordem da página, entra em cada um e lê a lista de aulas. Itens sem aulas, como um certificado, são
