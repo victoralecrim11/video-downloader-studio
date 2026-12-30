@@ -27,7 +27,7 @@ async function loadQuick(){
 }
 function renderQuick(){
  const root=$("quickItems");root.replaceChildren();
- $("quickEmpty").textContent=quickItems.length?"":isYouTube(quickTab?.url)?"A extensão não baixa do YouTube. Copie o link do vídeo e cole na aba YouTube e sites do Studio.":"Nenhum vídeo detectado ainda. Dê play no vídeo; se ele já estava aberto, recarregue a página.";
+ $("quickEmpty").textContent=quickItems.length?"":isYouTube(quickTab?.url)?"A extensão não baixa do YouTube. Copie o link do vídeo e cole na aba YouTube e sites do Studio.":"Nenhum vídeo detectado ainda. Recarregue a página e dê play no vídeo.";
  quickItems.forEach((x,i)=>{
   const title=quickTitle(x,i,quickItems),a=document.createElement("article"),name=document.createElement("b"),info=document.createElement("small");
   name.textContent=title;info.textContent=describe(x);a.append(name,info);
@@ -41,8 +41,9 @@ function renderQuick(){
   }
   const row=document.createElement("div");row.className="actions";
   const button=(text,run)=>{const b=document.createElement("button");b.textContent=text;b.onclick=()=>{Promise.resolve(run()).catch(e=>quickMessage(e.message));};row.append(b);return b;};
+  if(x.tipo==="pagina"){const note=document.createElement("small");note.textContent="Este player só abre no Studio: envie, ou copie o link e cole na aba YouTube e sites.";a.append(note);}
   // The Studio joins DASH with FFmpeg; the browser alone cannot.
-  if(x.tipo!=="dash")button(x.live?"Gravar":x.tipo==="audio"?"Baixar áudio":"Baixar",()=>startDownload(x,title,quality?.value||null)).className="primary";
+  if(x.tipo!=="dash"&&x.tipo!=="pagina")button(x.live?"Gravar":x.tipo==="audio"?"Baixar áudio":"Baixar",()=>startDownload(x,title,quality?.value||null)).className="primary";
   button("Enviar ao Studio",()=>sendToStudio(x,title));
   button("Copiar link",async()=>{await navigator.clipboard.writeText(x.url);quickMessage("Link copiado.");});
   a.append(row);root.append(a);
@@ -54,7 +55,7 @@ async function startDownload(x,title,quality){
  await webext.tabs.create({url:webext.runtime.getURL("download.html")+"#"+id,...(Number.isInteger(quickTab?.index)?{index:quickTab.index+1}:{})});
 }
 async function sendToStudio(x,title){
- const aula={ordem:1,titulo:title,modulo:null,url:x.url,duracao:x.duration?clock(x.duration).padStart(8,"00:00:00"):null,tipo:x.tipo,...(x.headers?{cabecalhos:x.headers}:{})};
+ const aula={ordem:1,titulo:title,modulo:null,url:x.url,duracao:x.duration?clock(x.duration).padStart(8,"00:00:00"):null,...(isYouTube(x.url)?{}:{tipo:x.tipo}),...(x.headers?{cabecalhos:x.headers}:{})};
  let result;
  try{result=await webext.runtime.sendNativeMessage("com.coursestudio.capture",{type:"import",manifest:{curso:title,modulo:null,formato:x.tipo==="audio"?"m4a":"mp4",aulas:[aula]}});}
  catch{throw Error("O Studio não respondeu. Registre a conexão (veja o guia da extensão) ou use Copiar link.");}

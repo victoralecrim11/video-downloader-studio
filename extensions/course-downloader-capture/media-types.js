@@ -59,7 +59,7 @@ function headerFromResponse(responseHeaders,name){
  const h=(Array.isArray(responseHeaders)?responseHeaders:[]).find(x=>String(x?.name||"").toLowerCase()===name);
  return h?.value||"";
 }
-function mediaLabel(tipo){return MEDIA_TYPES[tipo]?.label||"HLS";}
+function mediaLabel(tipo){return tipo==="pagina"?"Player incorporado":MEDIA_TYPES[tipo]?.label||"HLS";}
 function normalizeDownloadFormat(value){
  const id=String(value||"").trim().toLowerCase().replace(/^\./,"");
  return DOWNLOAD_FORMATS.some(f=>f.id===id)?id:"mp4";
@@ -75,6 +75,28 @@ function sameMedia(a,b){
   const ids=u=>JSON.stringify([...u.searchParams].filter(([k])=>ID_PARAMS.includes(k.toLowerCase())).sort());
   return ids(x)===ids(y);
  }catch{return false;}
+}
+// Players that the Studio opens with yt-dlp, same list as the course scraper. Returns the address to send, or null.
+const EMBED_PLAYERS=[
+ [/^player\.vimeo\.com$/,/^\/video\/\d+/],
+ [/^(www\.)?dailymotion\.com$/,/^\/embed\/video\/\w+/],
+ [/^geo\.dailymotion\.com$/,/^\/player/, "video"],
+ [/^(www\.)?loom\.com$/,/^\/embed\/[\da-f]{32}/],
+ [/^fast\.wistia\.(net|com)$/,/^\/embed\/iframe\/\w+/],
+ [/^streamable\.com$/,/^\/[es]\/\w+/],
+ [/^players\.brightcove\.net$/,/\/index\.html$/, "videoId"],
+ [/^play\.vidyard\.com$/,/^\/[\w-]{8,}/],
+ [/^videos\.sproutvideo\.com$/,/^\/embed\/[\da-f]+/],
+ [/^drive\.google\.com$/,/^\/file\/d\/[\w-]+\/preview/],
+];
+function embedSource(value){
+ let url;try{url=new URL(value);}catch{return null;}
+ if(url.protocol!=="https:"||url.username||url.password)return null;
+ if(/^(www\.)?youtube(-nocookie)?\.com$/.test(url.hostname)){
+  const id=/^\/embed\/([\w-]{11})$/.exec(url.pathname.replace(/\/$/,""));
+  return id&&id[1]!=="videoseries"?"https://www.youtube.com/watch?v="+id[1]:null;
+ }
+ return EMBED_PLAYERS.some(([host,path,param])=>host.test(url.hostname)&&path.test(url.pathname)&&(!param||url.searchParams.get(param)))?url.href.split("#")[0]:null;
 }
 function hlsAttributes(text){
  const out={};
@@ -145,7 +167,9 @@ function qualityLabel(v){return v.height?v.height+"p"+(v.fps>30?v.fps:""):v.band
 function visibleDetected(items){
  const list=items||[];
  const childOf=(x,m)=>m!==x&&(m.children||[]).some(c=>c===x.url||(sameMedia(c,x.url)&&!sameMedia(m.url,x.url)));
- return list.filter(x=>!x.hidden&&!list.some(m=>childOf(x,m)));
+ // The player's own stream, when seen, is better than the address of the player.
+ const streamed=x=>x.tipo==="pagina"&&list.some(m=>m.tipo!=="pagina"&&m.from&&m.from===new URL(x.url).origin);
+ return list.filter(x=>!x.hidden&&!streamed(x)&&!list.some(m=>childOf(x,m)));
 }
 function safeFileName(value,fallback="video"){
  const name=String(value||"").replace(/[\x00-\x1f\x7f<>:"/\\|?*~]/g," ").replace(/\s+/g," ").trim().replace(/^\.+|[. ]+$/g,"").slice(0,120).trim();
@@ -156,4 +180,4 @@ function refererRule(id,headers,extensionHost,tabId){
  const set=name=>headers?.[name]?{header:name.toLowerCase(),operation:"set",value:headers[name]}:{header:name.toLowerCase(),operation:"remove"};
  return {id,priority:1,action:{type:"modifyHeaders",requestHeaders:[set("Referer"),set("Origin")]},condition:{initiatorDomains:[extensionHost],tabIds:[tabId],resourceTypes:["xmlhttprequest"]}};
 }
-if(typeof module!=="undefined")module.exports={classifyMedia,pickForwardedHeaders,headerFromResponse,mediaLabel,normalizeDownloadFormat,DOWNLOAD_FORMATS,MEDIA_TYPES,sameMedia,parseHls,audioFor,qualityLabel,visibleDetected,safeFileName,refererRule};
+if(typeof module!=="undefined")module.exports={classifyMedia,pickForwardedHeaders,headerFromResponse,mediaLabel,normalizeDownloadFormat,DOWNLOAD_FORMATS,MEDIA_TYPES,sameMedia,parseHls,audioFor,qualityLabel,visibleDetected,embedSource,safeFileName,refererRule};
