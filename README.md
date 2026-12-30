@@ -42,7 +42,7 @@ A edição Linux tem as mesmas abas. As capturas das duas interfaces são gerada
 
 ## Instalação rápida
 
-A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.97 em 30/12/2026<!-- versao:fim -->). Cada release traz:
+A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.98 em 30/12/2026<!-- versao:fim -->). Cada release traz:
 
 | Asset | Para quem |
 | --- | --- |
@@ -66,6 +66,12 @@ Os motores externos FFmpeg e N_m3u8DL-RE (e o yt-dlp para YouTube e outros sites
 As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGELOG.md).
 
 <!-- novidades:inicio -->
+### 1.1.98 - 30/12/2026
+
+- Corrige o motivo da falha cortado na tabela: a coluna Situação mostra o motivo inteiro e cresce quando há falha ([#117](https://github.com/victoralecrim11/video-downloader-studio/pull/117))
+- Adiciona no Linux a explicação completa da falha ao passar o cursor na coluna Situação ([#117](https://github.com/victoralecrim11/video-downloader-studio/pull/117))
+- Melhora o texto dos motivos de falha, como "Link expirado ou removido (HTTP 404)" ([#117](https://github.com/victoralecrim11/video-downloader-studio/pull/117))
+
 ### 1.1.97 - 30/12/2026
 
 - Adiciona à extensão a detecção automática dos vídeos da página, com escolha de qualidade e download direto em MP4 (HLS, ao vivo e arquivo direto) ([#115](https://github.com/victoralecrim11/video-downloader-studio/pull/115))
@@ -84,10 +90,6 @@ As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGE
 ### 1.1.94 - 30/12/2026
 
 - Corrige a criação de playlist que ficava bloqueada depois de uma recusa do YouTube, como a de limite de cota ([#112](https://github.com/victoralecrim11/video-downloader-studio/pull/112))
-
-### 1.1.93 - 30/12/2026
-
-- Corrige o aviso "Playlist não pertence ao canal conectado ou não existe" ao enviar com a opção de criar uma nova playlist ([#111](https://github.com/victoralecrim11/video-downloader-studio/pull/111))
 <!-- novidades:fim -->
 
 ## Visualização das tabelas

@@ -2,6 +2,12 @@
 
 Versões publicadas do Video Downloader Studio, da mais nova para a mais antiga. Depois de cada release, o workflow **Changelog e README** acrescenta a versão aqui e atualiza o README. Números que faltam na sequência não tiveram release própria: as mudanças saíram na versão seguinte.
 
+## 1.1.98 - 30/12/2026
+
+- Corrige o motivo da falha cortado na tabela: a coluna Situação mostra o motivo inteiro e cresce quando há falha ([#117](https://github.com/victoralecrim11/video-downloader-studio/pull/117))
+- Adiciona no Linux a explicação completa da falha ao passar o cursor na coluna Situação ([#117](https://github.com/victoralecrim11/video-downloader-studio/pull/117))
+- Melhora o texto dos motivos de falha, como "Link expirado ou removido (HTTP 404)" ([#117](https://github.com/victoralecrim11/video-downloader-studio/pull/117))
+
 ## 1.1.97 - 30/12/2026
 
 - Adiciona à extensão a detecção automática dos vídeos da página, com escolha de qualidade e download direto em MP4 (HLS, ao vivo e arquivo direto) ([#115](https://github.com/victoralecrim11/video-downloader-studio/pull/115))
