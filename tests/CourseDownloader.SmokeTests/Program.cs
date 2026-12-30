@@ -73,6 +73,11 @@ try {
     Check(CourseManifest.Import(json) is { Curso: "Outro", Modulo: "Outro modulo" }, "JSON fills blank metadata");
     File.WriteAllText(json, System.Text.Json.JsonSerializer.Serialize(preserved with { Curso = "", Modulo = null }));
     Check(CourseManifest.Import(json, "Atual", "Atual modulo") is { Curso: "Atual", Modulo: "Atual modulo" }, "Missing JSON metadata filled");
+    List<Lesson> oldTable = [new(1, "Antiga", "https://example.com/antiga.m3u8")];
+    var fresh = new CourseManifest("PHP", null, [new(1, "Nova", "https://example.com/nova.m3u8")]);
+    Check(TableCleanup.NewList(fresh, "Antigo", "M1", ("Antigo", "M1"), oldTable) is { Curso: "PHP", Modulo: null }, "New list does not take the previous course name");
+    Check(TableCleanup.NewList(fresh, " Digitado ", "M2", ("Antigo", "M1"), oldTable) is { Curso: "Digitado", Modulo: "M2" }, "Typed course name wins over the list");
+    Check(TableCleanup.NewList(fresh, "Antigo", "M1", ("Antigo", "M1"), fresh.Aulas) is { Curso: "Antigo", Modulo: "M1" }, "Importing the same list again keeps the names");
     var titles = CourseManifest.ApplyTitles(preserved.Aulas.AsEnumerable().Reverse(), "Introducao 00:01:13\nFastAPI 00:15:51");
     Check(titles[0].Ordem == 1 && titles[0].Titulo == "Introducao" && titles[1].Titulo == "FastAPI" && titles[0].Url == preserved.Aulas[0].Url, "Titles matched by order and duration stripped");
     Invalid(() => CourseManifest.ApplyTitles(preserved.Aulas, "Unico"), "Title count mismatch");
