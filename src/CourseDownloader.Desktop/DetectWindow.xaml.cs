@@ -24,9 +24,7 @@ public partial class DetectWindow : Window
     {
         this.version = version;
         InitializeComponent();
-        // Telas baixas ou com escala alta: nem o tamanho mínimo pode passar da área útil.
-        MinHeight = Math.Min(MinHeight, SystemParameters.WorkArea.Height); Height = Math.Min(Height, SystemParameters.WorkArea.Height);
-        MinWidth = Math.Min(MinWidth, SystemParameters.WorkArea.Width); Width = Math.Min(Width, SystemParameters.WorkArea.Width);
+        WindowFocus.Fit(this, SystemParameters.WorkArea.Width, SystemParameters.WorkArea.Height);
         Browser.ItemsSource = CourseCapture.BrowserLabels; Browser.SelectedIndex = 0;
         Quality.ItemsSource = MediaDetection.HeightLabels; Quality.SelectedIndex = 0;
         VideoGrid.ItemsSource = list.Videos;

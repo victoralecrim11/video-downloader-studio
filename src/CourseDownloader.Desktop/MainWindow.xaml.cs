@@ -969,6 +969,42 @@ public partial class MainWindow : Window
         }
     }
 
+    /// <summary>Links repetidos, formato vindo da lista, rolagem de listas longas e limite de downloads (o Linux confere o mesmo).</summary>
+    private void VerifyListImport()
+    {
+        void Require(bool ok, string message) { if (!ok) throw new InvalidOperationException("List import: " + message); }
+        var (root, course, module, format, limit) = (Destination.Text, CourseName.Text, ModuleName.Text, DownloadFormat.SelectedIndex, Concurrency.Text);
+        var folder = Directory.CreateTempSubdirectory("studio-list-").FullName;
+        try
+        {
+            Destination.Text = folder;
+            var list = Path.Combine(folder, "lista.txt");
+            File.WriteAllText(list, "https://example.com/a.m3u8\nhttps://example.com/a.m3u8\nhttps://example.com/b.m3u8");
+            Require(RemoveDuplicateUrls.IsChecked == true, "duplicate link option is off by default");
+            LoadManifest(ReadList(list));
+            Require(rows.Count == 2 && rows[1].Ordem == 2, $"repeated link kept: {rows.Count} lessons");
+            LoadManifest(new CourseManifest("Formato", null, [new(1, "Podcast", "https://example.com/a.mp3")]) { Formato = "mp3" });
+            Require(SelectedFormat == OutputFormat.Mp3 && Snapshot().Formato == "mp3", $"format of the list ignored: {SelectedFormat}");
+            LoadManifest(new CourseManifest("Rolagem", null, Enumerable.Range(1, 80).Select(i => new Lesson(i, $"Aula {i}", $"https://example.com/{i}.mp4")).ToList()));
+            StudioTabs.SelectedIndex = 0; UpdateLayout();
+            LessonGrid.ScrollIntoView(rows[^1]); UpdateLayout();
+            Dispatcher.Invoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, new Action(() => { }));
+            Require(LessonGrid.ItemContainerGenerator.ContainerFromItem(rows[^1]) is FrameworkElement { IsVisible: true }, "last of 80 lessons not reachable");
+            foreach (var (text, expected) in new (string, int?)[] { ("Ilimitado", null), ("16", 16), ("5", 5), ("2", 2) })
+            {
+                Concurrency.Text = text;
+                Require(DownloadLimit() == expected, $"download limit \"{text}\" read as {DownloadLimit()}");
+            }
+            Concurrency.Text = "0";
+            try { DownloadLimit(); Require(false, "zero downloads accepted"); } catch (FormatException) { }
+        }
+        finally
+        {
+            rows.Clear(); (Destination.Text, CourseName.Text, ModuleName.Text, DownloadFormat.SelectedIndex, Concurrency.Text) = (root, course, module, format, limit);
+            Directory.Delete(folder, true); UpdateLayout();
+        }
+    }
+
     // Usa o destino de OLE registrado no Windows, o mesmo que o Explorador chama ao soltar um arquivo.
     private void VerifyFileDrop()
     {
@@ -1100,6 +1136,7 @@ public partial class MainWindow : Window
         VerifyTracks();
         WindowsUiRegression.TabShortcuts(this,StudioTabs,CourseName);
         VerifyFileDrop();
+        VerifyListImport();
         if (SelectedCompilation != CompilationMode.Separate) throw new InvalidOperationException("Default download mode changed.");
         // Visibility (not IsVisible): the library tab may not be rendered at this point of the regression run.
         if (SelectedFormat != OutputFormat.Mp4 || DownloadFormat.Items.Count != 6 || DownloadFormat.Visibility != Visibility.Visible)
@@ -1602,6 +1639,12 @@ public partial class MainWindow : Window
         }
         SetTableHidden(hidden);
     }
+    private int? DownloadLimit()
+    {
+        var text = Concurrency.Text.Trim();
+        if (text.Equals("Ilimitado", StringComparison.OrdinalIgnoreCase)) return null;
+        return int.TryParse(text, out int value) && value > 0 ? value : throw new FormatException("Informe um número positivo ou Ilimitado.");
+    }
     private void PasteClick(object sender, RoutedEventArgs e)
     {
         Try(() =>
@@ -1858,13 +1901,7 @@ public partial class MainWindow : Window
             else if(kinds.Contains(MediaKind.Unknown))try{ytDlp=EnginePaths.ResolveTool("yt-dlp.exe","COURSE_STUDIO_YTDLP");}catch(FileNotFoundException){}
             var engine = new DownloadEngine(downloaderPath,EnginePaths.ResolveFFmpeg(),ytDlp);
             var selected = rows.ToDictionary(r => r.Ordem);
-            var text = Concurrency.Text.Trim();
-            int? limit = null;
-            if (!text.Equals("Ilimitado", StringComparison.OrdinalIgnoreCase))
-            {
-                if (!int.TryParse(text, out int value) || value < 1) throw new FormatException("Informe um número positivo ou Ilimitado.");
-                limit = value;
-            }
+            var limit = DownloadLimit();
             if ((!limit.HasValue || limit > 8) && MessageBox.Show(
                 "Muitos downloads simultâneos podem sobrecarregar a máquina, a rede e o servidor. Continue somente com permissão e respeite os limites do serviço. Deseja prosseguir?",
                 "Concorrência alta", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;

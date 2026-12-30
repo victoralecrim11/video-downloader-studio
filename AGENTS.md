@@ -7,7 +7,7 @@ Instruções para agentes de IA (Google Antigravity, Codex e outros) que trabalh
 - Responda, documente e escreva commits e PRs em português do Brasil, de forma curta e direta.
 - Não invente resultados, versões, datas ou testes. Diga sempre o que foi testado e o que não foi. CI verde não é teste em uso real.
 - Faça só o que foi pedido. Se achar outro problema, avise em vez de corrigir junto.
-- Corrija a causa do erro, não o sintoma, e crie um teste que falhe sem a correção.
+- Corrija a causa do erro, não o sintoma, e crie um teste que falhe sem a correção, nos dois sistemas quando a tela muda. Depois acrescente o erro em `tests/release/test_known_regressions.py`: esse teste falha se a verificação de um erro antigo sumir do Windows ou do Linux.
 - Confira Windows e Linux em toda mudança. As duas interfaces são separadas e precisam ter o mesmo comportamento.
 - Trabalhe só com conteúdo próprio ou autorizado. O Studio não contorna DRM nem controle de acesso. Nos testes, use mídia sintética e servidores locais.
 - Peça autorização antes de: enviar vídeo real ao YouTube, mudar conta ou canal, apagar dados do usuário ou fazer algo que não dá para desfazer.
@@ -87,7 +87,7 @@ Os testes da extensão estão no comando `node --test` do `README.md`; se mexer 
    - Corrige a velocidade da união de vídeos, que ficava em "—" ao trocar de aula
    ```
 
-4. Espere os testes. O **Course Studio CI** (Windows) roda em toda PR; o **Course Studio Linux preview**, só quando a mudança toca nos caminhos dele. Se não aparecerem, dispare os dois à mão na branch: `gh workflow run course-studio-ci.yml --ref <branch>` e `gh workflow run course-studio-linux.yml --ref <branch>`.
+4. Espere os testes. O **Course Studio CI** (Windows) roda em toda PR; o **Course Studio Linux preview**, só quando a mudança toca nos caminhos dele. Se não aparecerem, dispare os dois à mão na branch: `gh workflow run course-studio-ci.yml --ref <branch>` e `gh workflow run course-studio-linux.yml --ref <branch>`. Mudança em `tools/course-scraper/` ou `extensions/` também precisa do **Course capture** (`course-capture.yml`), que testa a captura no Windows e no Linux.
 5. O Victor já autorizou abrir a PR, testar e fazer o merge neste projeto sem perguntar a cada vez, **só com os testes passando**. Se a ferramenta bloquear o merge, peça a confirmação dele; não contorne.
 6. Nunca desative, pule ou afrouxe um teste para o CI passar. Se algo quebrar depois do merge, corrija em outra branch e outra PR.
 
@@ -117,6 +117,7 @@ Windows (WPF):
 - Botão criado em código herda a margem `0,0,8,6`: defina `Margin` em todos os botões da linha.
 - O `TabPanel` ignora a `Margin` do `TabItem`: o espaço vai dentro do template.
 - Em teste, espere a `Task` da operação, nunca um `DispatcherTimer`, que já travou o CI.
+- Janela auxiliar alta passa por `WindowFocus.Fit` (Windows) ou `WindowFocus.FitToScreen` (Linux): com escala de 125% num notebook, até o tamanho mínimo pode passar da tela e esconder os botões.
 
 Linux (Avalonia):
 - Trocar de aba com o cursor num campo de texto derruba o app. Dê foco ao `TabItem` antes de mudar o `SelectedIndex`.

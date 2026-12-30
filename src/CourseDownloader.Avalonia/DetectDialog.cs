@@ -43,12 +43,6 @@ internal sealed class DetectDialog : Window
     }
     private static DataGridTextColumn Text(string header,string property,double weight)=>new(){Header=header,Binding=new Binding(property),IsReadOnly=true,Width=new DataGridLength(weight,DataGridLengthUnitType.Star)};
 
-    /// <summary>Telas baixas ou com escala alta: nem o tamanho mínimo pode passar da área útil.</summary>
-    internal void Fit(double width,double height)
-    {
-        MinWidth=Math.Min(MinWidth,width);MinHeight=Math.Min(MinHeight,height);Width=Math.Min(Width,width);Height=Math.Min(Height,height);
-    }
-
     public DetectDialog(Version version)
     {
         this.version=version;

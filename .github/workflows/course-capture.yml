@@ -1,0 +1,33 @@
+# A captura de cursos é a mesma nos dois sistemas, mas só era testada no Linux e só quando a mudança tocava no aplicativo.
+name: Course capture
+on:
+  push:
+    branches: [main]
+    paths: ['tools/course-scraper/**', 'extensions/**', '.github/workflows/course-capture.yml']
+  pull_request:
+    branches: [main]
+    paths: ['tools/course-scraper/**', 'extensions/**', '.github/workflows/course-capture.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  capture:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Course scraper against loopback fixtures
+        working-directory: tools/course-scraper
+        run: |
+          npm ci
+          npm test
+      - name: Browser extension
+        working-directory: extensions/course-downloader-capture
+        run: node --test worker.test.cjs diagnostics.test.cjs advanced-diagnostics.test.cjs session-status.test.cjs formats-origins.test.cjs

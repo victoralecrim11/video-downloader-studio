@@ -7,6 +7,7 @@ namespace CourseDownloader.Core;
 public sealed record DesktopOAuthConfig(string ClientId,string ClientSecret)
 {
     public const string Missing="Este computador ainda não tem a configuração OAuth. Clique em Configurar OAuth (.json) e escolha o arquivo do Google Cloud; as contas de outro computador não vêm junto.";
+    private const string Resource="CourseStudio.OAuth.Desktop.json";
     public static DesktopOAuthConfig Parse(Stream stream)
     {
         using var doc=JsonDocument.Parse(stream);
@@ -21,8 +22,19 @@ public sealed record DesktopOAuthConfig(string ClientId,string ClientSecret)
     }
     public static DesktopOAuthConfig? Bundled(Assembly assembly)
     {
-        using var stream=assembly.GetManifestResourceStream("CourseStudio.OAuth.Desktop.json");
+        using var stream=assembly.GetManifestResourceStream(Resource);
         return FromBundle(stream);
+    }
+    /// <summary>Conferência do pacote antes de publicar: sem configuração embutida está certo; embutida e inválida, não.</summary>
+    public static void VerifyBundle(Assembly assembly)
+    {
+        using var stream=assembly.GetManifestResourceStream(Resource);
+        VerifyBundle(stream);
+    }
+    public static void VerifyBundle(Stream? stream)
+    {
+        // A mensagem não leva nada do conteúdo: ela aparece no log público do GitHub Actions.
+        if(stream!=null&&FromBundle(stream)==null)throw new InvalidDataException("Configuração OAuth embutida inválida: confira o segredo COURSE_STUDIO_OAUTH_DESKTOP_JSON.");
     }
     /// <summary>Configuração embutida ausente ou malformada vale como nenhuma: o usuário ainda pode importar o próprio JSON.</summary>
     public static DesktopOAuthConfig? FromBundle(Stream? stream)

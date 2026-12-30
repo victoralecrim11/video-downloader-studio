@@ -27,6 +27,20 @@ internal static class WindowFocus
         window.Activate();
     }
 
+    /// <summary>Reduz uma janela auxiliar que não cabe na área útil da tela da janela de origem.</summary>
+    internal static void FitToScreen(Window window,Window owner)
+    {
+        const double frame=40; // barra de título, que não entra em Height
+        if((owner.Screens.ScreenFromWindow(owner)??owner.Screens.Primary) is not {} screen||screen.Scaling<=0)return;
+        Fit(window,screen.WorkingArea.Width/screen.Scaling,screen.WorkingArea.Height/screen.Scaling-frame);
+    }
+    internal static void Fit(Window window,double availableWidth,double availableHeight)
+    {
+        var (width,minWidth)=CourseDownloader.Core.WindowFit.Fit(window.Width,window.MinWidth,availableWidth);
+        var (height,minHeight)=CourseDownloader.Core.WindowFit.Fit(window.Height,window.MinHeight,availableHeight);
+        window.MinWidth=minWidth;window.MinHeight=minHeight;window.Width=width;window.Height=height;
+    }
+
     private static void Restore(Window window)
     {
         if(window.WindowState==WindowState.Minimized)

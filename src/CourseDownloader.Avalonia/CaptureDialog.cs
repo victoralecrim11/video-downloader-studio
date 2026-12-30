@@ -28,6 +28,8 @@ internal sealed class CaptureDialog : Window
     private readonly Button close=Action("Cancelar","red");
     private readonly Version version;
     private readonly bool removeDuplicates;
+    private readonly ScrollViewer headerScroll,logView;
+    private readonly StackPanel footer;
     private CancellationTokenSource? running;
     private readonly (string Folder,bool Direct) initial;
     public CaptureResult? Result{get;private set;}
@@ -82,16 +84,63 @@ internal sealed class CaptureDialog : Window
             new TextBlock{Text="Se o navegador pedir login, entre: a captura volta para o curso e começa sozinha. Use só em cursos que você tem direito de acessar.",TextWrapping=TextWrapping.Wrap,FontSize=12},
             new TextBlock{Text="Endereço do curso ou da aula",FontWeight=FontWeight.SemiBold},url,
             new DockPanel{Children={folderLabel,browse,destination}},direct,
-            new WrapPanel{Children={new TextBlock{Text="Navegador",VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,8,0)},browser,new Border{Width=20},number}},listOnly,browserHint,openBrowser,setup,
-            progress,message}};
+            new WrapPanel{Children={new TextBlock{Text="Navegador",VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,8,0)},browser,new Border{Width=20},number}},listOnly,browserHint,openBrowser,setup
+            }};
         var footer=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Children={close,start}};
-        var grid=new Grid{Margin=new Thickness(20),RowDefinitions=new RowDefinitions("Auto,*,Auto"),RowSpacing=10};
-        var logView=new ScrollViewer{Content=log};
-        Grid.SetRow(logView,1);Grid.SetRow(footer,2);grid.Children.Add(header);grid.Children.Add(logView);grid.Children.Add(footer);Content=grid;
+        var grid=new Grid{Margin=new Thickness(20),RowDefinitions=new RowDefinitions("Auto,Auto,*,Auto"),RowSpacing=10};
+        logView=new ScrollViewer{Content=log};this.footer=footer;
+        // Em tela baixa os campos rolam; andamento, registro e botões continuam sempre à vista.
+        headerScroll=new ScrollViewer{Content=header,AllowAutoHide=false,HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,VerticalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Auto};
+        var state=new StackPanel{Spacing=8,Children={progress,message}};
+        Grid.SetRow(state,1);Grid.SetRow(logView,2);Grid.SetRow(footer,3);
+        grid.Children.Add(headerScroll);grid.Children.Add(state);grid.Children.Add(logView);grid.Children.Add(footer);Content=grid;
+        void FitHeader()
+        {
+            if(grid.Bounds.Height<=0)return;
+            var limit=Math.Max(60,grid.Bounds.Height-state.Bounds.Height-footer.Bounds.Height-3*grid.RowSpacing-WindowFit.MinimumLog);
+            if(Math.Abs(headerScroll.MaxHeight-limit)>0.5)headerScroll.MaxHeight=limit;
+        }
+        grid.SizeChanged+=(_,_)=>FitHeader();state.SizeChanged+=(_,_)=>FitHeader();footer.SizeChanged+=(_,_)=>FitHeader();
         start.Click+=async(_,_)=>await Capture();
         close.Click+=(_,_)=>{if(running!=null)running.Cancel();else Close(false);};
         Closing+=(_,e)=>{if(running!=null){e.Cancel=true;running.Cancel();message.Text="Cancelando a captura...";}};
         Opened+=(_,_)=>url.Focus();
+    }
+
+    /// <summary>Confere em --verify-ui que campos e botões ficam inteiros, alinhados e, em tela baixa, que só os campos rolam.</summary>
+    internal void VerifyLayout(string theme)
+    {
+        var grid=(Grid)Content!;
+        void Require(bool ok,string text){if(!ok)throw new InvalidOperationException($"Capture dialog ({theme}): {text}");}
+        foreach(var (width,height) in new[]{(Width,Height),(MinWidth,MinHeight),(MinWidth,480d)})
+        {
+            for(var pass=0;pass<4;pass++)
+            {
+                foreach(var control in Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(grid).OfType<Layoutable>().Prepend(grid))control.InvalidateMeasure();
+                grid.Measure(new Size(width,height));grid.Arrange(new Rect(0,0,width,height));
+            }
+            Rect Box(Control control)=>new(control.TranslatePoint(new Point(),grid)!.Value,control.Bounds.Size);
+            // O Grid cresce além da janela quando não há espaço; a referência é o tamanho pedido, não o dele.
+            var inside=new Rect(0,0,width-40,height-40).Inflate(0.6);
+            var (left,right)=(Box(close),Box(start));
+            Require(Math.Abs(left.Top-right.Top)<0.6&&Math.Abs(left.Height-right.Height)<0.6,$"buttons misaligned at {width}x{height}: {left} / {right}");
+            var low=height<MinHeight;
+            Require(low==(headerScroll.Extent.Height>headerScroll.Viewport.Height+0.6),$"unexpected field scrolling at {width}x{height}: {headerScroll.Extent.Height} in {headerScroll.Viewport.Height}");
+            Control[] always=[progress,logView,close,start],fields=[url,destination,browse,direct,browser,number,listOnly,openBrowser,setupUrl];
+            foreach(var control in low?always:[..always,..fields])
+            {
+                var box=Box(control);
+                Require(box.Width>0&&box.Height>0&&inside.Contains(box),$"control clipped at {width}x{height}: {control.GetType().Name} {box} in {inside}");
+            }
+            Require(Box(logView).Height>=60,$"log collapsed at {width}x{height}: {Box(logView)}");
+            if(Environment.GetEnvironmentVariable("COURSE_STUDIO_TEST_SCREENSHOTS") is {Length:>0} shots)
+            {
+                Directory.CreateDirectory(shots);
+                using var bitmap=new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize((int)width,(int)height),new Vector(96,96));
+                bitmap.Render(this);bitmap.Save(Path.Combine(shots,$"linux-capture-{width:0}x{height:0}-{theme.ToLowerInvariant()}.png"));
+            }
+        }
+        grid.InvalidateMeasure();
     }
 
     // Só buscar os módulos não usa a pasta: vale a da Biblioteca.
