@@ -906,7 +906,7 @@ public sealed partial class StudioWindow : Window
     {
         if(operation!=null){status.Text="Vídeos descartados: há uma operação em andamento. Detecte de novo quando ela terminar.";return;}
         var found=result.Manifest.Aulas;
-        var lessons=MediaDetection.NewLessons(rows.Select(r=>r.Lesson).ToList(),found);
+        var lessons=MediaDetection.NewLessons(rows.Select(r=>r.Lesson).ToList(),found,result.NumberModules);
         if(rows.Count==0)SetManifest(result.Manifest with{Curso=string.IsNullOrWhiteSpace(course.Text)?result.Manifest.Curso:course.Text.Trim(),Modulo=module.Text,Aulas=lessons});
         else if(lessons.Count>0)
         {
@@ -1601,6 +1601,11 @@ public sealed partial class StudioWindow : Window
                 Require(Equals(dialog.Mark.Content,CourseTracks.UnmarkAllLabel),"all marked not shown");
                 Click(dialog.Mark);Require(dialog.List.Marked.Count==0&&!dialog.RemoveMarked.IsEnabled,"unmark all");
                 Click(dialog.Mark);Require(dialog.List.Marked.SequenceEqual([1,2]),"mark all");
+                dialog.Module.Text=" Fundamentos ";Click(dialog.ApplyModule);
+                Require(dialog.List.EditedModules.Count==2&&dialog.List.EditedModules.Values.All(m=>m=="Fundamentos")&&dialog.List.Videos[2].Modulo=="","module of the marked videos");
+                var cell=dialog.Grid.GetVisualDescendants().OfType<TextBox>().First(b=>b.DataContext is DetectedVideo{Id:1});
+                Require(cell.Text=="Fundamentos","module column: "+cell.Text);cell.Text="Outro";Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                Require(dialog.List.EditedModules[1]=="Outro","module typed in the row");
                 Click(dialog.RemoveMarked);Require(dialog.List.Videos.Select(v=>v.Id).SequenceEqual([3])&&!dialog.Mark.IsEnabled,"remove marked");
                 Click(dialog.Grid.GetVisualDescendants().OfType<Button>().First(b=>Equals(b.Content,"✕")&&b.IsEffectivelyVisible&&b.DataContext is DetectedVideo));
                 Require(dialog.List.Videos.Count==0,"remove one row");

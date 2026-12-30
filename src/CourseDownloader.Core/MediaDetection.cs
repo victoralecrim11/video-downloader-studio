@@ -6,7 +6,7 @@ using System.Text.Json;
 namespace CourseDownloader.Core;
 
 /// <summary>Um vídeo visto na página. O endereço e os cookies ficam no capturador até a escolha.</summary>
-public sealed record MediaItem(int Id, string Titulo, string Formato, string Site, IReadOnlyList<int> Alturas, string Duracao, bool AoVivo, bool Drm, long Bytes)
+public sealed record MediaItem(int Id, string Titulo, string Formato, string Site, IReadOnlyList<int> Alturas, string Duracao, bool AoVivo, bool Drm, long Bytes, string Modulo = "")
 {
     internal static MediaItem? Parse(JsonElement item)
     {
@@ -16,7 +16,7 @@ public sealed record MediaItem(int Id, string Titulo, string Formato, string Sit
         var heights = item.TryGetProperty("alturas", out var list) && list.ValueKind == JsonValueKind.Array
             ? list.EnumerateArray().Where(h => h.ValueKind == JsonValueKind.Number && h.TryGetInt32(out _)).Select(h => h.GetInt32()).ToList() : [];
         long bytes = item.TryGetProperty("bytes", out var size) && size.ValueKind == JsonValueKind.Number && size.TryGetInt64(out var n) ? n : 0;
-        return new(id, Str("titulo"), Str("formato"), Str("site"), heights, Str("duracao"), Flag("aoVivo"), Flag("drm"), bytes);
+        return new(id, Str("titulo"), Str("formato"), Str("site"), heights, Str("duracao"), Flag("aoVivo"), Flag("drm"), bytes, Str("modulo"));
     }
 
     public string Detalhes => string.Join(" · ", new[]
@@ -35,18 +35,22 @@ public sealed record MediaItem(int Id, string Titulo, string Formato, string Sit
 public sealed class DetectedVideo(MediaItem item) : INotifyPropertyChanged
 {
     private bool marked;
+    private string? module;
     public int Id => Item.Id;
     public MediaItem Item { get; private set; } = item;
     public string Titulo => Item.Titulo;
     public string Detalhes => Item.Detalhes;
     public bool Disponivel => !Item.Drm;
     public bool Marcado { get => marked; set { value &= Disponivel; if (marked == value) return; marked = value; PropertyChanged?.Invoke(this, new(nameof(Marcado))); } }
+    /// <summary>Módulo da aula: o que a página mostrou, ou o que você escreveu.</summary>
+    public string Modulo { get => module ?? Item.Modulo; set { value ??= ""; if (Modulo == value) return; module = value; PropertyChanged?.Invoke(this, new(nameof(Modulo))); } }
+    internal bool ModuleEdited => module != null && module.Trim() != Item.Modulo;
     public event PropertyChangedEventHandler? PropertyChanged;
     internal void Update(MediaItem item)
     {
         Item = item;
         if (item.Drm) Marcado = false;
-        foreach (var name in new[] { nameof(Titulo), nameof(Detalhes), nameof(Disponivel) }) PropertyChanged?.Invoke(this, new(name));
+        foreach (var name in new[] { nameof(Titulo), nameof(Detalhes), nameof(Disponivel), nameof(Modulo) }) PropertyChanged?.Invoke(this, new(name));
     }
 }
 
@@ -63,6 +67,10 @@ public sealed class DetectionList
     public bool AllMarked => Videos.Any(v => v.Disponivel) && Videos.All(v => v.Marcado || !v.Disponivel);
 
     public void ToggleAll() { var mark = !AllMarked; foreach (var video in Videos.ToList()) video.Marcado = mark; }
+    /// <summary>Módulos escritos nos vídeos marcados, por número da lista.</summary>
+    public IReadOnlyDictionary<int, string> EditedModules => Videos.Where(v => v.Marcado && v.ModuleEdited).ToDictionary(v => v.Id, v => v.Modulo.Trim());
+    /// <summary>Põe os vídeos marcados no mesmo módulo; vazio deixa sem módulo.</summary>
+    public int SetModule(string? name) { var chosen = Videos.Where(v => v.Marcado).ToList(); foreach (var video in chosen) video.Modulo = (name ?? "").Trim(); return chosen.Count; }
     /// <summary>Tira os vídeos da lista até a próxima detecção.</summary>
     public int Remove(IReadOnlyCollection<int> ids)
     {
@@ -104,6 +112,10 @@ public static class MediaDetection
     public const string YouTubeUrl = "Vídeos do YouTube não precisam da detecção: cole o link em \"YouTube e sites\".";
     /// <summary>Altura que a lista de vídeos mantém em telas baixas.</summary>
     public const double MinimumList = 110;
+    public const string ModuleHint = "Ex.: Fundamentos";
+    public const string ApplyModuleLabel = "Aplicar aos marcados";
+    public const string ApplyModuleTip = "Põe os vídeos marcados neste módulo. Vazio deixa sem módulo. Também dá para escrever direto na coluna Módulo.";
+    public static string ModuleApplied(string? name, int count) => (string.IsNullOrWhiteSpace(name) ? "Módulo retirado de " : $"Módulo \"{name.Trim()}\" aplicado a ") + (count == 1 ? "1 vídeo." : $"{count} vídeos.");
     public const string AddLabel = "Adicionar à tabela";
     public const string RemoveLabel = "Remover marcados";
     public const string RemoveTip = "Tira os vídeos marcados desta lista. Nada é apagado do computador nem da tabela.";
@@ -143,15 +155,19 @@ public static class MediaDetection
     /// <summary>Motivo para não abrir a página, ou null.</summary>
     public static string? Problem(string? url) => !CourseCapture.IsValidUrl(url, out _) ? InvalidUrl : MediaSources.IsYouTube(url!.Trim()) ? YouTubeUrl : null;
 
-    /// <summary>Linha que o capturador espera na entrada: os números escolhidos e a altura máxima.</summary>
-    public static string Choice(IEnumerable<int> ids, int height) => "usar " + string.Join(',', ids) + (height > 0 ? " " + height.ToString(CultureInfo.InvariantCulture) : "");
+    /// <summary>Linha que o capturador espera na entrada: os números escolhidos, a altura máxima e os módulos escritos (JSON só com ASCII, para não depender da codificação do Windows).</summary>
+    public static string Choice(IEnumerable<int> ids, int height, IReadOnlyDictionary<int, string>? modules = null) => "usar " + string.Join(',', ids) +
+        (height > 0 ? " " + height.ToString(CultureInfo.InvariantCulture) : "") + (modules?.Count > 0 ? " " + JsonSerializer.Serialize(modules) : "");
+    public static string Choice(DetectionList list, int quality) => Choice(list.Marked, Heights[Math.Max(0, quality)], list.EditedModules);
 
     /// <summary>Vídeos que entram no fim da tabela, sem repetir links que já estão nela.</summary>
-    public static List<Lesson> NewLessons(IReadOnlyList<Lesson> table, IReadOnlyList<Lesson> found)
+    /// <param name="numberModules">Numera os módulos, continuando a numeração da tabela.</param>
+    public static List<Lesson> NewLessons(IReadOnlyList<Lesson> table, IReadOnlyList<Lesson> found, bool numberModules = false)
     {
         var known = table.Select(a => a.Url).ToHashSet(StringComparer.Ordinal);
         var next = table.Count == 0 ? 1 : table.Max(a => a.Ordem) + 1;
-        return found.Where(a => known.Add(a.Url)).Select((a, i) => a with { Ordem = next + i }).ToList();
+        var lessons = found.Where(a => known.Add(a.Url)).Select((a, i) => a with { Ordem = next + i }).ToList();
+        return numberModules ? CourseManifest.NumberModules(lessons, table) : lessons;
     }
 
     public static string Summary(int added, int repeated, DateTimeOffset? expires, int bestOnly = 0) =>

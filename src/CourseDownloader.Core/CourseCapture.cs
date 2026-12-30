@@ -62,6 +62,8 @@ public sealed record CaptureResult(CourseManifest Manifest, int Captured, int To
     public bool ListOnly { get; init; }
     /// <summary>Ver <see cref="CaptureEvent.BestOnly"/>.</summary>
     public int BestOnly { get; init; }
+    /// <summary>Detecção: numerar os módulos ao juntar os vídeos à tabela, que pode já ter outros.</summary>
+    public bool NumberModules { get; init; }
 
     /// <summary>Frase para depois de preencher a tabela com os módulos lidos do site.</summary>
     public string ModulesSummary(IReadOnlyList<Lesson> filled, int matched)

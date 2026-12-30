@@ -18,6 +18,9 @@ internal sealed class DetectDialog : Window
     private readonly ComboBox mode=new(){ItemsSource=MediaDetection.ModeLabels,SelectedIndex=0,MinWidth=130};
     private readonly ComboBox browser=new(){ItemsSource=CourseCapture.BrowserLabels,SelectedIndex=0,MinWidth=160};
     private readonly ComboBox quality=new(){ItemsSource=MediaDetection.HeightLabels,SelectedIndex=0,MinWidth=150};
+    private readonly TextBox module=new(){Watermark=MediaDetection.ModuleHint};
+    private readonly Button apply=Action(MediaDetection.ApplyModuleLabel,"blue",0);
+    private readonly CheckBox number=new(){Content=CourseCapture.NumberModulesLabel,IsChecked=true};
     private readonly TextBlock browserHint=new(){TextWrapping=TextWrapping.Wrap,FontSize=12};
     private readonly CheckBox openBrowser=new(){Content=CourseCapture.OpenBrowserLabel,IsChecked=true};
     private readonly TextBox setupUrl=new(){IsReadOnly=true};
@@ -36,8 +39,10 @@ internal sealed class DetectDialog : Window
     internal bool CanAdd=>add.IsEnabled;
     internal DataGrid Grid=>grid;
     /// <summary>Controles de cada linha, que devem ficar alinhados (conferido em --verify-ui).</summary>
-    internal Control[][] Lines=>[[url,start],[mode,browser,quality],[mark,remove,close,add]];
+    internal Control[][] Lines=>[[url,start],[mode,browser,quality],[module,apply],[mark,remove,close,add]];
     internal Button Mark=>mark;
+    internal TextBox Module=>module;
+    internal Button ApplyModule=>apply;
     internal Button RemoveMarked=>remove;
     public CaptureResult? Result{get;private set;}
 
@@ -51,29 +56,35 @@ internal sealed class DetectDialog : Window
     public DetectDialog(Version version)
     {
         this.version=version;
-        Title=MediaDetection.ButtonLabel;Width=820;Height=720;MinWidth=760;MinHeight=620;WindowStartupLocation=WindowStartupLocation.CenterOwner;
+        Title=MediaDetection.ButtonLabel;Width=820;Height=770;MinWidth=760;MinHeight=670;WindowStartupLocation=WindowStartupLocation.CenterOwner;
         start.IsDefault=true;close.IsCancel=true;add.IsEnabled=false;
         url.MinHeight=0;url.Height=40;url.Margin=new Thickness(0,0,10,0);url.VerticalContentAlignment=VerticalAlignment.Center;
         ToolTip.SetTip(quality,MediaDetection.QualityTip);ToolTip.SetTip(mode,MediaDetection.ModeTip);
         foreach(var c in new Control[]{mode,browser,quality}){c.MinHeight=0;c.Height=38;c.Margin=new Thickness(0);}
+        module.MinHeight=0;module.Height=apply.Height=38;module.VerticalContentAlignment=VerticalAlignment.Center;module.Margin=new Thickness(0,0,10,0);apply.Padding=new Thickness(12,0);apply.VerticalContentAlignment=VerticalAlignment.Center;
+        number.VerticalAlignment=VerticalAlignment.Center;number.Margin=new Thickness(16,0,0,0);
+        ToolTip.SetTip(module,MediaDetection.ApplyModuleTip);ToolTip.SetTip(apply,MediaDetection.ApplyModuleTip);ToolTip.SetTip(number,CourseCapture.NumberModulesTip);
         var copy=new Button{Content="Copiar endereço",Margin=new Thickness(8,0,0,0)};
         copy.Click+=async(_,_)=>{
             try{if(Clipboard is { } clipboard){await clipboard.SetTextAsync(setupUrl.Text);message.Text="Endereço copiado. Cole na barra do navegador.";return;}}
             catch(Exception){}
             setupUrl.Focus();setupUrl.SelectAll();message.Text="Não foi possível copiar. Use Ctrl+C no endereço selecionado.";
         };
-        DockPanel.SetDock(copy,Dock.Right);DockPanel.SetDock(start,Dock.Right);
+        DockPanel.SetDock(copy,Dock.Right);DockPanel.SetDock(apply,Dock.Right);DockPanel.SetDock(number,Dock.Right);DockPanel.SetDock(start,Dock.Right);
         setup=new StackPanel{Spacing=4,Margin=new Thickness(28,0,0,0),Children={
             new TextBlock{Text=CourseCapture.OpenBrowserSetup,TextWrapping=TextWrapping.Wrap,FontSize=12},new DockPanel{Children={copy,setupUrl}}}};
         TextBlock Label(string text,double left=0)=>new(){Text=text,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(left,0,8,0)};
         var header=new StackPanel{Spacing=8,Children={
             new TextBlock{Text=MediaDetection.Intro,TextWrapping=TextWrapping.Wrap},new TextBlock{Text=MediaDetection.Rights,TextWrapping=TextWrapping.Wrap,FontSize=12},
             new TextBlock{Text="Endereço da página",FontWeight=FontWeight.SemiBold},new DockPanel{Children={start,url}},
-            new WrapPanel{Children={Label("Captura"),mode,Label("Navegador",16),browser,Label("Qualidade",16),quality}},browserHint,openBrowser,setup,progress,message}};
+            new WrapPanel{Children={Label("Captura"),mode,Label("Navegador",16),browser,Label("Qualidade",16),quality}},new DockPanel{Children={Label("Módulo"),number,apply,module}},browserHint,openBrowser,setup,progress,message}};
         grid.Columns.Add(new DataGridTemplateColumn{Header="Usar",Width=new DataGridLength(76),CellTemplate=new FuncDataTemplate<DetectedVideo>((_,_)=>
             new CheckBox{HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center,
                 [!CheckBox.IsCheckedProperty]=new Binding(nameof(DetectedVideo.Marcado),BindingMode.TwoWay),[!IsEnabledProperty]=new Binding(nameof(DetectedVideo.Disponivel))})});
-        grid.Columns.Add(Text("Vídeo",nameof(DetectedVideo.Titulo),1));grid.Columns.Add(Text("Detalhes",nameof(DetectedVideo.Detalhes),1.2));
+        grid.Columns.Add(Text("Vídeo",nameof(DetectedVideo.Titulo),1));grid.Columns.Add(Text("Detalhes",nameof(DetectedVideo.Detalhes),1.1));
+        grid.Columns.Add(new DataGridTemplateColumn{Header="Módulo",Width=new DataGridLength(0.9,DataGridLengthUnitType.Star),CellTemplate=new FuncDataTemplate<DetectedVideo>((_,_)=>
+            new TextBox{MinHeight=0,Height=30,Padding=new Thickness(6,0),Margin=new Thickness(4,2),VerticalAlignment=VerticalAlignment.Center,VerticalContentAlignment=VerticalAlignment.Center,
+                [!TextBox.TextProperty]=new Binding(nameof(DetectedVideo.Modulo),BindingMode.TwoWay)})});
         grid.Columns.Add(new DataGridTemplateColumn{Width=new DataGridLength(52),CanUserResize=false,CellTemplate=new FuncDataTemplate<DetectedVideo>((_,_)=>{
             var one=new Button{Content="✕",Width=30,Height=28,MinWidth=0,MinHeight=0,Padding=new Thickness(0),Margin=new Thickness(0),HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center,
                 HorizontalContentAlignment=HorizontalAlignment.Center,VerticalContentAlignment=VerticalAlignment.Center};
@@ -91,11 +102,12 @@ internal sealed class DetectDialog : Window
 
         list.Changed+=EnableAdd;EnableAdd();
         mark.Click+=(_,_)=>list.ToggleAll();remove.Click+=(_,_)=>Remove(list.Marked);
+        apply.Click+=(_,_)=>{if(!Sent)message.Text=MediaDetection.ModuleApplied(module.Text,list.SetModule(module.Text));};
         browser.SelectionChanged+=(_,_)=>ShowSetup();openBrowser.IsCheckedChanged+=(_,_)=>ShowSetup();ShowSetup();
         mode.SelectionChanged+=(_,_)=>{if(running==null)message.Text=Automatic?MediaDetection.AutomaticHint:MediaDetection.ManualHint;};
         start.Click+=async(_,_)=>await Detect();
         add.Click+=(_,_)=>{
-            if(list.Marked.Count==0||choice?.TrySetResult(MediaDetection.Choice(list.Marked,MediaDetection.Heights[Math.Max(0,quality.SelectedIndex)]))!=true)return;
+            if(list.Marked.Count==0||choice?.TrySetResult(MediaDetection.Choice(list,quality.SelectedIndex))!=true)return;
             message.Text="Adicionando à tabela...";EnableAdd();
         };
         close.Click+=(_,_)=>Close();
@@ -110,7 +122,7 @@ internal sealed class DetectDialog : Window
     {
         add.IsEnabled=running!=null&&!Sent&&list.Marked.Count>0;
         mark.IsEnabled=!Sent&&list.Videos.Any(v=>v.Disponivel);mark.Content=list.AllMarked?CourseTracks.UnmarkAllLabel:CourseTracks.MarkAllLabel;
-        remove.IsEnabled=!Sent&&list.Marked.Count>0;
+        remove.IsEnabled=apply.IsEnabled=!Sent&&list.Marked.Count>0;
     }
     private void Remove(IReadOnlyCollection<int> ids){if(!Sent&&list.Remove(ids) is >0 and var count)message.Text=MediaDetection.Removed(count);}
     private void ShowSetup()
@@ -138,11 +150,11 @@ internal sealed class DetectDialog : Window
         var options=new CaptureOptions(url.Text!.Trim(),SelectedBrowser,UseOpenBrowser:openBrowser.IsChecked==true,Detect:true,Automatic:Automatic);
         try
         {
-            Result=await CourseCapture.RunAsync(options,version,true,new Progress<string>(line=>{if(list.Videos.Count==0&&running!=null)message.Text=line;}),new Progress<CaptureEvent>(e=>{
+            Result=(await CourseCapture.RunAsync(options,version,true,new Progress<string>(line=>{if(list.Videos.Count==0&&running!=null)message.Text=line;}),new Progress<CaptureEvent>(e=>{
                 if(running==null)return;
                 if(e.Kind=="midias")list.Merge(e.Items,options.Automatic);
                 if(choice?.Task.IsCompleted==false)message.Text=MediaDetection.Text(e,options.Automatic,list.Videos.Count);
-            }),running.Token,choice.Task);
+            }),running.Token,choice.Task)) with{NumberModules=number.IsChecked==true}; // vale o que estava marcado ao adicionar
             running=null;Close();return;
         }
         catch(OperationCanceledException){message.Text="Detecção encerrada. Nada foi adicionado.";}

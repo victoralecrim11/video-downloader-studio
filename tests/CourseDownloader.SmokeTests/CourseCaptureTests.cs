@@ -106,6 +106,16 @@ internal static class CourseCaptureTests
         list.Clear(); list.Merge(e.Items); check(list.Videos.Count == 3 && !list.AllMarked, "A new detection starts clean");
         list.Clear(); list.Merge(e.Items, mark: true); list.Videos[0].Marcado = false; list.Merge(e.Items, mark: true);
         check(list.Marked.SequenceEqual([2]), "Automatic detection marks new videos and keeps what was unmarked");
+        var typed = new DetectionList(); var one = e.Items[1] with { Modulo = "Base" };
+        typed.Merge([one], mark: true); typed.Merge([one with { Modulo = "Início" }]);
+        check(typed.Videos[0].Modulo == "Início" && typed.EditedModules.Count == 0, "The module comes from the page");
+        check(typed.SetModule(" Introdução ") == 1, "Module for the marked videos"); typed.Merge([one]);
+        check(typed.Videos[0].Modulo == "Introdução" && MediaDetection.Choice(typed, 0) == "usar 2 {\"2\":\"Introdu\\u00E7\\u00E3o\"}", "A typed module stays and goes in the choice line: " + MediaDetection.Choice(typed, 0));
+        Lesson In(int n, string? m) => new(n, "t" + n, "https://s/" + n, Modulo: m);
+        string Names(List<Lesson> l) => string.Join("|", l.Select(a => a.Modulo));
+        check(Names(MediaDetection.NewLessons([], [In(1, "A"), In(2, null), In(3, "B")], true)) == "01 - A||02 - B", "Modules numbered on an empty table");
+        check(Names(MediaDetection.NewLessons([In(1, "01 - A"), In(2, "02 - B")], [In(3, "b"), In(4, "C"), In(5, "03 - D")], true)) == "02 - B|03 - C|03 - D", "Module numbers continue from the table");
+        check(Names(MediaDetection.NewLessons([In(1, "A")], [In(3, "C")], true)) == "C" && Names(MediaDetection.NewLessons([], [In(3, "C")])) == "C", "Modules stay without numbers");
         var added = MediaDetection.NewLessons([new(4, "Antiga", "https://s/a")], [new(1, "A", "https://s/a"), new(2, "B", "https://s/b"), new(3, "C", "https://s/c")]);
         check(added.Select(a => (a.Ordem, a.Titulo)).SequenceEqual([(5, "B"), (6, "C")]), "Detected videos go to the end of the table without repeated links");
         check(MediaDetection.Summary(2, 1, null, 1) == "2 vídeos adicionados à tabela. 1 já estava nela. 1 vai na melhor qualidade, porque o site não permite baixar só a escolhida.", "Detection summary");

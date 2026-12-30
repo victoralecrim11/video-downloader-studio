@@ -1752,8 +1752,13 @@ function visibleMedia(items) {
 
 /** "usar 1,3 720" → { ids: [1, 3], altura: 720 }; null para o que não é uma escolha. */
 function parseChoice(line) {
-  const match = /^\s*(?:usar\s+)?(\d+(?:\s*,\s*\d+)*)(?:\s+(\d{3,4})p?)?\s*$/i.exec(line || "");
-  return match && { ids: [...new Set(match[1].split(",").map(Number))], altura: +match[2] || 0 };
+  const match = /^\s*(?:usar\s+)?(\d+(?:\s*,\s*\d+)*)(?:\s+(\d{3,4})p?)?(?:\s+(\{.*\}))?\s*$/i.exec(line || "");
+  if (!match) return null;
+  const modulos = new Map(); // módulo por número da lista, como o Studio envia: usar 1,3 720 {"1":"Fundamentos"}
+  try {
+    for (const [id, name] of Object.entries(JSON.parse(match[3] || "{}"))) if (typeof name === "string") modulos.set(+id, name.replace(/\s+/g, " ").trim().slice(0, 200));
+  } catch { return null; }
+  return { ids: [...new Set(match[1].split(",").map(Number))], altura: +match[2] || 0, modulos };
 }
 
 const clock = (seconds) => {
@@ -1762,7 +1767,7 @@ const clock = (seconds) => {
 };
 
 /** Grava no JSON os vídeos escolhidos, na qualidade pedida. */
-function saveChosen(opts, course, chosen, altura) {
+function saveChosen(opts, course, chosen, { altura, modulos }) {
   const used = new Set();
   let best = 0;
   const aulas = chosen.map((item, i) => {
@@ -1771,7 +1776,7 @@ function saveChosen(opts, course, chosen, altura) {
     used.add(titulo);
     const variant = pickQuality(item.info, altura);
     if (altura && !variant && item.info?.alturas?.some((a) => a > altura) && ++best) log(`${titulo}: este site não permite baixar só essa qualidade; vai a melhor.`);
-    return { ordem: i + 1, titulo, url: variant?.url || item.url, tipo: item.tipo, cabecalhos: item.cabecalhos, duracao: item.duracao, modulo: item.modulo };
+    return { ordem: i + 1, titulo, url: variant?.url || item.url, tipo: item.tipo, cabecalhos: item.cabecalhos, duracao: item.duracao, modulo: modulos.get(item.id ?? item.ordem) ?? item.modulo };
   });
   course ||= aulas[0].titulo;
   const out = opts.saida ? path.resolve(opts.saida) : path.join(process.cwd(), `${safeFileName(course)}.json`);
@@ -1786,7 +1791,7 @@ async function runAutomatic(opts, course, captureLessons, finish) {
   const found = new Map();
   const list = () => [...found.values()].sort((a, b) => a.ordem - b.ordem);
   const show = () => emit({ tipo: "midias", itens: list().map((r) => ({ id: r.ordem, titulo: r.titulo, formato: r.tipo && r.tipo !== "pagina" ? r.tipo : "player",
-    site: new URL(r.url).hostname, alturas: r.info?.alturas || [], duracao: r.duracao || (r.info?.duracao && !r.info.aoVivo ? clock(r.info.duracao) : ""), aoVivo: !!r.info?.aoVivo, drm: false, bytes: 0 })) });
+    site: new URL(r.url).hostname, alturas: r.info?.alturas || [], duracao: r.duracao || (r.info?.duracao && !r.info.aoVivo ? clock(r.info.duracao) : ""), aoVivo: !!r.info?.aoVivo, drm: false, bytes: 0, modulo: r.modulo || "" })) });
   let done = false, total = 0;
   const reading = captureLessons((result) => {
     if (done) return;
@@ -1811,9 +1816,17 @@ async function runAutomatic(opts, course, captureLessons, finish) {
     const chosen = choice ? list().filter((r) => choice.ids.includes(r.ordem)) : [];
     if (!chosen.length) { if (line.trim()) log('Digite "usar 1,3" com os números da lista.'); if (choice && eventsOn) return 4; continue; }
     done = true;
-    saveChosen(opts, course, chosen, choice.altura);
+    saveChosen(opts, course, chosen, choice);
     return 0;
   }
+}
+
+/** Módulo da aula aberta, quando a página mostra a lista de aulas dividida em módulos; senão, "". */
+async function moduleOnPage(tab, opts, title) {
+  try {
+    const lessons = cleanModules((await evaluateList(tab, opts)).aulas || []), here = tab.url().split("#")[0];
+    return (lessons.find((l) => l.link && l.link.split("#")[0] === here) || lessons.find((l) => title && normalizeTitle(l.titulo) === normalizeTitle(title)))?.modulo || "";
+  } catch { return ""; }
 }
 
 /** Você navega e reproduz; o Studio lista os vídeos que a página pedir e grava só os escolhidos. */
@@ -1841,7 +1854,7 @@ async function runDetect(opts, page, source, capture) {
     let title = "", name = "";
     try { title = (await heading(tab)) || courseFromTitle(await tab.title()); } catch { /* aba trocando de página */ }
     try { name = decodeURIComponent(new URL(fields.url).pathname.split("/").pop()).replace(/\.\w+$/, ""); } catch { /* sem nome */ }
-    items.push({ ...fields, id: items.length + 1, titulo: (title || name || "Vídeo").replace(/\s+/g, " ").slice(0, 200), candidate: c, tab, frame,
+    items.push({ ...fields, id: items.length + 1, titulo: (title || name || "Vídeo").replace(/\s+/g, " ").slice(0, 200), candidate: c, tab, frame, modulo: await moduleOnPage(tab, opts, title),
       embed: !!c.embed, playlist: isPlaylist(c), player: frame ? embedSource(frame.url())?.url : null, info: null, drm: false });
   };
   const scan = async () => {
@@ -1868,7 +1881,7 @@ async function runDetect(opts, page, source, capture) {
     const size = item.candidate.response?.headers() || {};
     return { id: item.id, titulo: item.titulo, formato: item.embed ? "player" : item.tipo, site: new URL(item.url).hostname, alturas: info?.alturas || [],
       duracao: info?.duracao && !info.aoVivo ? clock(info.duracao) : "", aoVivo: !!info?.aoVivo, drm: item.drm || !!info?.drm,
-      bytes: item.tipo === "video" ? +(/\/(\d+)$/.exec(size["content-range"] || "") || [])[1] || +size["content-length"] || 0 : 0 };
+      bytes: item.tipo === "video" ? +(/\/(\d+)$/.exec(size["content-range"] || "") || [])[1] || +size["content-length"] || 0 : 0, modulo: item.modulo };
   });
   const show = () => {
     const found = list(), text = JSON.stringify(found);
@@ -1898,7 +1911,7 @@ async function runDetect(opts, page, source, capture) {
     const chosen = choice.ids.filter((id) => allowed.has(id)).map((id) => items.find((i) => i.id === id));
     if (!chosen.length) { log("Nenhum desses números pode ser baixado."); if (eventsOn) return 4; continue; }
     const shownNow = list();
-    saveChosen(opts, opts.curso, chosen.map((item) => ({ ...item, duracao: shownNow.find((m) => m.id === item.id).duracao })), choice.altura);
+    saveChosen(opts, opts.curso, chosen.map((item) => ({ ...item, duracao: shownNow.find((m) => m.id === item.id).duracao })), choice);
     return 0;
   }
 }
