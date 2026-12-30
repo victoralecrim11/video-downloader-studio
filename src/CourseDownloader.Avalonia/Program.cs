@@ -47,6 +47,7 @@ internal static class Program
         using var single=new Mutex(true,"CourseDownloaderStudio.Avalonia.UI",out var first);
         if(!first&&!VerifyUi){Console.Error.WriteLine("Studio já está aberto.");return 1;}
         return AppBuilder.Configure<StudioApp>().UsePlatformDetect().LogToTrace()
+            .With(new X11PlatformOptions{EnableIme=CourseDownloader.Core.LinuxInputMethod.Enabled(Environment.GetEnvironmentVariable)})
             .StartWithClassicDesktopLifetime(args);
     }
 }

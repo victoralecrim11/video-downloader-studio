@@ -43,6 +43,7 @@ SHARED = [
     ("Fila esperava o lote inteiro", "Free slot starts next job without waiting for batch"),
     ("Tabela perdida ao fechar", "Reopened table keeps pending lessons, links, modules, headers and local files"),
     ("Trocar a ordem ligava a aula ao arquivo de outra", "Arquivo de uma aula não é oferecido a outra"),
+    ("Acentos sumiam no Linux com IBus", "IBus não engole as teclas de acento"),
     ("Janela maior que a tela", "nem a altura mínima passa da tela"),
     ("Atalho de aba fechava o Studio", "Missing tabs are ignored"),
 ]
@@ -67,6 +68,7 @@ SCREENS = [
     ("Curso unido baixado de novo", "united course downloaded again.", "resumes and is not downloaded again"),
     ("Curso anterior e caixa marcada ao trocar de pasta", "previous course stayed", "previous course stayed"),
     ("Nome do curso anterior ao limpar a tabela", "cleared table kept the course name", "cleared table kept the course name"),
+    ("Nome do curso sem acentos", "Course name lost accents", "Course name lost accents"),
     ("Nome do curso anterior em lista nova", "previous course name used for a new list", "previous course name used for a new list"),
     ("Fila do YouTube com vídeos da pasta anterior", "old videos stayed", "old videos stayed"),
     ("Janelas do Studio disputando a mesma pasta", "Same folder accepted twice.", "Same folder accepted twice."),
