@@ -36,13 +36,13 @@ A edição Linux tem as mesmas abas. As capturas das duas interfaces são gerada
 | Compilação | MP4 por aula, um MP4 por módulo ou um MP4 do curso, sem deixar aulas soltas na pasta (há a opção de mantê-las). Aulas compatíveis são unidas sem recodificar; só as diferentes são convertidas, com o chip de vídeo Intel (Quick Sync) quando existe. |
 | Formatos | Arquivo por aula em MP4 (padrão), MKV, WebM ou só áudio em MP3, M4A e Opus, com a mesma regra no Windows e no Linux. |
 | Vídeos de qualquer página | **Detectar vídeos de uma página** abre o endereço no navegador e lista os vídeos conforme você reproduz (HLS, DASH, arquivo direto e ao vivo), com escolha de qualidade. Os marcados entram na tabela, prontos para baixar. Requer Node.js 20 ou mais novo, sem extensão. |
-| Extensão externa (opcional) | Video Downloader Capture <!-- extensao:inicio -->0.5.0<!-- extensao:fim --> para Chrome/Edge e Firefox (variante de teste sem assinatura); detecção automática dos vídeos da página, com escolha de qualidade e download direto em MP4 pelo navegador (HLS, ao vivo e arquivo direto); leitura da estrutura do curso (módulos, títulos e links das aulas, pelo JSON embutido na página ou pela lista de links) com captura guiada: cada playlist capturada entra na aula aberta, uma por aula, na ordem do curso, com botão para abrir a próxima aula pendente; identificação de playlists HLS/DASH e arquivos de vídeo e áudio autorizados (também por Content-Type, sem depender da extensão do link), repasse de Referer, Origin, User-Agent e Cookie ao Studio, escolha do formato do download (MP4, MKV, WebM, MP3, M4A, Opus), cadastro manual de origens permitidas nas configurações, diagnóstico de frames, cache local de 24h de inatividade, exportação TXT/JSON e envio ao Studio via Native Messaging. Não tem aba própria no Studio: quando uma lista chega, o botão **Ver lista recebida** aparece em **Biblioteca e Downloads**. |
+| Extensão externa (opcional) | Video Downloader Capture <!-- extensao:inicio -->0.5.1<!-- extensao:fim --> para Chrome/Edge e Firefox (variante de teste sem assinatura); detecção automática dos vídeos da página, com escolha de qualidade e download direto em MP4 pelo navegador (HLS, ao vivo e arquivo direto); leitura da estrutura do curso (módulos, títulos e links das aulas, pelo JSON embutido na página ou pela lista de links) com captura guiada: cada playlist capturada entra na aula aberta, uma por aula, na ordem do curso, com botão para abrir a próxima aula pendente; identificação de playlists HLS/DASH e arquivos de vídeo e áudio autorizados (também por Content-Type, sem depender da extensão do link), repasse de Referer, Origin, User-Agent e Cookie ao Studio, escolha do formato do download (MP4, MKV, WebM, MP3, M4A, Opus), cadastro manual de origens permitidas nas configurações, diagnóstico de frames, cache local de 24h de inatividade, exportação TXT/JSON e envio ao Studio via Native Messaging. Não tem aba própria no Studio: quando uma lista chega, o botão **Ver lista recebida** aparece em **Biblioteca e Downloads**. |
 | YouTube | Consulta e download de vídeos e playlists, inclusive a lista de playlists do canal conectado. Para publicar: OAuth 2.0, upload em lote com três a seis vídeos ao mesmo tempo, conforme a rede, e retomada se a conexão cair ou o computador trocar de rede, progresso e estados de processamento, playlists (criar, ordenar, remover vídeos e excluir playlist), seleção de playlist com busca (digite parte do nome ou do ID), fila persistente com **Limpar tabela**, validação de duração e retomada manual após limites. |
 | Persistência | Sessão Google, tabela da biblioteca, histórico de URLs e fila de uploads protegidos por DPAPI no Windows ou Secret Service/AES-GCM no Linux; preferência de tema salva localmente. |
 
 ## Instalação rápida
 
-A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.98 em 30/12/2026<!-- versao:fim -->). Cada release traz:
+A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.99 em 30/12/2026<!-- versao:fim -->). Cada release traz:
 
 | Asset | Para quem |
 | --- | --- |
@@ -66,6 +66,15 @@ Os motores externos FFmpeg e N_m3u8DL-RE (e o yt-dlp para YouTube e outros sites
 As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGELOG.md).
 
 <!-- novidades:inicio -->
+### 1.1.99 - 30/12/2026
+
+- Adiciona a escolha entre captura Manual e Automática à janela Detectar vídeos de uma página ([#116](https://github.com/victoralecrim11/video-downloader-studio/pull/116))
+- Adiciona Marcar todos, Remover marcados e ✕ por linha à janela Detectar vídeos de uma página, no Windows e no Linux ([#116](https://github.com/victoralecrim11/video-downloader-studio/pull/116))
+- Corrige vídeos que a extensão não detectava: MP4 grande, página que termina de carregar depois do vídeo e player com service worker (0.5.1) ([#116](https://github.com/victoralecrim11/video-downloader-studio/pull/116))
+- Adiciona à extensão os players incorporados do YouTube, Vimeo, Loom, Wistia e outros, para enviar ao Studio ([#116](https://github.com/victoralecrim11/video-downloader-studio/pull/116))
+- Corrige a captura de curso, que começava pela aula aberta: agora começa sempre pela primeira ([#116](https://github.com/victoralecrim11/video-downloader-studio/pull/116))
+- Melhora a captura de curso, que passa a ignorar PDFs, documentos e aulas só de texto ([#116](https://github.com/victoralecrim11/video-downloader-studio/pull/116))
+
 ### 1.1.98 - 30/12/2026
 
 - Corrige o motivo da falha cortado na tabela: a coluna Situação mostra o motivo inteiro e cresce quando há falha ([#117](https://github.com/victoralecrim11/video-downloader-studio/pull/117))
@@ -86,10 +95,6 @@ As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGE
 
 - Corrige a Biblioteca, que mantinha as aulas baixadas, o nome do curso e as caixas marcadas da pasta anterior ao trocar de pasta. ([#113](https://github.com/victoralecrim11/video-downloader-studio/pull/113))
 - Corrige a fila do YouTube Studio, que mantinha os vídeos da pasta anterior. ([#113](https://github.com/victoralecrim11/video-downloader-studio/pull/113))
-
-### 1.1.94 - 30/12/2026
-
-- Corrige a criação de playlist que ficava bloqueada depois de uma recusa do YouTube, como a de limite de cota ([#112](https://github.com/victoralecrim11/video-downloader-studio/pull/112))
 <!-- novidades:fim -->
 
 ## Visualização das tabelas

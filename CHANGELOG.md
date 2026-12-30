@@ -2,6 +2,15 @@
 
 Versões publicadas do Video Downloader Studio, da mais nova para a mais antiga. Depois de cada release, o workflow **Changelog e README** acrescenta a versão aqui e atualiza o README. Números que faltam na sequência não tiveram release própria: as mudanças saíram na versão seguinte.
 
+## 1.1.99 - 30/12/2026
+
+- Adiciona a escolha entre captura Manual e Automática à janela Detectar vídeos de uma página ([#116](https://github.com/victoralecrim11/video-downloader-studio/pull/116))
+- Adiciona Marcar todos, Remover marcados e ✕ por linha à janela Detectar vídeos de uma página, no Windows e no Linux ([#116](https://github.com/victoralecrim11/video-downloader-studio/pull/116))
+- Corrige vídeos que a extensão não detectava: MP4 grande, página que termina de carregar depois do vídeo e player com service worker (0.5.1) ([#116](https://github.com/victoralecrim11/video-downloader-studio/pull/116))
+- Adiciona à extensão os players incorporados do YouTube, Vimeo, Loom, Wistia e outros, para enviar ao Studio ([#116](https://github.com/victoralecrim11/video-downloader-studio/pull/116))
+- Corrige a captura de curso, que começava pela aula aberta: agora começa sempre pela primeira ([#116](https://github.com/victoralecrim11/video-downloader-studio/pull/116))
+- Melhora a captura de curso, que passa a ignorar PDFs, documentos e aulas só de texto ([#116](https://github.com/victoralecrim11/video-downloader-studio/pull/116))
+
 ## 1.1.98 - 30/12/2026
 
 - Corrige o motivo da falha cortado na tabela: a coluna Situação mostra o motivo inteiro e cresce quando há falha ([#117](https://github.com/victoralecrim11/video-downloader-studio/pull/117))
