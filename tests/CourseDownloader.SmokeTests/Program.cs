@@ -344,7 +344,11 @@ using(var configStream=new MemoryStream(System.Text.Encoding.UTF8.GetBytes("""{"
 using(var webStream=new MemoryStream(System.Text.Encoding.UTF8.GetBytes("""{"web":{"client_id":"test.apps.googleusercontent.com","client_secret":"fake-web"}}""")))
     try{DesktopOAuthConfig.Parse(webStream);Check(false,"Web OAuth rejected");}catch(FormatException){Check(true,"Web OAuth rejected");}
 foreach(var bad in new[]{"123-abc.apps.googleusercontent.com","","{}","[]","""{"installed":{}}""","""{"web":{"client_id":"test.apps.googleusercontent.com","client_secret":"fake-web"}}"""})
+{
     using(var bundle=new MemoryStream(System.Text.Encoding.UTF8.GetBytes(bad)))Check(DesktopOAuthConfig.FromBundle(bundle)==null,"Malformed bundled OAuth config is ignored: "+bad);
+    // O pacote publicado com o segredo incompleto (v1.1.88) deixava "Conectar com Google" sem funcionar em toda instalação nova.
+    using(var bundle=new MemoryStream(System.Text.Encoding.UTF8.GetBytes(bad)))try{DesktopOAuthConfig.VerifyBundle(bundle);Check(false,"Package with a malformed OAuth config accepted");}catch(InvalidDataException ex){Check(!ex.Message.Contains(bad.Length>0?bad:"\0",StringComparison.Ordinal),"Package with a malformed OAuth config is refused");}
+}
 var updateBytes=System.Text.Encoding.UTF8.GetBytes("synthetic package");
 var digest=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(updateBytes)).ToLowerInvariant();
 var assetName="CourseDownloaderStudio-linux-x64.tar.gz";
@@ -460,6 +464,7 @@ await OutputFormatTests.RunAsync(Check);
 await SpeedTests.RunAsync(Check);
 await UploadTransferTests.RunAsync(Check);
 LessonOrderTests.Run(Check);
+WindowFitTests.Run(Check);
 await UnitedDownloadsTests.RunAsync(Check);
 await LiveStreamTests.RunAsync(Check);
 await HeaderProbeTests.RunAsync(Check);

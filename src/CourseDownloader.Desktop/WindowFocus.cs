@@ -32,6 +32,14 @@ internal static class WindowFocus
         window.Activate();
     }
 
+    /// <summary>Reduz uma janela auxiliar que não cabe na área útil da tela, inclusive o tamanho mínimo dela.</summary>
+    internal static void Fit(Window window, double availableWidth, double availableHeight)
+    {
+        var (width, minWidth) = CourseDownloader.Core.WindowFit.Fit(window.Width, window.MinWidth, availableWidth);
+        var (height, minHeight) = CourseDownloader.Core.WindowFit.Fit(window.Height, window.MinHeight, availableHeight);
+        window.MinWidth = minWidth; window.MinHeight = minHeight; window.Width = width; window.Height = height;
+    }
+
     private static void RestoreMinimized(Window window)
     {
         // SW_RESTORE devolve o estado anterior (maximizada ou normal); WindowState.Normal perderia o maximizado.

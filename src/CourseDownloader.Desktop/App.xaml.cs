@@ -16,6 +16,7 @@ public partial class App : Application
             {
                 EnginePaths.VerifyExternalPackage();
                 LicenseNotices.Verify();
+                CourseDownloader.Core.DesktopOAuthConfig.VerifyBundle(typeof(App).Assembly);
                 Shutdown(0);
             }
             catch (Exception ex)
