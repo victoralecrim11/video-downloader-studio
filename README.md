@@ -42,7 +42,7 @@ A edição Linux tem as mesmas abas. As capturas das duas interfaces são gerada
 
 ## Instalação rápida
 
-A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.99 em 30/12/2026<!-- versao:fim -->). Cada release traz:
+A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.100 em 30/12/2026<!-- versao:fim -->). Cada release traz:
 
 | Asset | Para quem |
 | --- | --- |
@@ -66,6 +66,11 @@ Os motores externos FFmpeg e N_m3u8DL-RE (e o yt-dlp para YouTube e outros sites
 As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGELOG.md).
 
 <!-- novidades:inicio -->
+### 1.1.100 - 30/12/2026
+
+- Corrige o nome do curso anterior, que continuava no campo depois de limpar a tabela ([#118](https://github.com/victoralecrim11/video-downloader-studio/pull/118))
+- Corrige listas novas, que entravam com o nome e o módulo do curso anterior ([#118](https://github.com/victoralecrim11/video-downloader-studio/pull/118))
+
 ### 1.1.99 - 30/12/2026
 
 - Adiciona a escolha entre captura Manual e Automática à janela Detectar vídeos de uma página ([#116](https://github.com/victoralecrim11/video-downloader-studio/pull/116))
@@ -90,11 +95,6 @@ As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGE
 
 - Corrige a janela de captura que podia ficar maior que a tela em notebooks, escondendo os botões ([#114](https://github.com/victoralecrim11/video-downloader-studio/pull/114))
 - Melhora a proteção contra a volta de erros já corrigidos, com as mesmas verificações no Windows e no Linux ([#114](https://github.com/victoralecrim11/video-downloader-studio/pull/114))
-
-### 1.1.95 - 30/12/2026
-
-- Corrige a Biblioteca, que mantinha as aulas baixadas, o nome do curso e as caixas marcadas da pasta anterior ao trocar de pasta. ([#113](https://github.com/victoralecrim11/video-downloader-studio/pull/113))
-- Corrige a fila do YouTube Studio, que mantinha os vídeos da pasta anterior. ([#113](https://github.com/victoralecrim11/video-downloader-studio/pull/113))
 <!-- novidades:fim -->
 
 ## Visualização das tabelas
