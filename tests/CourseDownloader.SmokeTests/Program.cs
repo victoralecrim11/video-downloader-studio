@@ -298,6 +298,15 @@ Check(UploadPreflight.Validate(100,TimeSpan.FromHours(2),true,"eligible")!.Conta
 Check(UploadOutcome.QueueDone([])=="Fila finalizada. Atualize a situação para acompanhar o processamento."&&UploadOutcome.QueueDone(["Motivo A"]).EndsWith("1 falha: Motivo A")&&UploadOutcome.QueueDone(["Motivo A","Motivo B"]).Contains("2 falhas"),"Queue result shows the failure reason");
 Check(UploadPreflight.Validate(256_000_000_001L,TimeSpan.FromMinutes(1),true)!=null&&UploadPreflight.Validate(100,TimeSpan.FromHours(13),true)!=null,"Maximum file size and duration enforced");
 Check(UploadPreflight.ParseDuration("  Duration: 00:15:10.25, start: 0.000000")==TimeSpan.FromSeconds(910.25)&&UploadPreflight.ParseDuration("Duration: N/A")==null,"FFmpeg duration parsing");
+{
+    var fresh=new NewPlaylists(failures=>failures<3?TimeSpan.Zero:null);fresh.Add("new");int calls=0;
+    Task<int> Find(string id,int hidden){calls=0;return fresh.RunAsync(id,()=>++calls>hidden?Task.FromResult(calls):throw new KeyNotFoundException(),ex=>ex is KeyNotFoundException,CancellationToken.None);}
+    async Task<bool> Missing(string id,int hidden){try{await Find(id,hidden);return false;}catch(KeyNotFoundException){return true;}}
+    Check(await Find("new",2)==3,"New playlist is retried until it appears");
+    Check(await Missing("new",9)&&calls==4,"New playlist retries are limited");
+    Check(await Missing("other",1)&&calls==1,"Other playlists fail at once");
+    fresh.Seen("new");Check(!fresh.MayBeHidden("new")&&await Missing("new",1)&&calls==1,"Playlist already seen is gone when missing");
+}
 Check(UploadOutcome.Explain("playlistNotFound").Contains("Playlist não encontrada")&&!UploadOutcome.ContinueAfterUploadError("playlistNotFound"),"Missing playlist diagnostic");
 var reversedPlaylist=new[]{new OrderedPlaylistItem("b","v2","002 - Module 2",0),new OrderedPlaylistItem("a","v1","001 - Module 1",1)};
 var orderMoves=PlaylistOrdering.Plan(reversedPlaylist,i=>PlaylistOrdering.Number(i.Title));

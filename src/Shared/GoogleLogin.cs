@@ -73,14 +73,50 @@ internal static class GoogleLogin
 internal sealed class SyntheticYouTube : HttpMessageHandler
 {
     internal string LongUploads="longUploadsUnspecified";
+    // Playlists criadas pelo teste; as próximas HiddenReads consultas ainda não as encontram, como no YouTube.
+    internal readonly List<(string Id,string Channel,string Title,string Privacy)> Created=[];
+    internal readonly List<(string Playlist,string Video)> Items=[];
+    internal int HiddenReads;
+    private int inserted;
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token)
     {
         var path=request.RequestUri!.AbsolutePath;var channel=request.Headers.Authorization?.Parameter;
+        if(path.EndsWith("/playlistItems")||path.EndsWith("/playlists")&&(request.Method==HttpMethod.Post||request.RequestUri.Query.Contains("id=")))
+            return Playlists(request,path.EndsWith("/playlistItems"),channel??"",token);
         var (code,json)=path.EndsWith("/token")?(400,"""{"error":"invalid_grant"}"""):
             path.EndsWith("/channels")?(200,"{\"items\":["+string.Join(",",Channels(request.RequestUri,channel).Select(id=>$$$"""{"id":"{{{id}}}","snippet":{"title":"Title {{{id}}}","customUrl":"@handle-{{{id}}}"},"status":{"longUploadsStatus":"{{{LongUploads}}}"}}"""))+"]}"):
             path.EndsWith("/playlists")?(200,"{\"items\":["+string.Join(",",new[]{"private","unlisted","public"}.Select(p=>$$$"""{"id":"{{{channel}}}-{{{p}}}","snippet":{"title":"{{{p}}}","channelId":"{{{channel}}}"},"status":{"privacyStatus":"{{{p}}}"}}"""))+"]}"):
             (404,"{}");
         return Task.FromResult(new HttpResponseMessage((System.Net.HttpStatusCode)code){RequestMessage=request,Content=new StringContent(json,System.Text.Encoding.UTF8,"application/json")});
+    }
+    private async Task<HttpResponseMessage> Playlists(HttpRequestMessage request,bool items,string channel,CancellationToken token)
+    {
+        HttpResponseMessage Reply(int code,object body)=>new((System.Net.HttpStatusCode)code){RequestMessage=request,Content=new StringContent(System.Text.Json.JsonSerializer.Serialize(body),System.Text.Encoding.UTF8,"application/json")};
+        object Playlist((string Id,string Channel,string Title,string Privacy) p)=>new{id=p.Id,snippet=new{title=p.Title,channelId=p.Channel},status=new{privacyStatus=p.Privacy}};
+        var post=request.Method==HttpMethod.Post;
+        System.Text.Json.JsonElement snippet=default,status=default;
+        if(post)
+        {
+            // O SDK do Google compacta o corpo do pedido.
+            await using var raw=await request.Content!.ReadAsStreamAsync(token);
+            await using var body=request.Content.Headers.ContentEncoding.Contains("gzip")?new System.IO.Compression.GZipStream(raw,System.IO.Compression.CompressionMode.Decompress):raw;
+            using var json=await System.Text.Json.JsonDocument.ParseAsync(body,cancellationToken:token);
+            snippet=json.RootElement.GetProperty("snippet").Clone();
+            if(json.RootElement.TryGetProperty("status",out var found))status=found.Clone();
+        }
+        if(post&&!items)
+        {
+            var made=($"new-{++inserted}",channel,snippet.GetProperty("title").GetString()!,status.GetProperty("privacyStatus").GetString()!);
+            Created.Add(made);return Reply(200,Playlist(made));
+        }
+        string? Query(string name)=>request.RequestUri!.Query.TrimStart('?').Split('&').Where(p=>p.StartsWith(name+"=")).Select(p=>Uri.UnescapeDataString(p[(name.Length+1)..])).FirstOrDefault();
+        var id=post?snippet.GetProperty("playlistId").GetString():Query(items?"playlistId":"id");
+        var visible=Created.Where(p=>p.Id==id).ToList();
+        if(visible.Count>0&&HiddenReads>0){HiddenReads--;visible.Clear();}
+        if(!items)return Reply(200,new{items=visible.Select(Playlist)});
+        if(visible.Count==0)return Reply(404,new{error=new{code=404,message="missing",errors=new[]{new{reason="playlistNotFound",message="missing"}}}});
+        if(post)Items.Add((id!,snippet.GetProperty("resourceId").GetProperty("videoId").GetString()!));
+        return Reply(200,post?new{id="item"}:new{items=Items.Where(i=>i.Playlist==id&&i.Video==Query("videoId")).Select(i=>new{id="item",snippet=new{playlistId=i.Playlist,resourceId=new{videoId=i.Video}}})});
     }
     // Com mine=true responde o canal do token; com id, os canais pedidos.
     private static IEnumerable<string> Channels(Uri uri,string? own)
