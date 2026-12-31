@@ -42,7 +42,7 @@ A edição Linux tem as mesmas abas. As capturas das duas interfaces são gerada
 
 ## Instalação rápida
 
-A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.104 em 31/12/2026<!-- versao:fim -->). Cada release traz:
+A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.105 em 31/12/2026<!-- versao:fim -->). Cada release traz:
 
 | Asset | Para quem |
 | --- | --- |
@@ -66,6 +66,10 @@ Os motores externos FFmpeg e N_m3u8DL-RE (e o yt-dlp para YouTube e outros sites
 As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGELOG.md).
 
 <!-- novidades:inicio -->
+### 1.1.105 - 31/12/2026
+
+- Corrige a tabela de aulas, que ficava branca e ilegível no Windows enquanto a janela "Montar JSON com vídeos baixados" estava aberta ([#123](https://github.com/victoralecrim11/video-downloader-studio/pull/123))
+
 ### 1.1.104 - 31/12/2026
 
 - Melhora o aviso quando a pasta de destino foi renomeada ou movida: o Studio explica e já abre a escolha da pasta nova, sem perder a tabela ([#122](https://github.com/victoralecrim11/video-downloader-studio/pull/122))
@@ -84,11 +88,6 @@ As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGE
 
 - Adiciona a coluna Módulo à janela Detectar vídeos de uma página, preenchida pelo site quando possível e editável ([#119](https://github.com/victoralecrim11/video-downloader-studio/pull/119))
 - Adiciona Aplicar aos marcados e Numerar os módulos à detecção de vídeos, continuando a numeração da tabela ([#119](https://github.com/victoralecrim11/video-downloader-studio/pull/119))
-
-### 1.1.100 - 30/12/2026
-
-- Corrige o nome do curso anterior, que continuava no campo depois de limpar a tabela ([#118](https://github.com/victoralecrim11/video-downloader-studio/pull/118))
-- Corrige listas novas, que entravam com o nome e o módulo do curso anterior ([#118](https://github.com/victoralecrim11/video-downloader-studio/pull/118))
 <!-- novidades:fim -->
 
 ## Visualização das tabelas

@@ -2,6 +2,10 @@
 
 Versões publicadas do Video Downloader Studio, da mais nova para a mais antiga. Depois de cada release, o workflow **Changelog e README** acrescenta a versão aqui e atualiza o README. Números que faltam na sequência não tiveram release própria: as mudanças saíram na versão seguinte.
 
+## 1.1.105 - 31/12/2026
+
+- Corrige a tabela de aulas, que ficava branca e ilegível no Windows enquanto a janela "Montar JSON com vídeos baixados" estava aberta ([#123](https://github.com/victoralecrim11/video-downloader-studio/pull/123))
+
 ## 1.1.104 - 31/12/2026
 
 - Melhora o aviso quando a pasta de destino foi renomeada ou movida: o Studio explica e já abre a escolha da pasta nova, sem perder a tabela ([#122](https://github.com/victoralecrim11/video-downloader-studio/pull/122))
