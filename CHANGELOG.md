@@ -2,6 +2,10 @@
 
 Versões publicadas do Video Downloader Studio, da mais nova para a mais antiga. Depois de cada release, o workflow **Changelog e README** acrescenta a versão aqui e atualiza o README. Números que faltam na sequência não tiveram release própria: as mudanças saíram na versão seguinte.
 
+## 1.1.104 - 31/12/2026
+
+- Melhora o aviso quando a pasta de destino foi renomeada ou movida: o Studio explica e já abre a escolha da pasta nova, sem perder a tabela ([#122](https://github.com/victoralecrim11/video-downloader-studio/pull/122))
+
 ## 1.1.103 - 31/12/2026
 
 - Corrige a captura de cursos que contava cada aula como um módulo e repetia a lista de aulas ([#121](https://github.com/victoralecrim11/video-downloader-studio/pull/121))

@@ -42,7 +42,7 @@ A edição Linux tem as mesmas abas. As capturas das duas interfaces são gerada
 
 ## Instalação rápida
 
-A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.103 em 31/12/2026<!-- versao:fim -->). Cada release traz:
+A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.104 em 31/12/2026<!-- versao:fim -->). Cada release traz:
 
 | Asset | Para quem |
 | --- | --- |
@@ -66,6 +66,10 @@ Os motores externos FFmpeg e N_m3u8DL-RE (e o yt-dlp para YouTube e outros sites
 As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGELOG.md).
 
 <!-- novidades:inicio -->
+### 1.1.104 - 31/12/2026
+
+- Melhora o aviso quando a pasta de destino foi renomeada ou movida: o Studio explica e já abre a escolha da pasta nova, sem perder a tabela ([#122](https://github.com/victoralecrim11/video-downloader-studio/pull/122))
+
 ### 1.1.103 - 31/12/2026
 
 - Corrige a captura de cursos que contava cada aula como um módulo e repetia a lista de aulas ([#121](https://github.com/victoralecrim11/video-downloader-studio/pull/121))
@@ -85,15 +89,6 @@ As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGE
 
 - Corrige o nome do curso anterior, que continuava no campo depois de limpar a tabela ([#118](https://github.com/victoralecrim11/video-downloader-studio/pull/118))
 - Corrige listas novas, que entravam com o nome e o módulo do curso anterior ([#118](https://github.com/victoralecrim11/video-downloader-studio/pull/118))
-
-### 1.1.99 - 30/12/2026
-
-- Adiciona a escolha entre captura Manual e Automática à janela Detectar vídeos de uma página ([#116](https://github.com/victoralecrim11/video-downloader-studio/pull/116))
-- Adiciona Marcar todos, Remover marcados e ✕ por linha à janela Detectar vídeos de uma página, no Windows e no Linux ([#116](https://github.com/victoralecrim11/video-downloader-studio/pull/116))
-- Corrige vídeos que a extensão não detectava: MP4 grande, página que termina de carregar depois do vídeo e player com service worker (0.5.1) ([#116](https://github.com/victoralecrim11/video-downloader-studio/pull/116))
-- Adiciona à extensão os players incorporados do YouTube, Vimeo, Loom, Wistia e outros, para enviar ao Studio ([#116](https://github.com/victoralecrim11/video-downloader-studio/pull/116))
-- Corrige a captura de curso, que começava pela aula aberta: agora começa sempre pela primeira ([#116](https://github.com/victoralecrim11/video-downloader-studio/pull/116))
-- Melhora a captura de curso, que passa a ignorar PDFs, documentos e aulas só de texto ([#116](https://github.com/victoralecrim11/video-downloader-studio/pull/116))
 <!-- novidades:fim -->
 
 ## Visualização das tabelas
