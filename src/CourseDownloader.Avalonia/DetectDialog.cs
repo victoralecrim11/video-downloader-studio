@@ -51,7 +51,7 @@ internal sealed class DetectDialog : Window
         var b=new Button{Content=text,Height=40,MinHeight=0,MinWidth=width,Padding=new Thickness(16,8),FontWeight=FontWeight.SemiBold,Margin=new Thickness(0)};
         b.Classes.Add(color);return b;
     }
-    private static DataGridTextColumn Text(string header,string property,double weight)=>new(){Header=header,Binding=new Binding(property),IsReadOnly=true,Width=new DataGridLength(weight,DataGridLengthUnitType.Star)};
+    private static DataGridTextColumn Text(string header,string property,double weight,double minimum)=>new(){Header=header,Binding=new Binding(property),IsReadOnly=true,Width=new DataGridLength(weight,DataGridLengthUnitType.Star),MinWidth=minimum};
 
     public DetectDialog(Version version)
     {
@@ -81,8 +81,8 @@ internal sealed class DetectDialog : Window
         grid.Columns.Add(new DataGridTemplateColumn{Header="Usar",Width=new DataGridLength(76),CellTemplate=new FuncDataTemplate<DetectedVideo>((_,_)=>
             new CheckBox{HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center,
                 [!CheckBox.IsCheckedProperty]=new Binding(nameof(DetectedVideo.Marcado),BindingMode.TwoWay),[!IsEnabledProperty]=new Binding(nameof(DetectedVideo.Disponivel))})});
-        grid.Columns.Add(Text("Vídeo",nameof(DetectedVideo.Titulo),1));grid.Columns.Add(Text("Detalhes",nameof(DetectedVideo.Detalhes),1.1));
-        grid.Columns.Add(new DataGridTemplateColumn{Header="Módulo",Width=new DataGridLength(0.9,DataGridLengthUnitType.Star),CellTemplate=new FuncDataTemplate<DetectedVideo>((_,_)=>
+        grid.Columns.Add(Text("Vídeo",nameof(DetectedVideo.Titulo),1.5,230));grid.Columns.Add(Text("Detalhes",nameof(DetectedVideo.Detalhes),1,150));
+        grid.Columns.Add(new DataGridTemplateColumn{Header="Módulo",Width=new DataGridLength(1,DataGridLengthUnitType.Star),MinWidth=150,CellTemplate=new FuncDataTemplate<DetectedVideo>((_,_)=>
             new TextBox{MinHeight=0,Height=30,Padding=new Thickness(6,0),Margin=new Thickness(4,2),VerticalAlignment=VerticalAlignment.Center,VerticalContentAlignment=VerticalAlignment.Center,
                 [!TextBox.TextProperty]=new Binding(nameof(DetectedVideo.Modulo),BindingMode.TwoWay)})});
         grid.Columns.Add(new DataGridTemplateColumn{Width=new DataGridLength(52),CanUserResize=false,CellTemplate=new FuncDataTemplate<DetectedVideo>((_,_)=>{

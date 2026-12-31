@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.VisualTree;
 using CourseDownloader.Core;
 
 namespace CourseDownloader.AvaloniaDesktop;
@@ -74,6 +75,9 @@ internal static class WindowResize
         Require(window.CanResize&&double.IsPositiveInfinity(window.MaxWidth)&&double.IsPositiveInfinity(window.MaxHeight),"fixed size");
         Size(design.Width,design.Height);
         Require(host.Extent.Width<=host.Viewport.Width+0.6&&host.Extent.Height<=host.Viewport.Height+0.6,$"scrolls at the design size {design}: {host.Extent} in {host.Viewport}");
+        // Coluna que divide a largura não pode sumir quando as vizinhas crescem.
+        foreach(var column in window.GetVisualDescendants().OfType<DataGrid>().SelectMany(g=>g.Columns).Where(c=>c.Width.IsStar))
+            Require(column.MinWidth>=80,$"column without a readable minimum: {column.Header}");
         Size(420,300);
         Require(window.Bounds.Width<=421&&window.Bounds.Height<=301,$"cannot shrink: {window.Bounds}");
         Require(host.Extent.Width>host.Viewport.Width&&host.Extent.Height>host.Viewport.Height,$"content cut when small: {host.Extent} in {host.Viewport}");

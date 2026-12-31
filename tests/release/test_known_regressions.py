@@ -157,6 +157,14 @@ class KnownRegressions(unittest.TestCase):
             self.assertNotIn(fixed, source, f"Janela de tamanho fixo ({system})")
             self.assertGreaterEqual(source.count("WindowResize.Enable("), 6, system)
 
+    def test_star_columns_keep_a_readable_width(self):
+        # O nome da aula sumia na janela de detecção quando as colunas vizinhas ficavam largas.
+        for file in (ROOT / WPF).glob("*.xaml"):
+            for column in re.findall(r'<DataGrid\w*Column [^>]*?Width="[\d.]*\*"[^>]*>', file.read_text(encoding="utf-8-sig")):
+                self.assertRegex(column, r'MinWidth="\d{2,}"', f"Coluna sem largura mínima em {file.name}")
+        for folder in (WPF, LINUX):
+            self.assertIn("column without a readable minimum", text(folder))
+
     def test_capture(self):
         source = text(SCRAPER)
         for marker in CAPTURE:

@@ -1646,6 +1646,8 @@ public sealed partial class StudioWindow : Window
                     Require(boxes.All(b=>Math.Abs(b.Top-boxes[0].Top)<1&&Math.Abs(b.Height-boxes[0].Height)<1&&b.Right<=dialog.Bounds.Width-19&&b.Bottom<=dialog.Bounds.Height-19),"misaligned or clipped controls: "+string.Join(" | ",boxes));
                 }
                 Require(dialog.Grid.Bounds.Height>=MediaDetection.MinimumList,$"list collapsed at {width}x{height}: {dialog.Grid.Bounds}");
+                var video1=dialog.Grid.Columns.Single(c=>Equals(c.Header,"Vídeo"));
+                Require(dialog.Grid.Columns.All(c=>c.ActualWidth<=video1.ActualWidth)&&dialog.Grid.Columns.Sum(c=>c.ActualWidth)<=dialog.Grid.Bounds.Width+1,"table columns: "+string.Join(" | ",dialog.Grid.Columns.Select(c=>$"{c.Header} {c.ActualWidth:0}")));
                 var shots=Environment.GetEnvironmentVariable("COURSE_STUDIO_TEST_SCREENSHOTS");
                 if(!string.IsNullOrWhiteSpace(shots))
                 {
@@ -1653,6 +1655,13 @@ public sealed partial class StudioWindow : Window
                     using var bitmap=new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize((int)dialog.Bounds.Width,(int)dialog.Bounds.Height),new Vector(96,96));
                     bitmap.Render(dialog);bitmap.Save(Path.Combine(shots,$"linux-detect-{width:0}.png"));
                 }
+                // Colunas vizinhas alargadas e a do vídeo arrastada até o fim: o nome da aula continua legível.
+                var widths=dialog.Grid.Columns.Select(c=>c.Width).ToList();
+                foreach(var column in dialog.Grid.Columns.Where(c=>c.Width.IsStar))column.Width=new DataGridLength(column==video1?1:400);
+                dialog.UpdateLayout();
+                Require(video1.ActualWidth>=230,$"video name squeezed: {video1.ActualWidth}");
+                for(var i=0;i<widths.Count;i++)dialog.Grid.Columns[i].Width=widths[i];
+                dialog.UpdateLayout();
                 void Click(Button button){button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));Avalonia.Threading.Dispatcher.UIThread.RunJobs();dialog.UpdateLayout();}
                 Require(Equals(dialog.Mark.Content,CourseTracks.UnmarkAllLabel),"all marked not shown");
                 Click(dialog.Mark);Require(dialog.List.Marked.Count==0&&!dialog.RemoveMarked.IsEnabled,"unmark all");

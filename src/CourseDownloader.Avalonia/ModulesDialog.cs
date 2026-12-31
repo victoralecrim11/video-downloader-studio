@@ -46,7 +46,7 @@ internal sealed class ModulesDialog : Window
         prefix.Text=initialPrefix;number.Value=initialNumber;quantity.Value=initialQuantity;move.IsChecked=moveExisting;
         if(forUnion){move.IsVisible=false;apply.Content="Continuar";}
         preview.Columns.Add(new DataGridTextColumn{Header="Ordem",Binding=new Binding(nameof(Lesson.Ordem)),Width=new DataGridLength(65)});
-        preview.Columns.Add(new DataGridTextColumn{Header="Aula",Binding=new Binding(nameof(Lesson.Titulo)),Width=new DataGridLength(1,DataGridLengthUnitType.Star)});
+        preview.Columns.Add(new DataGridTextColumn{Header="Aula",Binding=new Binding(nameof(Lesson.Titulo)),Width=new DataGridLength(1,DataGridLengthUnitType.Star),MinWidth=160});
         preview.Columns.Add(new DataGridTextColumn{Header="Módulo",Binding=new Binding(nameof(Lesson.Modulo)),Width=new DataGridLength(160)});
         var select=Action("Selecionar todas","blue");var reset=Action("Restaurar original","amber");var cancel=Action("Cancelar","red");cancel.IsCancel=true;
         apply.IsDefault=true;apply.FontWeight=FontWeight.SemiBold;apply.Margin=new Thickness(0);

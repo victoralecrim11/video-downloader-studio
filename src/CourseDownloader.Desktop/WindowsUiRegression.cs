@@ -133,6 +133,14 @@ internal static class WindowsUiRegression
         Require(measured>0&&last.GetCellContent(grid.Items[0])!=null,"No table text measured.");
         Save(window,name);
     }
+    private static IEnumerable<DataGrid> Tables(DependencyObject parent)
+    {
+        foreach(var child in LogicalTreeHelper.GetChildren(parent).OfType<DependencyObject>())
+        {
+            if(child is DataGrid grid)yield return grid;
+            else foreach(var inner in Tables(child))yield return inner;
+        }
+    }
     /// <summary>Inteira no tamanho de projeto; bem menor, a janela aceita o tamanho e rola até o último canto; maior, o conteúdo acompanha.</summary>
     internal static void VerifyResize(Window window)
     {
@@ -143,6 +151,9 @@ internal static class WindowsUiRegression
         void Size(double width,double height){window.Width=width;window.Height=height;Layout(window);Layout(window);}
         Size(design.Width,design.Height);
         Require(host.ScrollableWidth<1&&host.ScrollableHeight<1,$"{window.Title} scrolls at its design size {design}: {host.ScrollableWidth} x {host.ScrollableHeight}");
+        // Coluna que divide a largura não pode sumir quando as vizinhas crescem.
+        foreach(var column in Tables(window).SelectMany(g=>g.Columns).Where(c=>c.Width.IsStar))
+            Require(column.MinWidth>=80,$"{window.Title}: column without a readable minimum: {column.Header}");
         Size(420,300);
         Require(window.ActualWidth<=421&&window.ActualHeight<=301,$"{window.Title} cannot shrink: {window.ActualWidth}x{window.ActualHeight}");
         Require(host.ScrollableWidth>0&&host.ScrollableHeight>0,$"{window.Title} cuts its content when small.");
@@ -218,6 +229,15 @@ internal static class WindowsUiRegression
                 Require(Math.Abs(Bounds(a).Top-Bounds(b).Top)<0.6&&Math.Abs(Bounds(a).Height-Bounds(b).Height)<0.6,$"Detect controls misaligned: {a} {Bounds(a)} / {b} {Bounds(b)}");
             Require(Bounds("RemoveButton").Right+8<=Bounds("CloseButton").Left,$"Detect buttons overlap at {width}x{height}: {Bounds("RemoveButton")} / {Bounds("CloseButton")}");
             Require(Bounds("VideoGrid").Height>=110,$"Detect list collapsed at {width}x{height}: {Bounds("VideoGrid")}");
+            var grid=(DataGrid)window.FindName("VideoGrid");var title=grid.Columns.Single(c=>Equals(c.Header,"Vídeo"));
+            string Widths()=>string.Join(" | ",grid.Columns.Select(c=>$"{c.Header} {c.ActualWidth:0}"));
+            Require(grid.Columns.All(c=>c.ActualWidth<=title.ActualWidth)&&grid.Columns.Sum(c=>c.ActualWidth)<=grid.ActualWidth+1,$"Detect table columns at {width}x{height}: {Widths()}");
+            // Colunas vizinhas alargadas e a do vídeo arrastada até o fim: o nome da aula continua legível.
+            var widths=grid.Columns.Select(c=>c.Width).ToList();
+            foreach(var column in grid.Columns.Where(c=>c.Width.IsStar))column.Width=new DataGridLength(column==title?1:400);
+            Layout(window);Require(title.ActualWidth>=230,$"Detect: video name squeezed: {Widths()}");
+            for(var i=0;i<widths.Count;i++)grid.Columns[i].Width=widths[i];
+            Layout(window);
             Require(headerScroll.ScrollableHeight<1,$"Detect fields scroll at {width}x{height}: {headerScroll.ScrollableHeight:0} hidden.");
             Require(!((Button)window.FindName("AddButton")).IsEnabled,"Add enabled without an open page.");
             Save(window,$"detect-{width:0}x{height:0}-{(dark?"dark":"light")}");
