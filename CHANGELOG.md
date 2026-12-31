@@ -2,6 +2,13 @@
 
 Versões publicadas do Video Downloader Studio, da mais nova para a mais antiga. Depois de cada release, o workflow **Changelog e README** acrescenta a versão aqui e atualiza o README. Números que faltam na sequência não tiveram release própria: as mudanças saíram na versão seguinte.
 
+## 1.1.109 - 31/12/2026
+
+- Corrige a publicação automática de versões, que parava quando o GitHub não listava um build já aprovado ([#127](https://github.com/victoralecrim11/video-downloader-studio/pull/127))
+- Adiciona um filtro pela situação do arquivo (em dúvida, sem arquivo, com arquivo) em Montar JSON com vídeos já baixados. ([#126](https://github.com/victoralecrim11/video-downloader-studio/pull/126))
+- Corrige o texto cortado da quantidade de dúvidas de cada módulo. ([#126](https://github.com/victoralecrim11/video-downloader-studio/pull/126))
+- Detectar vídeos de uma página lê antes os módulos do curso, mostra quantas aulas cada um tem, atribui cada vídeo por essa lista e avisa quando a página não informa os módulos ([#125](https://github.com/victoralecrim11/video-downloader-studio/pull/125))
+
 ## 1.1.106 - 31/12/2026
 
 - Corrige a coluna Vídeo da janela Detectar vídeos de uma página, que podia encolher até esconder o nome da aula ([#124](https://github.com/victoralecrim11/video-downloader-studio/pull/124))
