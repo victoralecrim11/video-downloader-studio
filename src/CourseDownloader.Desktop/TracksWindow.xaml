@@ -39,9 +39,9 @@
         <DataGrid x:Name="TrackGrid" SelectionMode="Single" SelectionChanged="TrackSelected" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" CanUserSortColumns="False" CanUserReorderColumns="False" HeadersVisibility="Column" Background="{DynamicResource StudioSurface}" RowBackground="{DynamicResource StudioSurface}" AlternatingRowBackground="{DynamicResource StudioAlternate}" Foreground="{DynamicResource StudioText}" BorderBrush="{DynamicResource StudioBorder}" HorizontalGridLinesBrush="{DynamicResource StudioBorder}" VerticalGridLinesBrush="{DynamicResource StudioBorder}" AutomationProperties.Name="Trilhas">
           <DataGrid.Columns>
             <DataGridTemplateColumn Header="Usar" Width="56"><DataGridTemplateColumn.CellTemplate><DataTemplate><CheckBox IsChecked="{Binding Marcada, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center" VerticalAlignment="Center" AutomationProperties.Name="{Binding Nome}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
-            <DataGridTextColumn Header="Ordem" Binding="{Binding PosicaoTexto, Mode=OneWay}" IsReadOnly="True" Width="70"/>
-            <DataGridTextColumn Header="Módulo" Binding="{Binding Nome, Mode=OneWay}" IsReadOnly="True" Width="*" MinWidth="80"/>
-            <DataGridTextColumn Header="Vídeos" Binding="{Binding Resumo, Mode=OneWay}" IsReadOnly="True" Width="108"/>
+            <DataGridTextColumn ElementStyle="{StaticResource GridCellText}" Header="Ordem" Binding="{Binding PosicaoTexto, Mode=OneWay}" IsReadOnly="True" Width="70"/>
+            <DataGridTextColumn ElementStyle="{StaticResource GridCellText}" Header="Módulo" Binding="{Binding Nome, Mode=OneWay}" IsReadOnly="True" Width="*" MinWidth="80"/>
+            <DataGridTextColumn ElementStyle="{StaticResource GridCellText}" Header="Vídeos" Binding="{Binding Resumo, Mode=OneWay}" IsReadOnly="True" Width="108"/>
           </DataGrid.Columns>
         </DataGrid>
       </DockPanel>
@@ -49,11 +49,11 @@
         <TextBlock DockPanel.Dock="Top" Foreground="{DynamicResource StudioText}" Text="2. Confira o arquivo de cada aula" FontWeight="SemiBold" Margin="0,0,0,6"/>
         <DataGrid x:Name="LessonGrid" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" CanUserSortColumns="False" CanUserReorderColumns="False" HeadersVisibility="Column" Background="{DynamicResource StudioSurface}" RowBackground="{DynamicResource StudioSurface}" AlternatingRowBackground="{DynamicResource StudioAlternate}" Foreground="{DynamicResource StudioText}" BorderBrush="{DynamicResource StudioBorder}" HorizontalGridLinesBrush="{DynamicResource StudioBorder}" VerticalGridLinesBrush="{DynamicResource StudioBorder}" AutomationProperties.Name="Aulas">
           <DataGrid.Columns>
-            <DataGridTextColumn Header="Módulo" Binding="{Binding Trilha, Mode=OneWay}" IsReadOnly="True" Width="*" MinWidth="80"/>
-            <DataGridTextColumn Header="Aula no site" Binding="{Binding Titulo, Mode=OneWay}" IsReadOnly="True" Width="1.4*"/>
-            <DataGridTextColumn Header="Duração" Binding="{Binding Duracao, Mode=OneWay}" IsReadOnly="True" Width="92"/>
-            <DataGridTemplateColumn Header="Arquivo" Width="1.6*"><DataGridTemplateColumn.CellTemplate><DataTemplate><ComboBox ItemsSource="{Binding Options}" SelectedItem="{Binding Selected, UpdateSourceTrigger=PropertyChanged}" DisplayMemberPath="Text" ToolTip="{Binding Selected.Text}" AutomationProperties.Name="{Binding Titulo}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
-            <DataGridTextColumn Header="Situação" Binding="{Binding Situacao, Mode=OneWay}" IsReadOnly="True" Width="1.6*"/>
+            <DataGridTextColumn ElementStyle="{StaticResource GridCellText}" Header="Módulo" Binding="{Binding Trilha, Mode=OneWay}" IsReadOnly="True" Width="*" MinWidth="80"/>
+            <DataGridTextColumn ElementStyle="{StaticResource GridCellText}" Header="Aula no site" Binding="{Binding Titulo, Mode=OneWay}" IsReadOnly="True" Width="1.4*" MinWidth="120"/>
+            <DataGridTextColumn ElementStyle="{StaticResource GridCellText}" Header="Duração" Binding="{Binding Duracao, Mode=OneWay}" IsReadOnly="True" Width="92"/>
+            <DataGridTemplateColumn Header="Arquivo" Width="1.6*" MinWidth="110"><DataGridTemplateColumn.CellTemplate><DataTemplate><ComboBox ItemsSource="{Binding Options}" SelectedItem="{Binding Selected, UpdateSourceTrigger=PropertyChanged}" DisplayMemberPath="Text" ToolTip="{Binding Selected.Text}" AutomationProperties.Name="{Binding Titulo}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+            <DataGridTextColumn ElementStyle="{StaticResource GridCellText}" Header="Situação" Binding="{Binding Situacao, Mode=OneWay}" IsReadOnly="True" Width="1.6*" MinWidth="80"/>
           </DataGrid.Columns>
         </DataGrid>
       </DockPanel>

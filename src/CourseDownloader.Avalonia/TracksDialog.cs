@@ -56,7 +56,7 @@ internal sealed class TracksDialog : Window
         var field=new StackPanel{Spacing=4,Children={new TextBlock{Text=label,FontWeight=FontWeight.SemiBold},input}};
         Avalonia.Controls.Grid.SetColumn(field,column);return field;
     }
-    private static DataGridTextColumn Text(string header,string property,DataGridLength width)=>new(){Header=header,Binding=new Binding(property),IsReadOnly=true,Width=width};
+    private static DataGridTextColumn Text(string header,string property,DataGridLength width,double minimum=0)=>new(){Header=header,Binding=new Binding(property),IsReadOnly=true,Width=width,MinWidth=minimum};
     private static DataGridLength Star(double weight)=>new(weight,DataGridLengthUnitType.Star);
 
     public TracksDialog(Version version,string folder,IReadOnlyList<LocalVideo> videos,string? cache=null)
@@ -77,17 +77,17 @@ internal sealed class TracksDialog : Window
         trackGrid.Columns.Add(new DataGridTemplateColumn{Header="Usar",Width=new DataGridLength(76),CellTemplate=new FuncDataTemplate<TrackChoice>((_,_)=>
             new CheckBox{HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center,[!CheckBox.IsCheckedProperty]=new Binding(nameof(TrackChoice.Marcada),BindingMode.TwoWay)})});
         trackGrid.Columns.Add(Text("Ordem",nameof(TrackChoice.PosicaoTexto),new DataGridLength(82)));
-        trackGrid.Columns.Add(Text("Módulo",nameof(TrackChoice.Nome),Star(1)));
+        trackGrid.Columns.Add(Text("Módulo",nameof(TrackChoice.Nome),Star(1),110));
         trackGrid.Columns.Add(Text("Vídeos",nameof(TrackChoice.Resumo),new DataGridLength(140)));
-        lessonGrid.Columns.Add(Text("Módulo",nameof(TrackLesson.Trilha),Star(1)));
-        lessonGrid.Columns.Add(Text("Aula no site",nameof(TrackLesson.Titulo),Star(1.4)));
+        lessonGrid.Columns.Add(Text("Módulo",nameof(TrackLesson.Trilha),Star(1),80));
+        lessonGrid.Columns.Add(Text("Aula no site",nameof(TrackLesson.Titulo),Star(1.4),120));
         lessonGrid.Columns.Add(Text("Duração",nameof(TrackLesson.Duracao),new DataGridLength(96)));
-        lessonGrid.Columns.Add(new DataGridTemplateColumn{Header="Arquivo",Width=Star(1.6),CellTemplate=new FuncDataTemplate<TrackLesson>((_,_)=>
+        lessonGrid.Columns.Add(new DataGridTemplateColumn{Header="Arquivo",Width=Star(1.6),MinWidth=110,CellTemplate=new FuncDataTemplate<TrackLesson>((_,_)=>
             new ComboBox{HorizontalAlignment=HorizontalAlignment.Stretch,MinHeight=28,Padding=new Thickness(8,3),PlaceholderText="Escolha o arquivo",
                 ItemTemplate=new FuncDataTemplate<TrackOption>((option,_)=>new TextBlock{Text=option?.Text}),
                 [!ItemsControl.ItemsSourceProperty]=new Binding(nameof(TrackLesson.Options)),
                 [!Avalonia.Controls.Primitives.SelectingItemsControl.SelectedItemProperty]=new Binding(nameof(TrackLesson.Selected),BindingMode.TwoWay)})});
-        lessonGrid.Columns.Add(Text("Situação",nameof(TrackLesson.Situacao),Star(1.6)));
+        lessonGrid.Columns.Add(Text("Situação",nameof(TrackLesson.Situacao),Star(1.6),80));
 
         var tools=new DockPanel{Margin=new Thickness(0,6),Children={showAll,search}};DockPanel.SetDock(showAll,Dock.Right);
         var moves=new WrapPanel{Children={all,up,down}};all.Margin=up.Margin=new Thickness(0,8,8,0);down.Margin=new Thickness(0,8,0,0);
