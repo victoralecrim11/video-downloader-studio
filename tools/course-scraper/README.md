@@ -34,7 +34,8 @@ O Studio usa este scraper no botão **Capturar curso pelo navegador**: roda `nod
 | `permissao` | `nome` (navegador aberto que vai pedir sua permissão) |
 | `navegador` | `nome`, `aberto` (`true`: usa o que já estava aberto), `motivo` (por que abriu a janela própria) |
 | `modulo` | `nome`, `aulas`, `pagina` (uma por página do curso) |
-| `lista` | `curso`, `aulas`, `paginas` |
+| `lendo` | Lendo os módulos do curso na página aberta (com `--detectar`) |
+| `lista` | `curso`, `aulas`, `paginas`, `modulos`, `detalhe` (`nome` e `aulas` de cada módulo, na ordem; vazio quando a página não informa os módulos) |
 | `inicio` | `total` (aulas a capturar) |
 | `aula` | `atual`, `total`, `ordem`, `titulo`, `ok`, `erro`, `aviso` |
 | `trilhas` | `total` (trilhas a ler, com `--catalogo`), `catalogo` (trilhas no catálogo) |
@@ -141,6 +142,8 @@ node course-scraper.js "https://site.com/pagina" --detectar
 ```
 
 Abre a página e lista cada vídeo que ela carregar (HLS, DASH, arquivo direto ou player incorporado). Digite `usar 1,3` para gravar o JSON só com esses ou `usar 1,3 720` para limitar a qualidade a 720p. Para definir módulos, acrescente um JSON com os números da lista: `usar 1,3 720 {"1":"Fundamentos"}`. É o que o botão **Detectar vídeos de uma página** do Studio usa: ele escreve a mesma linha na entrada do processo, e fechar a entrada cancela.
+
+Quando a página aberta mostra a lista de aulas, ele lê antes todos os módulos do curso (abrindo as seções recolhidas) e atribui cada vídeo por essa lista, pelo endereço ou pelo título da aula. Sem módulos na página, ou com o mesmo título em módulos diferentes e sem endereço próprio, o módulo fica vazio. Em curso com um módulo por página, a leitura manual conhece os módulos das páginas por onde você passar; a automática percorre todos.
 
 Com `--detectar --automatico`, em vez de esperar o seu play, ele percorre a lista de aulas da página como na captura de cursos, em várias abas, e acrescenta cada vídeo à lista. A escolha vale a qualquer momento; feita antes do fim, encerra a leitura. Precisa de uma página com lista de aulas.
 

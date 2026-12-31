@@ -100,6 +100,17 @@ test("buildManifest deixa de fora aulas sem link e mantém a ordem", () => {
   assert.deepEqual(m.aulas[0].cabecalhos, { Referer: "https://p/" });
 });
 
+test("moduleSummary e moduleOfLesson: aulas de cada módulo e atribuição sem chute", () => {
+  const lessons = [["Começo", "Introdução", "https://x/c/1"], ["Começo", "Prática", "https://x/c/2"], ["Final", "Introdução", "https://x/c/3"], ["", "Bônus", "https://x/c/4"]]
+    .map(([modulo, titulo, link]) => ({ modulo, titulo, link }));
+  assert.deepEqual(cs.moduleSummary(lessons), [{ nome: "Começo", aulas: 2 }, { nome: "Final", aulas: 1 }]);
+  assert.deepEqual(["https://x/c/3#video", "https://x/c/1", "https://x/c/4"].map((u) => cs.moduleOfLesson(lessons, u, "Introdução")), ["Final", "Começo", ""]);
+  const plain = lessons.map(({ modulo, titulo }) => ({ modulo, titulo }));
+  assert.equal(cs.moduleOfLesson(plain, "https://x/c/2", "PRÁTICA"), "Começo");
+  assert.equal(cs.moduleOfLesson(plain, "https://x/c/3", "Introdução"), ""); // o mesmo título em dois módulos: não inventa
+  assert.equal(cs.moduleOfLesson(plain, "https://x/c/9", ""), "");
+});
+
 test("cleanModules: sem subpasta para título genérico ou módulo único", () => {
   const one = cs.cleanModules([{ modulo: "Conteúdo" }, { modulo: "Conteúdo" }]);
   assert.deepEqual(one.map((l) => l.modulo), ["", ""]);
@@ -1115,6 +1126,51 @@ test("ponta a ponta: detectar vídeos de uma página e gravar só os escolhidos"
   assert.ok(!fs.existsSync(out));
 });
 
+test("ponta a ponta: detecção manual lê os módulos do curso antes de atribuir as aulas", { skip: !hasPlaywright() && "playwright-core não instalado" }, async (t) => {
+  // Só o módulo da aula aberta aparece; o título "Introdução" se repete nos três módulos.
+  const modules = [["Primeiros acordes", 3], ["Ritmo", 4], ["Repertório", 2]];
+  let id = 0;
+  const course = modules.map(([name, n]) => ({ name, lessons: Array.from({ length: n }, (_, i) => ({ id: ++id, title: i ? `Tema ${id}` : "Introdução" })) }));
+  const site = await listen((req, res) => {
+    const [, , kind, , n] = req.url.split("?")[0].split("/");
+    if (/m3u8/.test(req.url)) { res.setHeader("Content-Type", "application/vnd.apple.mpegurl"); return res.end(VOD); }
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    const row = (l) => `<a href="/curso/${kind}/aula/${l.id}"><span>${l.title}</span><span>00:0${l.id}:00</span></a>`;
+    const all = course.flatMap((m) => m.lessons), open = all.find((l) => l.id === +n);
+    if (!open) { res.statusCode = 404; return res.end(); }
+    const menu = kind === "semmodulos" ? all.map(row).join("") : course.map((m) => { const here = m.lessons.includes(open), rows = m.lessons.map(row).join("");
+      return `<div><button aria-expanded="${here}">${m.name}<span>${m.lessons.length} aulas</span></button><div data-html='${rows}'>${here ? rows : ""}</div></div>`; }).join("");
+    return res.end(`<!doctype html><title>${open.title} | Violão | Escola</title><style>span { display: block }</style><main><h1>${open.title}</h1><video width="640" height="360"></video></main><aside><h2>Conteúdo do curso</h2>${menu}</aside>
+      <script>for (const b of document.querySelectorAll("button")) b.onclick = () => { const on = b.getAttribute("aria-expanded") !== "true"; for (const o of document.querySelectorAll("button")) { o.setAttribute("aria-expanded", o === b && on); o.nextElementSibling.innerHTML = o === b && on ? o.nextElementSibling.dataset.html : ""; } };
+      fetch("/v${n}/v.m3u8"); if (${kind === "sanfona" && +n === 4}) setTimeout(() => location = "/curso/sanfona/aula/8", 9000)</script>`);
+  });
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "detectar-modulos-"));
+  t.after(() => { site.close(); fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 }); });
+  const start = (kind) => {
+    const out = path.join(tmp, kind + ".json");
+    const args = [path.join(__dirname, "course-scraper.js"), `http://127.0.0.1:${site.address().port}/curso/${kind}/aula/4`, "--detectar", "--headless", "--eventos", "--parar-pela-entrada", "--saida", out, "--perfil", path.join(tmp, kind)];
+    if (chromium) args.push("--navegador", "chromium", "--executavel", chromium);
+    const child = spawn(process.execPath, args), events = [];
+    let text = "";
+    child.stdout.setEncoding("utf8").on("data", (d) => {
+      const lines = (text += d).split("\n"); text = lines.pop();
+      for (const l of lines) if (l.startsWith(cs.EVENT_PREFIX)) events.push(JSON.parse(l.slice(cs.EVENT_PREFIX.length)));
+    });
+    t.after(() => child.kill());
+    return { child, events, out, exit: new Promise((r) => child.on("exit", r)), items: () => events.filter((e) => e.tipo === "midias").at(-1)?.itens || [], lists: () => events.filter((e) => e.tipo === "lista") };
+  };
+  const wait = async (check, what) => { for (let i = 0; i < 150 && !check(); i++) await new Promise((r) => setTimeout(r, 200)); assert.ok(check(), "tempo esgotado: " + what()); };
+  const known = start("sanfona"), plain = start("semmodulos");
+  await wait(() => known.items().length === 2 && known.items().every((m) => m.modulo), () => JSON.stringify(known.events));
+  assert.deepEqual(known.items().map((m) => m.modulo), ["Ritmo", "Repertório"]);
+  assert.deepEqual(known.lists().map((e) => [e.aulas, e.modulos, e.detalhe]), [[9, 3, modules.map(([nome, aulas]) => ({ nome, aulas }))]]); // lida uma vez só
+  await wait(() => plain.lists().length && plain.items().length, () => JSON.stringify(plain.events));
+  assert.deepEqual([plain.lists()[0].aulas, plain.lists()[0].detalhe, plain.items()[0].modulo], [9, [], ""]); // sem módulos na página: nada é repetido
+  known.child.stdin.write("usar 1,2\n"); plain.child.stdin.end();
+  assert.deepEqual([await known.exit, await plain.exit], [0, 130]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(known.out, "utf8")).aulas.map((a) => a.modulo), ["Ritmo", "Repertório"]);
+});
+
 test("ponta a ponta: detecção automática percorre as aulas e grava só as escolhidas", { skip: !hasPlaywright() && "playwright-core não instalado" }, async (t) => {
   const names = ["Abertura", "Prática", "Leitura", "Revisão", "Encerramento"];
   const site = await listen((req, res) => {
@@ -1154,6 +1210,9 @@ test("ponta a ponta: detecção automática percorre as aulas e grava só as esc
   assert.deepEqual(all.events.find((e) => e.tipo === "pronto"), { tipo: "pronto", ok: 4, total: 4 });
   assert.ok(!JSON.stringify(all.events).includes("expires="));
   assert.deepEqual(all.items().map((m) => m.modulo), ["Começo", "Começo", "Final", "Final"]);
+  const listed = all.events.findIndex((e) => e.tipo === "lista"); // os módulos vêm antes do primeiro vídeo
+  assert.ok(listed >= 0 && listed < all.events.findIndex((e) => e.tipo === "midias"));
+  assert.deepEqual(all.events[listed].detalhe, [{ nome: "Começo", aulas: 3 }, { nome: "Final", aulas: 2 }]);
   all.child.stdin.write('usar 5,2 480 {"5":"Fim"}\n');
   assert.equal(await all.exit, 0);
   const saved = all.read();

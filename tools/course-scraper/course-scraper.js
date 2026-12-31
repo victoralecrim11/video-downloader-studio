@@ -260,6 +260,22 @@ function cleanModules(lessons, keep = true) {
   return lessons;
 }
 
+/** Módulos do curso, na ordem, com o número de aulas de cada um. */
+function moduleSummary(lessons) {
+  const count = new Map();
+  for (const l of lessons) if (l.modulo) count.set(l.modulo, (count.get(l.modulo) || 0) + 1);
+  return [...count].map(([nome, aulas]) => ({ nome, aulas }));
+}
+
+/** Módulo da aula aberta: pelo endereço ou, sem ele, pelo título. Título repetido em módulos diferentes não decide: "". */
+function moduleOfLesson(lessons, url, title) {
+  const here = String(url || "").split("#")[0], name = normalizeTitle(title);
+  const linked = lessons.filter((l) => l.link && l.link.split("#")[0] === here), named = name ? lessons.filter((l) => normalizeTitle(l.titulo) === name) : [];
+  const both = linked.filter((l) => named.includes(l));
+  const modules = new Set((both.length ? both : linked.length ? linked : named).map((l) => l.modulo || ""));
+  return modules.size === 1 ? [...modules][0] : "";
+}
+
 function safeFileName(value) {
   const name = String(value || "").replace(/[\x00-\x1f<>:"/\\|?*]/g, "_").trim().replace(/\.+$/, "");
   return (name || "curso").slice(0, 100);
@@ -1699,9 +1715,10 @@ async function run(opts) {
       modulo: pages.length > 1 ? p.modulo || lesson.modulo : lesson.modulo })));
     const modulos = moduleNames(pages).length;
     log(`Curso: ${course} | ${lessons.length} aulas e ${modulos} módulo(s) encontrados em ${pages.length} página(s) (${pages[0].listing.source})`);
-    emit({ tipo: "lista", curso: course, aulas: lessons.length, paginas: pages.length, modulos });
     lessons.forEach((lesson, i) => { lesson.ordem = i + 1; });
-    cleanModules(lessons, !opts.semModulos);
+    const detalhe = moduleSummary(cleanModules(lessons));
+    emit({ tipo: "lista", curso: course, aulas: lessons.length, paginas: pages.length, modulos, detalhe });
+    if (opts.semModulos) cleanModules(lessons, false);
     const pad = (n) => String(n).padStart(3, "0");
     if (opts.somenteLista) {
       for (const l of lessons) log(`${pad(l.ordem)}  ${(l.modulo || l.nivel || "-").slice(0, 30).padEnd(30)}  ${(l.duracao || "").padStart(8)}  ${l.titulo}`);
@@ -1883,15 +1900,83 @@ async function runAutomatic(opts, course, captureLessons, finish) {
 
 /** Módulo da aula aberta, quando a página mostra a lista de aulas dividida em módulos; senão, "". */
 async function moduleOnPage(tab, opts, title) {
-  try {
-    const lessons = cleanModules((await evaluateList(tab, opts)).aulas || []), here = tab.url().split("#")[0];
-    return (lessons.find((l) => l.link && l.link.split("#")[0] === here) || lessons.find((l) => title && normalizeTitle(l.titulo) === normalizeTitle(title)))?.modulo || "";
-  } catch { return ""; }
+  try { return moduleOfLesson(cleanModules((await evaluateList(tab, opts)).aulas || []), tab.url(), title); } catch { return ""; }
+}
+
+/**
+ * Lista de módulos do curso na detecção manual: quando uma página aberta mostra a lista de aulas, lê todos os módulos uma vez
+ * e depois atribui cada vídeo por ela. Curso com um módulo por página: junta os das páginas por onde você passar.
+ */
+function courseReader(opts) {
+  const pages = [], tabs = new Map(), shown = new Map(); // shown: endereço -> página lida com a lista que ele mostra
+  let memo = new Map(), busy = false;
+  const lessonsOf = (page) => {
+    if (!memo.has(page)) {
+      const course = pages.filter((p) => p === page || inCourse(p.url, page.url));
+      memo.set(page, cleanModules(course.flatMap((p) => p.listing.aulas.map((l) => ({ ...l, modulo: course.length > 1 ? p.modulo || l.modulo : l.modulo })))));
+    }
+    return memo.get(page);
+  };
+  const tell = (page) => {
+    const aulas = page ? lessonsOf(page) : [], detalhe = moduleSummary(aulas);
+    emit({ tipo: "lista", curso: page ? courseFromTitle(page.listing.title) : "", aulas: aulas.length, paginas: pages.length, modulos: detalhe.length, detalhe });
+  };
+  const knownPage = (listing) => {
+    const mine = lessonIds(listing.aulas || []).ids;
+    return mine.length ? pages.find((p) => p.listing.aulas.length >= mine.length && overlap(lessonIds(p.listing.aulas).ids, mine) >= 0.8) : null;
+  };
+  const read = async (tab) => {
+    const url = tab.url().split("#")[0];
+    let state = tabs.get(tab);
+    if (!state || state.url !== url) tabs.set(tab, state = { url, tries: 0, size: "", failures: 0, done: false });
+    if (state.done || !/^https?:/.test(url)) return;
+    if (++state.tries > 40 && state.tries % 10) return; // página sem lista de aulas: olha só de vez em quando
+    const listing = await evaluateList(tab, opts), lessons = (listing.aulas || []).length;
+    const known = knownPage(listing);
+    if (known) { shown.set(url, known); state.done = true; return; }
+    const sections = opts.seletorAulas ? [] : await evaluateList(tab, opts, "sections");
+    if (lessons < 2 && sections.length < 2) return;
+    const size = `${lessons}|${sections.length}`;
+    if (size !== state.size) { state.size = size; return; } // a lista ainda está aparecendo
+    emit({ tipo: "lendo" });
+    try {
+      const added = await addPage(tab, opts, pages);
+      memo = new Map();
+      const mine = lessonIds(listing.aulas || []).ids;
+      const page = added ? pages[pages.length - 1] : pages.find((p) => overlap(lessonIds(p.listing.aulas).ids, mine) >= 0.8);
+      for (const [address, old] of shown) if (!pages.includes(old)) shown.set(address, page); // trocada por uma lista mais completa
+      if (tab.url().split("#")[0] !== url || !page) throw new Error("a página mudou durante a leitura");
+      const open = sections.find((s) => s.expanded);
+      if (open) await evaluateList(tab, opts, "expand", { label: open.label }); // deixa aberta a seção em que você estava
+      shown.set(url, page);
+      state.done = true;
+      tell(page);
+    } catch (error) {
+      if (++state.failures >= 3) { state.done = true; tell(pages[pages.length - 1]); }
+      throw error;
+    }
+  };
+  return {
+    /** Uma passada pelas abas, sem segurar a detecção. */
+    step(open) {
+      if (busy) return;
+      busy = true;
+      (async () => { for (const tab of open) if (!tab.isClosed()) try { await read(tab); } catch { /* navegando: tenta de novo na próxima */ } })()
+        .finally(() => { busy = false; });
+    },
+    /** Módulo do vídeo pela lista lida, ou null se ela ainda não diz nada sobre esta página. */
+    moduleOf(url, title) {
+      const here = url.split("#")[0], page = shown.get(here);
+      if (page) return moduleOfLesson(lessonsOf(page), here, title);
+      const owner = pages.find((p) => p.listing.aulas.some((l) => l.link && l.link.split("#")[0] === here));
+      return owner ? moduleOfLesson(lessonsOf(owner), here, "") : null;
+    },
+  };
 }
 
 /** Você navega e reproduz; o Studio lista os vídeos que a página pedir e grava só os escolhidos. */
 async function runDetect(opts, page, source, capture) {
-  const items = [], tabs = new Set([page]);
+  const items = [], tabs = new Set([page]), course = courseReader(opts);
   let shown = "", closed = false, nextDrm = 0;
   if (source === page) page.on("popup", (tab) => { tabs.add(tab); capture.listen(tab); }); // link que abre em outra aba
   else source.on("page", (tab) => tabs.add(tab));
@@ -1914,7 +1999,7 @@ async function runDetect(opts, page, source, capture) {
     let title = "", name = "";
     try { title = (await heading(tab)) || courseFromTitle(await tab.title()); } catch { /* aba trocando de página */ }
     try { name = decodeURIComponent(new URL(fields.url).pathname.split("/").pop()).replace(/\.\w+$/, ""); } catch { /* sem nome */ }
-    items.push({ ...fields, id: items.length + 1, titulo: (title || name || "Vídeo").replace(/\s+/g, " ").slice(0, 200), candidate: c, tab, frame, modulo: await moduleOnPage(tab, opts, title),
+    items.push({ ...fields, id: items.length + 1, titulo: (title || name || "Vídeo").replace(/\s+/g, " ").slice(0, 200), candidate: c, tab, frame, pagina: tab.url(), cabecalho: title, modulo: await moduleOnPage(tab, opts, title),
       embed: !!c.embed, playlist: isPlaylist(c), player: frame ? embedSource(frame.url())?.url : null, info: null, drm: false });
   };
   const scan = async () => {
@@ -1935,13 +2020,14 @@ async function runDetect(opts, page, source, capture) {
       }
     }
   };
+  const moduleOf = (item) => course.moduleOf(item.pagina, item.cabecalho) ?? item.modulo;
   const list = () => visibleMedia(items).map((item) => {
     const child = item.info?.master && items.find((i) => i.info && !i.info.master && item.info.variantes.some((v) => sameMediaPath(v.url, i.url)));
     const info = child ? { ...item.info, duracao: child.info.duracao, aoVivo: child.info.aoVivo, drm: item.info.drm || child.info.drm } : item.info;
     const size = item.candidate.response?.headers() || {};
     return { id: item.id, titulo: item.titulo, formato: item.embed ? "player" : item.tipo, site: new URL(item.url).hostname, alturas: info?.alturas || [],
       duracao: info?.duracao && !info.aoVivo ? clock(info.duracao) : "", aoVivo: !!info?.aoVivo, drm: item.drm || !!info?.drm,
-      bytes: item.tipo === "video" ? +(/\/(\d+)$/.exec(size["content-range"] || "") || [])[1] || +size["content-length"] || 0 : 0, modulo: item.modulo };
+      bytes: item.tipo === "video" ? +(/\/(\d+)$/.exec(size["content-range"] || "") || [])[1] || +size["content-length"] || 0 : 0, modulo: moduleOf(item) };
   });
   const show = () => {
     const found = list(), text = JSON.stringify(found);
@@ -1961,7 +2047,7 @@ async function runDetect(opts, page, source, capture) {
         if (!visibleMedia(items).length) { log("O navegador foi fechado antes de aparecer um vídeo."); return 5; }
         emit({ tipo: "fechado" });
         log("O navegador foi fechado. Você ainda pode escolher os vídeos da lista.");
-      } else { await scan(); show(); }
+      } else { course.step([...tabs]); await scan(); show(); }
     }
     const line = commands.shift();
     if (line === undefined) { await sleep(300); continue; }
@@ -1971,7 +2057,7 @@ async function runDetect(opts, page, source, capture) {
     const chosen = choice.ids.filter((id) => allowed.has(id)).map((id) => items.find((i) => i.id === id));
     if (!chosen.length) { log("Nenhum desses números pode ser baixado."); if (eventsOn) return 4; continue; }
     const shownNow = list();
-    saveChosen(opts, opts.curso, chosen.map((item) => ({ ...item, duracao: shownNow.find((m) => m.id === item.id).duracao })), choice);
+    saveChosen(opts, opts.curso, chosen.map((item) => ({ ...item, modulo: moduleOf(item), duracao: shownNow.find((m) => m.id === item.id).duracao })), choice);
     return 0;
   }
 }
@@ -2084,7 +2170,7 @@ async function main(argv = process.argv.slice(2)) {
 
 module.exports = {
   mediaKind, directKind, embedSource, sameMediaPath, isMasterPlaylist, hasDrm, pickHeaders, cookieHeader, tokenExpiry, normalizeTitle,
-  courseFromTitle, parseRange, buildManifest, cleanModules, isListedLesson, lessonIds, overlap, isLessonPage, moduleNames, safeFileName, parseCli, main, EVENT_PREFIX, pageModule, sameCourse, moduleKey, orderModules, menuOrder,
+  courseFromTitle, parseRange, buildManifest, cleanModules, isListedLesson, lessonIds, overlap, isLessonPage, moduleNames, moduleSummary, moduleOfLesson, safeFileName, parseCli, main, EVENT_PREFIX, pageModule, sameCourse, moduleKey, orderModules, menuOrder,
   trackName, filterCards, userDataDir, activePort, openBrowsers, sameSite, tabRank, claim, release, othersCapturing, freeProfile, courseModules, repeatedMedia, browserExecutable, defaultProfile, supportsOpenBrowser,
   playlistInfo, pickQuality, visibleMedia, parseChoice,
 };

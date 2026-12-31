@@ -88,6 +88,7 @@ SCREENS = [
     ("Fila escondida em janela baixa", "Upload queue clipped", "compact window regression"),
     ("Conta trocada por outra ao salvar", "Cross-channel refresh token reuse.", "Cross-channel refresh token reuse."),
     ("Falhas sem motivo no total", "Failure notice missing in the download totals.", "Failure notice missing in the download totals."),
+    ("Módulos do curso sem aviso na detecção", "missing modules warning", "missing modules warning"),
     ("Motivo da falha cortado na tabela", "Failure reason cut in the table", "Failure reason cut in the table"),
 ]
 
@@ -95,6 +96,7 @@ CAPTURE = [
     "arquivo direto, players incorporados e DRM", "sem trocar vídeos entre aulas nem baixar segmentos",
     "duas capturas ao mesmo tempo", "arquivo de porta que sobrou não conta", "curso em níveis com seções em sanfona e próximo módulo",
     "partindo do meio ou do fim, a lista começa pela primeira aula do curso", "PDF, documentos e aulas de texto ficam de fora, sem virar falha",
+    "detecção manual lê os módulos do curso antes de atribuir as aulas", "aulas de cada módulo e atribuição sem chute",
     "aula não vira módulo, seja qual for o endereço das aulas na plataforma",
 ]
 

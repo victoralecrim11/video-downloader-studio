@@ -242,6 +242,16 @@ internal static class WindowsUiRegression
             Require(!((Button)window.FindName("AddButton")).IsEnabled,"Add enabled without an open page.");
             Save(window,$"detect-{width:0}x{height:0}-{(dark?"dark":"light")}");
         }
+        // Os módulos do curso aparecem antes das aulas; sem eles, a janela avisa em vez de inventar.
+        var modules=(TextBlock)window.FindName("ModulesNote");
+        Require(modules.Visibility==Visibility.Collapsed,"Detect: modules shown before the page is open.");
+        window.ShowModules();Require(modules.Text==CourseDownloader.Core.MediaDetection.NoModules,"Detect: missing modules warning.");
+        window.List.Follow(new("lista",Total:300){CourseModules=Enumerable.Range(1,24).Select(i=>new CourseDownloader.Core.CourseModule($"Assunto número {i}",i)).ToList()});
+        window.ShowModules();Layout(window);
+        Require(modules.Text.StartsWith("Módulos do curso (24, com 300 aulas; passe o mouse para ver todos): Assunto número 1 (1 aula)",StringComparison.Ordinal)&&(modules.ToolTip as string)?.Split('\n').Length==24
+            &&modules.ActualHeight is >10 and <51,$"Detect: modules of the course: {modules.ActualHeight:0} {modules.Text}");
+        Require(((FrameworkElement)window.FindName("VideoGrid")).ActualHeight>=110,"Detect: list collapsed by the modules.");
+        Save(window,$"detect-modules-{(dark?"dark":"light")}");
         // 1366x768 com escala de 125%: os campos rolam, a lista e os botões ficam.
         WindowFocus.Fit(window,800,500);Layout(window);
         Require(window.ActualHeight<=500.6,$"Detect window larger than a low screen: {window.ActualHeight}");

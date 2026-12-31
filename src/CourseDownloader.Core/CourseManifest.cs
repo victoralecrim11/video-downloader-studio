@@ -224,23 +224,28 @@ public sealed record CourseManifest(string Curso, string? Modulo, List<Lesson> A
     }
     /// <summary>
     /// Numera os módulos das aulas novas continuando os da tabela: um módulo que já está nela recebe o mesmo nome. Tabela com módulos
-    /// sem número continua sem número.
+    /// sem número continua sem número. Com os módulos do curso, o número é a posição no curso (menos quando a tabela já segue outra numeração).
     /// </summary>
-    public static List<Lesson> NumberModules(IReadOnlyList<Lesson> lessons, IReadOnlyList<Lesson> table)
+    public static List<Lesson> NumberModules(IReadOnlyList<Lesson> lessons, IReadOnlyList<Lesson> table, IReadOnlyList<string>? course = null)
     {
         var known = table.Select(a => a.Modulo?.Trim()).OfType<string>().Where(n => n.Length > 0).Distinct(StringComparer.Ordinal).ToList();
-        if (known.Count == 0) return NumberModules(lessons);
+        var order = (course ?? []).Select(n => n.Trim()).Where(n => n.Length > 0).Distinct(StringComparer.Ordinal).ToList();
+        if (known.Count == 0 && (order.Count == 0 || order.All(AlreadyNumbered))) return NumberModules(lessons);
         static string Plain(string name) => System.Text.RegularExpressions.Regex.Replace(name, @"^\d+\s*[-.)_]\s*", "");
         static int Number(string name) => int.TryParse(System.Text.RegularExpressions.Regex.Match(name, @"^\d+(?=\s*[-.)_])").Value, out var n) ? n : 0;
-        var numbering = known.Any(AlreadyNumbered);
-        var next = Math.Max(known.Count, known.Max(Number));
+        int Position(string name) => order.FindIndex(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase)) + 1;
+        var numbering = known.Count == 0 || known.Any(AlreadyNumbered);
+        var sameCourse = known.All(k => Number(k) == 0 || Position(Plain(k)) == 0 || Position(Plain(k)) == Number(k)) && (known.Count == 0 || known.Any(k => Position(Plain(k)) > 0));
+        var used = known.Select(Number).ToHashSet();
+        var next = Math.Max(known.Count, known.Select(Number).Append(sameCourse ? order.Count : 0).Max());
         var names = new Dictionary<string, string>(StringComparer.Ordinal);
         return lessons.Select(a =>
         {
             if (a.Modulo?.Trim() is not { Length: > 0 } name) return a;
             if (!names.TryGetValue(name, out var numbered))
                 names[name] = numbered = known.FirstOrDefault(k => k == name) ?? known.FirstOrDefault(k => string.Equals(Plain(k), name, StringComparison.OrdinalIgnoreCase))
-                    ?? (!numbering || AlreadyNumbered(name) ? name : $"{++next:00} - {name}");
+                    ?? (!numbering || AlreadyNumbered(name) ? name
+                        : $"{(sameCourse && Position(name) is > 0 and var at && !used.Contains(at) ? at : ++next).ToString(order.Count > 99 ? "000" : "00", System.Globalization.CultureInfo.InvariantCulture)} - {name}");
             return a with { Modulo = numbered };
         }).ToList();
     }

@@ -37,6 +37,7 @@
       </StackPanel>
       <ProgressBar x:Name="Progress" Height="6" Margin="0,12,0,0" Minimum="0" Maximum="1"/>
       <TextBlock x:Name="Message" Foreground="{DynamicResource StudioText}" TextWrapping="Wrap" Margin="0,8,0,8" MinHeight="34"/>
+      <TextBlock x:Name="ModulesNote" Foreground="{DynamicResource StudioText}" FontSize="12" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="50" Margin="0,0,0,8" Visibility="Collapsed" ToolTipService.ShowDuration="60000"/>
     </StackPanel>
     </ScrollViewer>
     <DataGrid x:Name="VideoGrid" Grid.Row="1" SelectionMode="Single" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" CanUserSortColumns="False" CanUserReorderColumns="False" HeadersVisibility="Column" Background="{DynamicResource StudioSurface}" RowBackground="{DynamicResource StudioSurface}" AlternatingRowBackground="{DynamicResource StudioAlternate}" Foreground="{DynamicResource StudioText}" BorderBrush="{DynamicResource StudioBorder}" HorizontalGridLinesBrush="{DynamicResource StudioBorder}" VerticalGridLinesBrush="{DynamicResource StudioBorder}" AutomationProperties.Name="Vídeos encontrados">

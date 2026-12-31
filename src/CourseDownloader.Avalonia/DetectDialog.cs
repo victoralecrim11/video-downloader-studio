@@ -40,6 +40,8 @@ internal sealed class DetectDialog : Window
     internal DataGrid Grid=>grid;
     /// <summary>Controles de cada linha, que devem ficar alinhados (conferido em --verify-ui).</summary>
     internal Control[][] Lines=>[[url,start],[mode,browser,quality],[module,apply],[mark,remove,close,add]];
+    private readonly TextBlock modules=new(){TextWrapping=TextWrapping.Wrap,TextTrimming=TextTrimming.CharacterEllipsis,MaxLines=3,FontSize=12,IsVisible=false};
+    internal TextBlock Modules=>modules;
     internal Button Mark=>mark;
     internal TextBox Module=>module;
     internal Button ApplyModule=>apply;
@@ -77,7 +79,7 @@ internal sealed class DetectDialog : Window
         var header=new StackPanel{Spacing=8,Children={
             new TextBlock{Text=MediaDetection.Intro,TextWrapping=TextWrapping.Wrap},new TextBlock{Text=MediaDetection.Rights,TextWrapping=TextWrapping.Wrap,FontSize=12},
             new TextBlock{Text="Endereço da página",FontWeight=FontWeight.SemiBold},new DockPanel{Children={start,url}},
-            new WrapPanel{Children={Label("Captura"),mode,Label("Navegador",16),browser,Label("Qualidade",16),quality}},new DockPanel{Children={Label("Módulo"),number,apply,module}},browserHint,openBrowser,setup,progress,message}};
+            new WrapPanel{Children={Label("Captura"),mode,Label("Navegador",16),browser,Label("Qualidade",16),quality}},new DockPanel{Children={Label("Módulo"),number,apply,module}},browserHint,openBrowser,setup,progress,message,modules}};
         grid.Columns.Add(new DataGridTemplateColumn{Header="Usar",Width=new DataGridLength(76),CellTemplate=new FuncDataTemplate<DetectedVideo>((_,_)=>
             new CheckBox{HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center,
                 [!CheckBox.IsCheckedProperty]=new Binding(nameof(DetectedVideo.Marcado),BindingMode.TwoWay),[!IsEnabledProperty]=new Binding(nameof(DetectedVideo.Disponivel))})});
@@ -134,6 +136,8 @@ internal sealed class DetectDialog : Window
         setupUrl.Text=CourseCapture.OpenBrowserSetupUrl(SelectedBrowser);
         browserHint.Text=CourseCapture.BrowserHint(SelectedBrowser);browserHint.IsVisible=!supported&&running==null;
     }
+    /// <summary>Módulos lidos do curso, ou o aviso de que a página não os informa.</summary>
+    internal void ShowModules(){modules.Text=list.ModulesNote;modules.IsVisible=modules.Text.Length>0;ToolTip.SetTip(modules,list.ModulesTip);}
     private void SetRunning(bool value)
     {
         start.IsEnabled=url.IsEnabled=mode.IsEnabled=browser.IsEnabled=openBrowser.IsEnabled=!value;
@@ -146,21 +150,23 @@ internal sealed class DetectDialog : Window
         if(running!=null)return;
         if(MediaDetection.Problem(url.Text) is {} problem){message.Text=problem;url.Focus();return;}
         running=new CancellationTokenSource();choice=new(TaskCreationOptions.RunContinuationsAsynchronously);
-        list.Clear();message.Text="Preparando o navegador...";SetRunning(true);
+        list.Clear();ShowModules();message.Text="Preparando o navegador...";SetRunning(true);
         var options=new CaptureOptions(url.Text!.Trim(),SelectedBrowser,UseOpenBrowser:openBrowser.IsChecked==true,Detect:true,Automatic:Automatic);
         try
         {
             Result=(await CourseCapture.RunAsync(options,version,true,new Progress<string>(line=>{if(list.Videos.Count==0&&running!=null)message.Text=line;}),new Progress<CaptureEvent>(e=>{
                 if(running==null)return;
+                list.Follow(e);
                 if(e.Kind=="midias")list.Merge(e.Items,options.Automatic);
+                ShowModules();
                 if(choice?.Task.IsCompleted==false)message.Text=MediaDetection.Text(e,options.Automatic,list.Videos.Count);
-            }),running.Token,choice.Task)) with{NumberModules=number.IsChecked==true}; // vale o que estava marcado ao adicionar
+            }),running.Token,choice.Task)) with{NumberModules=number.IsChecked==true,CourseModules=list.CourseModules}; // vale o que estava marcado ao adicionar
             running=null;Close();return;
         }
         catch(OperationCanceledException){message.Text="Detecção encerrada. Nada foi adicionado.";}
         catch(Exception ex) when(ex is NodeMissingException or IOException or FormatException or HttpRequestException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or System.Text.Json.JsonException)
         {message.Text=ex.Message;}
-        running=null;choice=null;list.Clear();SetRunning(false);
+        running=null;choice=null;list.Clear();ShowModules();SetRunning(false);
         WindowFocus.BringToFront(this); // o navegador estava na frente: mostra o motivo
     }
 }
