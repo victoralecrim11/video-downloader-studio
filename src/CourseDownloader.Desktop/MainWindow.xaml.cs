@@ -631,8 +631,34 @@ public partial class MainWindow : Window
         ShowCounters();
         return true;
     }
+    private Func<string, string?>? askMovedFolder; // nas verificações, responde no lugar das janelas
+    /// <summary>Pasta de destino que não existe mais: avisa e pede a nova. Falso quando a pessoa não escolhe.</summary>
+    private bool FindMovedFolder()
+    {
+        var previous = Root();
+        if (Directory.Exists(previous)) return true;
+        if ((askMovedFolder ?? AskMovedFolder)(previous) is not { } current) { Summary.Text = MovedFolder.Canceled; return false; }
+        if (MovedFolder.KeepsTable(previous, current, Snapshot(), rows.Select(r => r.LocalPath).ToList(), Direct, DownloadExtension))
+        {
+            // Só o nome da pasta mudou: a tabela continua, com links e módulos.
+            foreach (var row in rows) row.LocalPath = MovedFolder.Relocate(previous, current, row.LocalPath);
+            tableRoot = current;
+            if (localLibraryLoaded) localFolderLoaded = current;
+        }
+        Destination.Text = current;
+        ScanExisting(loadWhenEmpty: true);
+        return true;
+    }
+    private string? AskMovedFolder(string previous)
+    {
+        if (MessageBox.Show(this, MovedFolder.Prompt(previous), MovedFolder.Title, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.Yes) != MessageBoxResult.Yes) return null;
+        var dialog = new OpenFolderDialog { Title = MovedFolder.PickTitle };
+        if (MovedFolder.NearestParent(previous) is { } parent) dialog.InitialDirectory = parent;
+        return dialog.ShowDialog(this) == true ? dialog.FolderName : null;
+    }
     private void LoadFolderClick(object sender, RoutedEventArgs e) => Try(() =>
     {
+        if (!FindMovedFolder()) return;
         var root = Root();
         if (rows.Count > 0 && MessageBox.Show(this, "Substituir a lista atual pelos vídeos da pasta e das subpastas? Nenhum arquivo será excluído.",
             "Carregar vídeos", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
@@ -752,7 +778,7 @@ public partial class MainWindow : Window
     private void TracksClick(object sender, RoutedEventArgs e) => Try(() =>
     {
         if (cancellation != null) { MessageBox.Show(this, "Aguarde o término dos downloads."); return; }
-        if (ShowOpenCapture()) return;
+        if (ShowOpenCapture() || !FindMovedFolder()) return;
         var (folder, _, videos) = LocalLibrary.Discover(Root(), CourseName.Text, Direct, subfolders: true);
         if (videos.Count == 0) { Summary.Text = CourseTracks.NoVideos; MessageBox.Show(this, CourseTracks.NoVideos, CourseTracks.WindowTitle); return; }
         videos = videos.Select(v => v with { Lesson = v.Lesson with { Url = history.Read(v.Path) ?? "" } }).ToList();
@@ -1459,6 +1485,22 @@ public partial class MainWindow : Window
         Go("Em módulos"); Require(rows.Count == 0 && !Direct, "subfolders loaded without asking");
         Import("Um", "Dois", "Três"); Go("Vazia");
         Require(rows.Count == 3 && CourseName.Text == "Curso A" && Direct && Authorized.IsChecked == false, "list with a pending lesson must follow the new folder");
+        // Pasta renomeada fora do Studio: o aviso pede a nova, e a tabela continua com links e módulos.
+        Import("Um", "Dois"); foreach (var row in rows) row.Modulo = "Módulo 1";
+        var renamed = Path.Combine(folder, "Curso renomeado"); Directory.Move(Path.Combine(folder, "Curso A"), renamed);
+        string? asked = null, answer = null;
+        askMovedFolder = missing => { asked = missing; return answer; };
+        try
+        {
+            TracksClick(this, new RoutedEventArgs());
+            Require(asked == Path.Combine(folder, "Curso A") && Summary.Text == MovedFolder.Canceled && rows.Count == 2, "missing folder not explained");
+            answer = renamed;
+            Require(FindMovedFolder() && Root() == renamed && rows.Count == 2 && rows.All(r => r.PercentValue == 100 && r.Url.Length > 0 && r.Modulo == "Módulo 1"), "table lost when the folder was renamed");
+            asked = null; Require(FindMovedFolder() && asked == null, "existing folder must not ask");
+            Destination.Text = Path.Combine(folder, "Curso A"); answer = Path.Combine(folder, "FastAPI", ".compilados");
+            Require(FindMovedFolder() && rows.Count == 1 && CourseName.Text == "FastAPI", "another course must replace the table");
+        }
+        finally { askMovedFolder = null; }
         rows.Clear();
     }
     // Baixa e une um curso sintético: as aulas ficam em .aulas até a união e só elas são apagadas.

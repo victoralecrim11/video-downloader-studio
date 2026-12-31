@@ -923,7 +923,7 @@ public sealed partial class StudioWindow : Window
     }
     private async Task BuildFromTracks()
     {
-        if(ShowOpenCapture())return;
+        if(ShowOpenCapture()||!await FindMovedFolder())return;
         var (folder,_,videos)=LocalLibrary.Discover(Root(),course.Text,direct.IsChecked==true,subfolders:true);
         if(videos.Count==0){status.Text=CourseTracks.NoVideos;return;}
         videos=videos.Select(v=>v with{Lesson=v.Lesson with{Url=history.Read(v.Path)??""}}).ToList();
@@ -1044,8 +1044,33 @@ public sealed partial class StudioWindow : Window
         {status.Text="Não foi possível verificar a pasta: "+ex.Message;}
         finally{scanningDestination=false;}
     }
+    private Func<string,Task<string?>>? askMovedFolder; // nas verificações, responde no lugar das janelas
+    /// <summary>Pasta de destino que não existe mais: avisa e pede a nova. Falso quando a pessoa não escolhe.</summary>
+    private async Task<bool> FindMovedFolder()
+    {
+        var previous=Root();
+        if(Directory.Exists(previous))return true;
+        if(await (askMovedFolder??AskMovedFolder)(previous) is not {} current){status.Text=MovedFolder.Canceled;return false;}
+        if(MovedFolder.KeepsTable(previous,current,Snapshot(true),rows.Select(r=>r.LocalPath).ToList(),direct.IsChecked==true,DownloadExtension))
+        {
+            // Só o nome da pasta mudou: a tabela continua, com links e módulos.
+            foreach(var row in rows)row.LocalPath=MovedFolder.Relocate(previous,current,row.LocalPath);
+            tableRoot=current;
+            if(localLibraryLoaded)lastLocalFolder=LocalLibrary.Discover(current,course.Text,direct.IsChecked==true).Folder;
+        }
+        root.Text=current;ScanDestination();
+        return true;
+    }
+    private async Task<string?> AskMovedFolder(string previous)
+    {
+        if(!await ConfirmAction(MovedFolder.Title,MovedFolder.Prompt(previous),MovedFolder.PickLabel))return null;
+        var start=MovedFolder.NearestParent(previous) is {} parent?await StorageProvider.TryGetFolderFromPathAsync(parent):null;
+        var selected=await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions{Title=MovedFolder.PickTitle,AllowMultiple=false,SuggestedStartLocation=start});
+        return selected.FirstOrDefault()?.TryGetLocalPath();
+    }
     private async Task LoadLocalConfirmed()
     {
+        if(!await FindMovedFolder())return;
         if(rows.Count>0&&!await ConfirmAction("Carregar vídeos","Substituir a lista atual pelos MP4 da pasta e das subpastas? Nenhum arquivo será excluído."))return;
         ScanDestination(force:true);
     }
@@ -1907,6 +1932,21 @@ public sealed partial class StudioWindow : Window
         Go("Em módulos");Require(rows.Count==0&&direct.IsChecked==false,"subfolders loaded without asking");
         Import("Um","Dois","Três");Go("Vazia");
         Require(rows.Count==3&&course.Text=="Curso A"&&direct.IsChecked==true&&authorized.IsChecked==false,"list with a pending lesson must follow the new folder");
+        // Pasta renomeada fora do Studio: o aviso pede a nova, e a tabela continua com links e módulos.
+        Import("Um","Dois");foreach(var row in rows)row.Edit(row.Lesson with{Modulo="Módulo 1"});
+        var renamed=Path.Combine(folder,"Curso renomeado");Directory.Move(Path.Combine(folder,"Curso A"),renamed);
+        string? asked=null;string? answer=null;
+        askMovedFolder=missing=>{asked=missing;return Task.FromResult(answer);};
+        try
+        {
+            Require(BuildFromTracks().IsCompleted&&asked==Path.Combine(folder,"Curso A")&&status.Text==MovedFolder.Canceled&&rows.Count==2,"missing folder not explained");
+            answer=renamed;
+            Require(FindMovedFolder() is {IsCompleted:true,Result:true}&&Root()==renamed&&rows.Count==2&&rows.All(r=>r.Percent==100&&r.Url.Length>0&&r.Module=="Módulo 1")&&rows.All(r=>Available(r,renamed)),"table lost when the folder was renamed");
+            asked=null;Require(FindMovedFolder().Result&&asked==null,"existing folder must not ask");
+            root.Text=Path.Combine(folder,"Curso A");answer=Path.Combine(folder,"FastAPI/.compilados");
+            Require(FindMovedFolder().Result&&rows.Count==1&&course.Text=="FastAPI","another course must replace the table");
+        }
+        finally{askMovedFolder=null;}
         rows.Clear();
         Console.WriteLine("PASS: changing folders leaves nothing from the previous course");
     }
