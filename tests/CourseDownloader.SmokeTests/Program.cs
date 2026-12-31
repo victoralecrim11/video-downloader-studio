@@ -298,6 +298,17 @@ Check(UploadSources.FolderPrompt(0,null).StartsWith("A biblioteca desta janela e
     Check(LocalLibrary.SameFolder(rootA,rootA+Path.DirectorySeparatorChar)&&!LocalLibrary.SameFolder(rootA,rootB)&&!LocalLibrary.SameFolder(rootA,"inválida"),"Same folder ignores the final separator");
     Check(LocalLibrary.LeavesTable(rootA,rootB,false,[true,true])&&LocalLibrary.LeavesTable(rootA,rootB,true,[true,false]),"Downloaded course leaves the table with its folder");
     Check(!LocalLibrary.LeavesTable(rootA,rootB,false,[true,false])&&!LocalLibrary.LeavesTable(null,rootB,false,[true])&&!LocalLibrary.LeavesTable(rootA,rootA,true,[true])&&!LocalLibrary.LeavesTable(rootA,rootB,true,[]),"Pending or just imported lessons stay");
+    var movedBase=Directory.CreateTempSubdirectory("studio-renomeada-").FullName;
+    try
+    {
+        string gone=Path.Combine(movedBase,"antiga","curso"),renamed=Path.Combine(movedBase,"nova");Directory.CreateDirectory(renamed);
+        File.WriteAllText(Path.Combine(renamed,"001 - Um.mp4"),"x");File.WriteAllText(Path.Combine(renamed,"b.mp4"),"x");
+        var list=new CourseManifest("Curso",null,[new(1,"Um","https://exemplo/1"),new(2,"Dois","https://exemplo/2"),new(3,"Três","https://exemplo/3")]);
+        Check(MovedFolder.Relocate(gone,renamed,Path.Combine(gone,"b.mp4"))==Path.Combine(renamed,"b.mp4")&&MovedFolder.Relocate(gone,renamed,Path.Combine(gone,"c.mp4"))==Path.Combine(gone,"c.mp4")&&MovedFolder.Relocate(gone,renamed,null)==null,"Renamed folder: linked files follow, missing ones stay as they are");
+        Check(MovedFolder.KeepsTable(gone,renamed,list,[null,Path.Combine(gone,"b.mp4"),null],true)&&!MovedFolder.KeepsTable(gone,renamed,list,[null,null,null],true)&&!MovedFolder.KeepsTable(gone,movedBase,list,[null,Path.Combine(gone,"b.mp4"),null],true),"Renamed folder keeps the table only when most videos are there");
+        Check(MovedFolder.NearestParent(gone)==movedBase&&MovedFolder.Prompt(gone).Contains(gone),"Renamed folder: the choice opens near the old one");
+    }
+    finally{Directory.Delete(movedBase,true);}
     Check(LocalLibrary.CourseName(Path.Combine(rootA,".compilados"))=="Curso A"&&LocalLibrary.CourseName(rootB)=="Curso B","Work folder uses the course folder name");
     Check(UploadSources.Leaves(false,Path.Combine(rootA,"1.mp4"),rootB)&&!UploadSources.Leaves(true,Path.Combine(rootA,"1.mp4"),rootB)&&!UploadSources.Leaves(false,Path.Combine(rootB,"M","1.mp4"),rootB),"Only videos from the previous folder leave the upload queue");
 }
