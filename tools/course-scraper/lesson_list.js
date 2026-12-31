@@ -73,15 +73,21 @@
   function moduleOf(anchor, rowSet) {
     let node = anchor.parentElement;
     for (let depth = 0; node && node !== document.body && depth < 10; depth++, node = node.parentElement) {
+      const all = [];
       for (const h of node.querySelectorAll(headingSelector)) {
         if (h.contains(anchor) || anchor.contains(h)) continue;
         if ([...rowSet].some((r) => r.contains(h) || h.contains(r))) continue;
-        if (!(h.compareDocumentPosition(anchor) & Node.DOCUMENT_POSITION_FOLLOWING)) continue;
+        const before = !!(h.compareDocumentPosition(anchor) & Node.DOCUMENT_POSITION_FOLLOWING);
         const first = String(h.innerText || h.textContent || "").split("\n").map((t) => t.trim())
           .find((t) => /[A-Za-zÀ-ÿ]{2}/.test(t) && !/^\d+\s+aulas?\b/i.test(t));
         const text = clean(String(first || "").replace(INLINE_DURATION, ""));
-        if (text) return text.slice(0, 150);
+        if (text) all.push({ text: text.slice(0, 150), look: look(h), before });
       }
+      const found = all.filter((f) => f.before);
+      if (!found.length) continue;
+      // Títulos soltos no mesmo bloco (h3, aulas, h3, aulas): vale o último antes da aula, entre os que se repetem na lista.
+      const repeated = found.find((f) => all.filter((o) => o.look === f.look).length > 1);
+      return (repeated ? found.filter((f) => f.look === repeated.look).pop() : found[0]).text;
     }
     return "";
   }
@@ -115,8 +121,19 @@
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(l);
     }
-    const best = [...groups.values()].sort((a, b) => b.length - a.length)[0] || [];
-    return best.length >= 3 ? best.slice(0, MAX) : [];
+    const [key, best] = [...groups].sort((a, b) => b[1].length - a[1].length)[0] || ["", []];
+    // Módulo no endereço da aula (/curso/x/modulo-1/aula-3): junta os outros módulos, com a mesma aparência e na ordem da página.
+    const parts = key.split("/"), siblings = new Set([key]);
+    if (parts.length >= 5 && best.length >= 2) {
+      const looks = new Set(best.map((l) => look(l.a)));
+      for (const [other, list] of groups) {
+        const p = other.split("/");
+        if (p.length === parts.length && p.slice(0, -2).join("/") === parts.slice(0, -2).join("/") && p.at(-2).replace(/\d+/g, "") === parts.at(-2).replace(/\d+/g, "")
+          && list.every((l) => looks.has(look(l.a)))) siblings.add(other);
+      }
+    }
+    const all = siblings.size > 1 ? unique.filter((l) => [...siblings].some((k) => groups.get(k).includes(l))) : best;
+    return all.length >= 3 ? all.slice(0, MAX) : [];
   }
 
   function read() {
@@ -167,9 +184,12 @@
 
   // Seções recolhíveis da lista ("2 API Gateway 24 aulas"), que às vezes abrem uma de cada vez (sanfona).
   const SECTION = /\b\d+\s+(aulas?|li[cç][oõ]es|lessons?|v[ií]deos?)(?![a-zà-ÿ])/i;
-  function sectionToggles() {
-    return [...document.querySelectorAll("[aria-expanded]")].filter((el) => SECTION.test(el.innerText || "") &&
-      !el.closest("header,nav") && !el.querySelector("[aria-expanded]"));
+  // Sem o número de aulas, vale o nome numerado ("Módulo 3 - Agentes").
+  const NUMBERED = /^\W*(m[oó]dulo|se[cç][aã]o|cap[ií]tulo|unidade|semana|n[ií]vel|module|section|chapter|unit|week)\s*\d+/i;
+  function sectionToggles(counted = false) {
+    const all = [...document.querySelectorAll("[aria-expanded]")].filter((el) => !el.closest("header,nav") && !el.querySelector("[aria-expanded]"));
+    const strict = all.filter((el) => SECTION.test(el.innerText || ""));
+    return strict.length || counted ? strict : all.filter((el) => NUMBERED.test(clean(el.innerText)));
   }
   function sections() {
     return sectionToggles().map((el) => ({ label: clean(el.innerText), expanded: el.getAttribute("aria-expanded") === "true" }));
@@ -292,7 +312,7 @@
       return items.length > timed.length ? items : timed;
     };
     const list = [];
-    for (const toggle of sectionToggles()) {
+    for (const toggle of sectionToggles(true)) {
       const box = document.getElementById(toggle.getAttribute("aria-controls") || "");
       const nome = clean(String(toggle.innerText || "").split("\n").map((t) => t.trim()).find((t) => /[A-Za-zÀ-ÿ]{2}/.test(t) && !/^\d+\s+\S+$/.test(t)));
       const aulas = box ? lessons(box) : [];

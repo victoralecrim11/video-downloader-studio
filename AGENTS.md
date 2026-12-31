@@ -137,6 +137,7 @@ Downloads e união:
 Captura de cursos:
 - O Chrome não aceita automação no perfil padrão. O capturador usa o navegador já aberto ou um perfil próprio.
 - O JSON sempre traz o módulo de cada aula. Usar subpastas é escolha da hora de baixar.
+- O formato do endereço não diz se ele é de um módulo ou de uma aula. Confira com a lista da página (`isListedLesson` e `addPage`, no `course-scraper.js`).
 - Vídeo com DRM só recebe um aviso. Não procure alternativa sem proteção.
 
 ## Ao terminar

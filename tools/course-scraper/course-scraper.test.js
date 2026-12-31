@@ -537,6 +537,57 @@ test("ponta a ponta: partindo do meio ou do fim, a lista começa pela primeira a
   assert.deepEqual(wrong, []);
 });
 
+test("ponta a ponta: aula não vira módulo, seja qual for o endereço das aulas na plataforma", { skip: !hasPlaywright() && "playwright-core não instalado" }, async (t) => {
+  // 24 módulos com números diferentes de aulas, como no curso em que cada aula era contada como um módulo.
+  const sizes = Array.from({ length: 24 }, (_, i) => 2 + (i % 3));
+  const modules = sizes.map((n, m) => ({ name: `Módulo ${m + 1} - Assunto ${m + 1}`, lessons: Array.from({ length: n }, (_, i) => ({ id: m * 10 + i + 1, m, title: `${String(i + 1).padStart(2, "0")}. Tema ${m + 1}.${i + 1}` })) }));
+  const all = modules.flatMap((m) => m.lessons);
+  const time = (l) => `00:${String(l.id % 60).padStart(2, "0")}:07`;
+  const shapes = {
+    id: (l) => `/curso/id/aula/${l.id}`, // cada aula no endereço em que outras plataformas põem o módulo
+    slug: (l) => `/curso/slug/aula/${l.id}/tema-${l.id}`,
+    solto: (l) => `/curso/solto/aula/${l.id}`, // títulos dos módulos soltos no mesmo bloco das aulas
+    semtempo: (l) => `/curso/semtempo/modulo-${l.m + 1}/aula-${l.id}`,
+    umporvez: (l) => `/curso/umporvez/aula/${l.id}`, // o menu só traz as aulas do módulo aberto, e links soltos para as outras
+    sanfona: (l) => `/curso/sanfona/aula/${l.id}`, // só o módulo da aula aberto; os outros, sem o número de aulas, carregados ao abrir
+    botoes: (l) => `/curso/botoes/aula/${l.id}`, // linhas sem link, com o título da aula aberta diferente
+  };
+  let visits = 0;
+  const site = await listen((req, res) => {
+    const route = req.url.split("?")[0], kind = route.split("/")[2], href = shapes[kind];
+    const open = href && all.find((l) => href(l) === route);
+    res.writeHead(href ? 200 : 404, { "Content-Type": "text/html; charset=utf-8" });
+    if (!href) { res.end("<p>Não encontrada</p>"); return; }
+    visits++;
+    const row = (l) => kind === "botoes" ? `<div class="linha"><span>${l === open ? "Assistindo agora: " : ""}${l.title}</span><span>${time(l)}</span></div>`
+      : `<a class="aula" href="${href(l)}"><span>${l.title}</span>${kind === "semtempo" ? "" : `<span>${time(l)}</span>`}</a>`;
+    const block = (m) => kind === "solto" ? `<h3>${m.name}</h3>${m.lessons.map(row).join("")}`
+      : kind === "sanfona" ? `<div><button aria-expanded="${m.lessons.includes(open)}">${m.name}</button><div data-html='${m.lessons.map(row).join("")}'>${m.lessons.includes(open) ? m.lessons.map(row).join("") : ""}</div></div>`
+      : `<section><h3>${m.name}</h3><div class="lista">${m.lessons.map(row).join("")}</div></section>`;
+    const menu = kind === "umporvez" && open ? block(modules[open.m]) + `<p>${all.map((l) => `<a href="${href(l)}">${l.id}</a>`).join(" ")}</p>` : modules.map(block).join("")
+      + (kind === "botoes" ? `<p>${all.map((l) => `<a href="${href(l)}">${l.id}</a>`).join(" ")}</p>` : "");
+    res.end(`<!doctype html><title>${open ? open.title : "Curso n8n"}</title><style>span { display: block }</style>${open ? `<main><h1>${open.title}</h1><video></video></main>` : "<h1>Curso n8n</h1>"}<aside><h2>Conteúdo do curso</h2>${menu}</aside>
+      <script>for (const b of document.querySelectorAll("button")) b.onclick = () => { b.setAttribute("aria-expanded", "true"); b.nextElementSibling.innerHTML = b.nextElementSibling.dataset.html; };</script>`);
+  });
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "scraper-modulos-"));
+  t.after(() => { site.close(); fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 }); });
+  const engine = process.env.COURSE_SCRAPER_FIREFOX ? ["--navegador", "firefox"] : chromium ? ["--navegador", "chromium", "--executavel", chromium] : [];
+  const expected = modules.flatMap((m) => m.lessons.map((l) => `${m.name} > ${l.title}`));
+  const wrong = [];
+  const only = (process.env.COURSE_SCRAPER_SHAPES || "").split(",").filter(Boolean); // para repetir só alguns casos
+  for (const [kind, start] of [...Object.keys(shapes).map((k) => [k, shapes[k](all[40])]), ["id", "/curso/id"]].filter(([k]) => !only.length || only.includes(k))) {
+    const out = path.join(tmp, "lista.json");
+    fs.rmSync(out, { force: true });
+    visits = 0;
+    const code = await cs.main([`http://127.0.0.1:${site.address().port}${start}`, "--headless", "--perfil", path.join(tmp, "perfil"), "--tempo-lista", "15", "--somente-lista", "--saida", out, ...engine]);
+    const got = code ? [] : JSON.parse(fs.readFileSync(out, "utf8")).aulas.map((a) => `${a.modulo} > ${a.titulo.replace("Assistindo agora: ", "")}`);
+    const limit = kind === "umporvez" ? 26 : 4; // uma página por módulo, nunca uma por aula
+    if (got.join("|") !== expected.join("|") || visits > limit)
+      wrong.push(`${start}: ${got.length} aulas, ${new Set(got.map((g) => g.split(" > ")[0])).size} módulos, ${visits} páginas; ${got.filter((g, i) => g !== expected[i]).slice(0, 2)}`);
+  }
+  assert.deepEqual(wrong, []);
+});
+
 test("ponta a ponta: PDF, documentos e aulas de texto ficam de fora, sem virar falha", { skip: !hasPlaywright() && "playwright-core não instalado" }, async (t) => {
   const text = `<p>${"Texto para ler com calma. ".repeat(12)}</p>`;
   const pages = {
@@ -588,6 +639,21 @@ test("courseModules: só módulos deste curso, no molde mais comum", () => {
   assert.deepEqual(cs.courseModules(["https://a.com/jornada/x/sala/1/aula/9", "https://a.com/jornada/x/sala/2", "https://a.com/jornada/x/sala/1", "https://a.com/jornada/y/sala/3",
     "https://a.com/jornada/x/forum/topico", "https://a.com/inicio", ""], at), ["https://a.com/jornada/x/sala/1", "https://a.com/jornada/x/sala/2"]);
   assert.deepEqual(cs.courseModules(["https://a.com/jornada/x/sala/1"], "https://a.com/"), []);
+});
+
+test("isListedLesson, overlap e isLessonPage: aula não é módulo", () => {
+  const at = "https://a.com/curso/x", list = (...links) => ({ listing: { aulas: links.map((l, i) => ({ titulo: "Aula " + i, link: l && at + l })) } });
+  assert.ok(cs.isListedLesson(at + "/aula/2", [list("/aula/1", "/aula/2")]));
+  assert.ok(cs.isListedLesson(at + "/aula/2/nome", [list("/aula/1/a", "/aula/2/b")]));
+  assert.ok(!cs.isListedLesson(at + "/aula/3", [list("/aula/1", "/aula/2")]));
+  // Módulo de verdade: várias aulas dentro do mesmo endereço.
+  assert.ok(!cs.isListedLesson(at + "/sala/m1", [list("/sala/m1/aula/1", "/sala/m1/aula/2", "/sala/m2/aula/1", "/sala/m2/aula/2")]));
+  assert.ok(!cs.isListedLesson(at + "/sala/m2", [list("", "")]));
+  const ids = (...links) => cs.lessonIds(list(...links).listing.aulas).ids;
+  assert.equal(cs.overlap(ids("/a?s=1", "/b?s=1"), ids("/a?s=2", "/b?s=2", "/c?s=2")), 1); // só a sessão mudou
+  assert.equal(cs.overlap(ids("/ver?id=1", "/ver?id=2"), ids("/ver?id=3", "/ver?id=4")), 0);
+  assert.ok(cs.isLessonPage(at + "/aula/1", list("/aula/1", "/aula/2").listing));
+  assert.ok(!cs.isLessonPage(at + "/sala/m1", { ...list("/sala/m1/aula/1", "/sala/m1/aula/2").listing, title: "Aula 0 | Curso | Escola", heading: "Aula 0" }));
 });
 
 test("moduleKey e orderModules", () => {
