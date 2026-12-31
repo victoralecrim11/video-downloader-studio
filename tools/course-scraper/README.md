@@ -163,6 +163,12 @@ node course-scraper.js "https://app.rocketseat.com.br/catalogo/contexto/tipo/eve
 
 No Studio é o botão **Montar JSON com vídeos baixados**, que casa essa lista com os MP4 da pasta.
 
+## Quando a captura falha
+
+A última linha traz o motivo em português ("O endereço não foi encontrado", "A página demorou demais para responder"). No Studio, a janela mostra só esse motivo, e o rastro interno da última falha fica em `ultima-falha.txt`, na pasta `CourseDownloaderStudio/course-scraper` dos dados locais (`~/.local/share` no Linux, `%LOCALAPPDATA%` no Windows). Os endereços entram nele sem o caminho, porque podem ter token.
+
+Uma página que responde, mas demora a terminar de carregar, não encerra a captura: ela segue com o que já apareceu.
+
 ## Usar o navegador já aberto e logado
 
 Com `--navegador-aberto`, o scraper procura um Chrome ou Edge aberto com a **depuração remota** ativada e captura na

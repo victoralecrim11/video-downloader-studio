@@ -413,6 +413,66 @@ function emit(event) { if (eventsOn) console.log(EVENT_PREFIX + JSON.stringify(e
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const now = () => performance.now() / 1000;
 
+/**
+ * O motivo de uma falha, em português e numa frase, para a janela do Studio. Os textos do Playwright são em inglês e trazem
+ * o rastro interno; os erros criados aqui já são explicações e passam como estão.
+ */
+function failureReason(error, browser = "navegador") {
+  const text = String(error?.message ?? error).replace(/\x1b\[[\d;]*m/g, ""), first = text.split("\n")[0].trim();
+  if (/^browserType\./.test(first) || /^Failed to launch/.test(first)) {
+    if (/distribution '[^']*' is not found|executable doesn't exist|ENOENT/i.test(text)) return `O ${browser} não foi encontrado neste computador. Instale-o ou escolha outro navegador.`;
+    if (/existing browser session|ProcessSingleton|profile (?:appears to be|is already) in use|user data directory is already in use/i.test(text))
+      return `A janela do ${browser} de uma captura anterior ainda está aberta. Feche essa janela e tente de novo.`;
+    return `O ${browser} não abriu para a captura. Feche as janelas dele que uma captura anterior deixou abertas e tente de novo, ou escolha outro navegador.`;
+  }
+  if (/has been closed|Target closed|Browser closed|Target crashed|Page crashed/i.test(first)) return "O navegador ou a aba da captura foi fechada antes do fim.";
+  if (/Download is starting/.test(first)) return "O endereço abre um arquivo para baixar, não uma página.";
+  if (/ERR_NAME_NOT_RESOLVED|NS_ERROR_UNKNOWN_HOST/.test(first)) return "O endereço não foi encontrado. Confira se ele está certo.";
+  if (/ERR_INTERNET_DISCONNECTED|NS_ERROR_OFFLINE/.test(first)) return "O computador está sem internet.";
+  if (/ERR_CERT_|ERR_SSL_|SEC_ERROR_|SSL_ERROR_/.test(first)) return "O navegador recusou o certificado de segurança do site.";
+  const code = /(?:net::|\b)((?:ERR|NS_ERROR)_[A-Z_]+)/.exec(first);
+  if (code) return `A página não abriu: o site não respondeu como esperado (${code[1]}).`;
+  if (/interrupted by another navigation|Execution context was destroyed|frame (?:was|got) detached/i.test(first)) return "A página trocou de endereço durante a leitura. Espere ela terminar de carregar e tente de novo.";
+  if (/^\w+\.goto: Timeout/.test(first)) return "A página demorou demais para responder. Confira o endereço e a internet e tente de novo.";
+  const css = /Seletor CSS.*/.exec(first);
+  if (css) return css[0];
+  if (first && error?.name === "Error" && !error.code && !/^\w+\.\w+: /.test(first)) return first;
+  return `Erro inesperado durante a captura${error?.code ? ` (${error.code})` : ""}.`;
+}
+
+/** O rastro da falha para o registro, sem cores e sem o caminho dos endereços, que pode ter token. */
+function failureDetail(error) {
+  return String(error?.stack || error).replace(/\x1b\[[\d;]*m/g, "").replace(/\b((?:https?|wss?):\/\/[^\s/"'?#]+)[^\s"']*/g, "$1").slice(0, 4000);
+}
+
+/** Para o Studio, o motivo e o rastro vão num evento, e só o motivo aparece na janela; no terminal, o motivo vem por último. */
+function reportFailure(error, opts) {
+  const motivo = failureReason(error, BROWSER_NAMES[opts?.navegador]);
+  if (eventsOn) emit({ tipo: "erro", motivo, detalhe: failureDetail(error) });
+  else log(`${failureDetail(error)}\n\nErro: ${motivo}`);
+  return 1;
+}
+
+/**
+ * Abre um endereço e espera a página carregar. Uma página que já respondeu, mas demora a terminar, não derruba a captura:
+ * quem chama já espera a lista de aulas aparecer. O mesmo vale quando a plataforma troca de endereço no meio.
+ */
+async function visit(page, url) {
+  const before = page.url();
+  try { await page.goto(url, { waitUntil: "commit" }); }
+  catch (error) {
+    if (!/interrupted by another navigation|net::ERR_ABORTED|NS_BINDING_ABORTED/.test(error.message)) throw error;
+    // Só segue se a página mudou mesmo: na sua aba, ficar na anterior seria ler outro curso.
+    for (const limit = now() + 5; page.url() === before && now() < limit;) await sleep(100);
+    if (page.url() === before) throw error;
+  }
+  try { await page.waitForLoadState("domcontentloaded"); }
+  catch (error) {
+    if (page.isClosed() || !/Timeout/.test(error.message)) throw error;
+    log("A página está demorando para terminar de carregar. Continuando com o que já apareceu.");
+  }
+}
+
 function evaluateList(page, opts, mode = "read", extra = {}) {
   return page.evaluate(`(${LESSON_LIST_JS.trim().replace(/;\s*$/, "")})(${JSON.stringify({
     mode, lessonSelector: opts.seletorAulas || "", moduleSelector: opts.seletorModulos || "", ...extra,
@@ -507,7 +567,7 @@ async function waitForStart(page, opts, timeoutSeconds) {
     if (settled >= 3 && returns < 2) {
       returns++; settled = 0;
       log(`Login concluído; voltando para ${opts.url}`);
-      try { await page.goto(opts.url, { waitUntil: "domcontentloaded" }); } catch { /* a plataforma redirecionou */ }
+      try { await visit(page, opts.url); } catch { /* a plataforma redirecionou */ }
       detour = "";
     }
   }
@@ -562,7 +622,7 @@ async function readPages(page, opts, urls) {
   for (const url of urls) {
     // Endereço de uma aula já lida: em várias plataformas a aula fica onde outras põem o módulo (/curso/x/aula/123).
     if (isListedLesson(url, pages)) continue;
-    await page.goto(url, { waitUntil: "domcontentloaded" });
+    await visit(page, url);
     const listing = await waitForList(page, { ...opts, login: false }, 30);
     if (!(listing.aulas || []).length) {
       log(`Sem lista de aulas em ${url} (ignorado).`);
@@ -789,7 +849,7 @@ async function readCourse(page, opts, first) {
     let to = "";
     try { to = await evaluateList(page, opts, mode); } catch { /* página trocando */ }
     if (!to || visited.has(to.split("#")[0])) return null;
-    await page.goto(to, { waitUntil: "domcontentloaded" });
+    await visit(page, to);
     if (!start && !sameCourse(firstUrl, page.url())) return null; // saiu do curso sem molde
     await sleep(2500); // páginas de app (Next.js) terminam de montar os links depois do carregamento
     return waitForList(page, { ...opts, login: false }, 8);
@@ -816,7 +876,7 @@ async function readCourse(page, opts, first) {
       || (kind === "jornada" ? `${at.origin}/${kind}/${course}/conteudos` : "");
     if (index) {
       try {
-        await page.goto(index, { waitUntil: "domcontentloaded" });
+        await visit(page, index);
         const deadline = now() + 8;
         let modules = [];
         while (!modules.length && now() < deadline) {
@@ -829,12 +889,12 @@ async function readCourse(page, opts, first) {
   }
   // O menu mostra o módulo aberto sem link: a posição dele aparece no menu de outro módulo.
   if (start && !whole && found[0].length && !found.some((keys) => keys.includes(start.key))) {
-    await page.goto(found[0][0], { waitUntil: "domcontentloaded" });
+    await visit(page, found[0][0]);
     await waitForList(page, { ...opts, login: false }, 30);
     await collect();
   }
   if (!whole && previous) {
-    await page.goto(firstUrl, { waitUntil: "domcontentloaded" });
+    await visit(page, firstUrl);
     await waitForList(page, { ...opts, login: false }, 30);
     for (let hop = 0; hop < 50; hop++) {
       const listing = await follow("prev");
@@ -926,7 +986,7 @@ async function isLocked(page, opts) {
 async function openPage(tab, opts, url) {
   const { page, capture } = tab;
   capture.reset();
-  await page.goto(url, { waitUntil: "domcontentloaded" });
+  await visit(page, url);
   if (opts.expandirModulos && (await expandModules(page))) await sleep(1500);
   const listing = await waitForList(page, { ...opts, login: false }, 30);
   if (!(listing.aulas || []).length) throw new Error("a lista de aulas não apareceu");
@@ -1027,7 +1087,7 @@ async function captureAll(main, newTab, opts, pages, lessons, onResult = () => {
       result = await captureLesson(tab, opts, lesson, lesson.linha);
       if (lesson.link) tab.current = -1;
     } catch (error) {
-      result = { ...lesson, erro: String(error.message || error).split("\n")[0].slice(0, 200) };
+      result = { ...lesson, erro: failureReason(error).slice(0, 200) };
     }
     result.segundos = now() - started;
     return result;
@@ -1243,7 +1303,7 @@ async function runCatalog(opts, page, newTab, timeoutSeconds) {
       if (gate) { // entrou e a plataforma abriu outra página
         gate = false;
         log(`Login concluído; voltando para ${opts.url}`);
-        await page.goto(opts.url, { waitUntil: "domcontentloaded" });
+        await visit(page, opts.url);
         continue;
       }
       tracks = await readTracks(page, opts, "", 0.1, tries < 3);
@@ -1687,7 +1747,7 @@ async function run(opts) {
     const capture = new NetworkCapture(page, source, extras);
     if (opts.detectar) return await runDetect(opts, page, source, capture);
     log(`Abrindo ${opts.url}`);
-    await page.goto(opts.url, { waitUntil: "domcontentloaded" });
+    await visit(page, opts.url);
     let listTimeout = opts.tempoLista ?? 30;
     if (opts.login) {
       listTimeout = opts.tempoLista ?? 900;
@@ -1984,7 +2044,7 @@ async function runDetect(opts, page, source, capture) {
   log(`Abrindo ${opts.url}`);
   const opening = page.goto(opts.url, { waitUntil: "domcontentloaded" }).then(() => null, (error) => {
     // Site lento ou outra página aberta no meio: a escuta continua. Endereço que não abre: para.
-    if (/net::ERR_(?!ABORTED)|NS_ERROR_(?!ABORT)/.test(error.message)) return new Error(error.message.split("\n")[0].replace(/^page\.goto: /, ""));
+    if (/net::ERR_(?!ABORTED)|NS_ERROR_(?!ABORT)/.test(error.message)) return error;
     return null;
   });
   emit({ tipo: "detectando" });
@@ -2040,7 +2100,7 @@ async function runDetect(opts, page, source, capture) {
   let failed = null;
   opening.then((error) => { failed = error; });
   for (;;) {
-    if (failed) { log(`A página não abriu: ${failed.message}`); return 1; }
+    if (failed) return reportFailure(failed, opts);
     if (!closed) {
       if ([...tabs].every((tab) => tab.isClosed())) {
         closed = true;
@@ -2157,7 +2217,7 @@ async function main(argv = process.argv.slice(2)) {
     commands.push(...lines);
   });
   if (!opts.pararPelaEntrada) {
-    try { return await run(opts); } finally { if (chooses) process.stdin.destroy(); }
+    try { return await run(opts); } catch (error) { return reportFailure(error, opts); } finally { if (chooses) process.stdin.destroy(); }
   }
   const stop = async () => {
     try { if (closeCapture) await closeCapture(); } catch { /* navegador já fechou */ }
@@ -2165,17 +2225,17 @@ async function main(argv = process.argv.slice(2)) {
   };
   process.stdin.once("end", stop);
   process.stdin.resume();
-  try { return await run(opts); } finally { process.stdin.off("end", stop); process.stdin.destroy(); }
+  try { return await run(opts); } catch (error) { return reportFailure(error, opts); } finally { process.stdin.off("end", stop); process.stdin.destroy(); }
 }
 
 module.exports = {
   mediaKind, directKind, embedSource, sameMediaPath, isMasterPlaylist, hasDrm, pickHeaders, cookieHeader, tokenExpiry, normalizeTitle,
   courseFromTitle, parseRange, buildManifest, cleanModules, isListedLesson, lessonIds, overlap, isLessonPage, moduleNames, moduleSummary, moduleOfLesson, safeFileName, parseCli, main, EVENT_PREFIX, pageModule, sameCourse, moduleKey, orderModules, menuOrder,
   trackName, filterCards, userDataDir, activePort, openBrowsers, sameSite, tabRank, claim, release, othersCapturing, freeProfile, courseModules, repeatedMedia, browserExecutable, defaultProfile, supportsOpenBrowser,
-  playlistInfo, pickQuality, visibleMedia, parseChoice,
+  playlistInfo, pickQuality, visibleMedia, parseChoice, failureReason, failureDetail, visit,
 };
 
 if (require.main === module) {
   process.on("SIGINT", () => { log("\nInterrompido."); process.exit(130); });
-  main().then((code) => { process.exitCode = code; }, (error) => { log(`Erro: ${error.stack || error}`); process.exitCode = 1; });
+  main().then((code) => { process.exitCode = code; }, (error) => { process.exitCode = reportFailure(error); });
 }

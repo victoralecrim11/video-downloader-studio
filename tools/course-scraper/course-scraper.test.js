@@ -15,6 +15,61 @@ const path = require("node:path");
 const cs = require("./course-scraper.js");
 const chromium = process.env.COURSE_SCRAPER_CHROMIUM;
 
+test("falha da captura: motivo em português, sem o rastro interno", async (t) => {
+  const launch = "browserType.launchPersistentContext: ";
+  for (const [message, expected] of [
+    ["page.goto: Timeout 30000ms exceeded.\nCall log:\n\x1b[2m  - navigating to x\x1b[22m", /demorou demais para responder/],
+    ["page.goto: net::ERR_NAME_NOT_RESOLVED at https://x/", /não foi encontrado\. Confira/],
+    ["page.goto: net::ERR_EMPTY_RESPONSE at https://x/", /não respondeu como esperado \(ERR_EMPTY_RESPONSE\)/],
+    ["page.goto: Download is starting", /abre um arquivo/],
+    ["page.evaluate: Execution context was destroyed, most likely because of a navigation", /trocou de endereço/],
+    ["page.evaluate: Target page, context or browser has been closed", /foi fechada antes do fim/],
+    [launch + "Opening in existing browser session. This usually means that the profile is already in use", /captura anterior ainda está aberta/],
+    [launch + "Chromium distribution 'chrome' is not found at /opt/google/chrome/chrome", /O Google Chrome não foi encontrado/],
+    [launch + "Target page, context or browser has been closed\nBrowser logs:", /O Google Chrome não abriu/],
+    ["page.evaluate: Error: Seletor CSS inválido: [x", /^Seletor CSS inválido: \[x$/],
+    ["Há capturas demais ao mesmo tempo. Aguarde uma delas terminar.", /^Há capturas demais/],
+    ["page.click: something internal", /^Erro inesperado durante a captura\.$/],
+  ]) assert.match(cs.failureReason(new Error(message), "Google Chrome"), expected);
+  assert.equal(cs.failureReason(new TypeError("x is not a function")), "Erro inesperado durante a captura.");
+  assert.equal(cs.failureReason(Object.assign(new Error("ENOSPC: no space left"), { code: "ENOSPC" })), "Erro inesperado durante a captura (ENOSPC).");
+  const detail = cs.failureDetail(new Error("page.goto: net::ERR_FAILED at https://site.com/aula?token=segredo"));
+  assert.ok(detail.includes("https://site.com") && !detail.includes("segredo") && detail.includes("    at "));
+
+  // O endereço não responde: código 1, com o motivo no evento e nenhuma linha solta do rastro.
+  if (!hasPlaywright()) return;
+  const site = await listen((req) => req.socket.destroy());
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "scraper-falha-"));
+  const lines = [], original = console.log;
+  t.after(() => { console.log = original; site.close(); fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); });
+  for (const mode of [["--detectar"], ["--detectar", "--automatico"], []]) {
+    lines.length = 0;
+    console.log = (m) => lines.push(String(m));
+    let code;
+    try {
+      code = await cs.main([`http://127.0.0.1:${site.address().port}/curso?token=segredo`, "--headless", "--eventos", "--perfil", path.join(tmp, "perfil"), ...mode,
+        ...(chromium ? ["--navegador", "chromium", "--executavel", chromium] : [])]);
+    } finally { console.log = original; }
+    assert.equal(code, 1);
+    const event = JSON.parse(lines.find((l) => l.includes('"tipo":"erro"')).slice(cs.EVENT_PREFIX.length));
+    assert.match(event.motivo, /^A página não abriu/);
+    assert.ok(!event.detalhe.includes("segredo"));
+    assert.ok(!lines.some((l) => !l.startsWith(cs.EVENT_PREFIX) && /^\s*at |Call log/m.test(l)));
+  }
+});
+
+test("visit: página lenta não derruba a captura, e a página anterior nunca é lida no lugar", async () => {
+  const fake = (goto, load = async () => {}) => ({ at: "https://a/", url() { return this.at; }, isClosed: () => false, goto(u, o) { return goto.call(this, u, o); }, waitForLoadState: load });
+  const original = console.log;
+  console.log = () => {};
+  try {
+    await cs.visit(fake(async function (u) { this.at = u; }, async () => { throw new Error("page.waitForLoadState: Timeout 30000ms exceeded."); }), "https://b/");
+    await cs.visit(fake(async function () { this.at = "https://login/"; throw new Error("page.goto: net::ERR_ABORTED at https://b/"); }), "https://b/");
+  } finally { console.log = original; }
+  await assert.rejects(cs.visit(fake(async () => { throw new Error("page.goto: net::ERR_ABORTED at https://b/"); }), "https://b/"), /ERR_ABORTED/);
+  await assert.rejects(cs.visit(fake(async () => { throw new Error("page.goto: Timeout 30000ms exceeded."); }), "https://b/"), /Timeout/);
+});
+
 test("mediaKind", () => {
   assert.equal(cs.mediaKind("https://vz-1.b-cdn.net/abc/playlist.m3u8?token=x"), "hls");
   assert.equal(cs.mediaKind("https://cdn.x/a/manifest.mpd"), "dash");
