@@ -14,6 +14,7 @@ public partial class PasteWindow : Window
         this.removeDuplicateUrls = removeDuplicateUrls;
         this.course = string.IsNullOrWhiteSpace(course) ? "Curso" : course;
         InitializeComponent();
+        WindowResize.Enable(this);
         FileDrop.Enable(this, paths => DroppedFiles.Read(paths, DropPlace.TextEditor), files => OpenText(files.Paths[0]));
         Input.Text = initialText;
         Refresh();

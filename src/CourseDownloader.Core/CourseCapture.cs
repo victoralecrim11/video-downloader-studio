@@ -22,6 +22,8 @@ public sealed record CaptureEvent(string Kind, int Current = 0, int Total = 0, s
     public int BestOnly { get; init; }
     /// <summary>No "midias": todos os vídeos vistos até agora, na ordem em que apareceram.</summary>
     public IReadOnlyList<MediaItem> Items { get; init; } = [];
+    /// <summary>No "modulo": quantos módulos a página lida mostra. Na "lista": quantos o curso tem.</summary>
+    public int Modules { get; init; }
     public string Text => Kind switch
     {
         "detectando" => MediaDetection.PlayHint,
@@ -35,9 +37,12 @@ public sealed record CaptureEvent(string Kind, int Current = 0, int Total = 0, s
                 : NewWindow ? "numa janela nova, porque há outra captura em andamento. Não feche essa janela até o fim. Outras duas abas abrem em segundo plano para acelerar e fecham sozinhas."
                 : "numa aba nova, porque não havia aba da plataforma aberta. Não feche essa aba até o fim. Outras duas abrem em segundo plano para acelerar e fecham sozinhas.")
             : $"Não deu para usar o navegador já aberto: {Error}. Abrindo uma janela própria.",
+        "modulo" when Modules > 1 => $"{Modules} módulos encontrados, com {Total} aulas.",
+        "modulo" when Title.Length == 0 => $"{Total} aulas encontradas.",
         "modulo" => $"Módulo {Current}: {Title} ({Total} aulas).",
         "trilhas" => Total == 1 ? "Lendo as aulas..." : $"Lendo as aulas de {Total} cursos ou trilhas...",
         "trilha" => $"[{Current}/{Total}] {Title}: " + (Ok ? "aulas lidas" + (Error.Length > 0 ? " (" + Error + ")" : "") : Error),
+        "lista" when Modules > 1 => $"{Total} aulas em {Modules} módulos encontradas em {Title}.",
         "lista" => $"{Total} aulas encontradas em {Title}.",
         "inicio" => $"Capturando {Total} aulas...",
         "aula" => $"[{Current}/{Total}] {Title}: " + (Ok ? "link capturado" : "sem link (" + Error + ")"),
@@ -166,10 +171,10 @@ public static class CourseCapture
                 "navegador" => new(kind, Title: Str("nome"), Ok: root.TryGetProperty("aberto", out var open) && open.ValueKind == JsonValueKind.True, Error: Str("motivo")) {
                     ExistingTab = root.TryGetProperty("abaExistente", out var tab) && tab.ValueKind == JsonValueKind.True,
                     NewWindow = root.TryGetProperty("janelaNova", out var window) && window.ValueKind == JsonValueKind.True },
-                "modulo" => new(kind, Int("pagina"), Int("aulas"), Str("nome")),
+                "modulo" => new(kind, Int("pagina"), Int("aulas"), Str("nome")) { Modules = Int("modulos") },
                 "trilhas" => new(kind, Total: Int("total")),
                 "trilha" => new(kind, Int("atual"), Int("total"), Str("nome"), Int("aulas") > 0, Str("erro")),
-                "lista" => new(kind, Total: Int("aulas"), Title: Str("curso")),
+                "lista" => new(kind, Total: Int("aulas"), Title: Str("curso")) { Modules = Int("modulos") },
                 "inicio" => new(kind, Total: Int("total")),
                 "aula" => new(kind, Int("atual"), Int("total"), Str("titulo"),
                     root.TryGetProperty("ok", out var ok) && ok.ValueKind == JsonValueKind.True, Str("erro")),

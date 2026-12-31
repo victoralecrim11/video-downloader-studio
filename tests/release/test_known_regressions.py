@@ -16,6 +16,8 @@ SCRAPER = "tools/course-scraper/course-scraper.test.js"
 # (erro, verificação dos dois sistemas no Core)
 SHARED = [
     ("Lista recusada por ter link repetido", "Links repetidos removidos no TXT"),
+    ("Janela que não podia ser reduzida", "Small windows scroll instead of cutting controls"),
+    ("Aula contada como módulo na captura", "Capture counts modules, not lessons"),
     ("Módulo com número em dobro (02 - 02 - x)", "Capture numbers only the modules that lack a number"),
     ("Pasta Conteúdo criada sem ter sido pedida", "Module becomes a subfolder only when chosen"),
     ("Módulo sumia do JSON ao unir", "Lists from v1.1.61 keep their module"),
@@ -90,6 +92,7 @@ CAPTURE = [
     "arquivo direto, players incorporados e DRM", "sem trocar vídeos entre aulas nem baixar segmentos",
     "duas capturas ao mesmo tempo", "arquivo de porta que sobrou não conta", "curso em níveis com seções em sanfona e próximo módulo",
     "partindo do meio ou do fim, a lista começa pela primeira aula do curso", "PDF, documentos e aulas de texto ficam de fora, sem virar falha",
+    "aula não vira módulo, seja qual for o endereço das aulas na plataforma",
 ]
 
 
@@ -144,6 +147,12 @@ class KnownRegressions(unittest.TestCase):
             self.assertIn("--verify-package", (ROOT / "scripts" / script).read_text(encoding="utf-8"), script)
         for entry in (f"{WPF}/App.xaml.cs", f"{LINUX}/Program.cs"):
             self.assertIn("DesktopOAuthConfig.VerifyBundle(", text(entry), entry)
+
+    def test_every_window_can_be_resized(self):
+        for system, folder, fixed in (("Windows", WPF, "NoResize"), ("Linux", LINUX, "CanResize=false")):
+            source = text(folder)
+            self.assertNotIn(fixed, source, f"Janela de tamanho fixo ({system})")
+            self.assertGreaterEqual(source.count("WindowResize.Enable("), 6, system)
 
     def test_capture(self):
         source = text(SCRAPER)

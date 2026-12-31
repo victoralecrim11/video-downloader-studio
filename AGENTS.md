@@ -119,6 +119,9 @@ Windows (WPF):
 - Em teste, espere a `Task` da operação, nunca um `DispatcherTimer`, que já travou o CI.
 - Janela auxiliar alta passa por `WindowFocus.Fit` (Windows) ou `WindowFocus.FitToScreen` (Linux): com escala de 125% num notebook, até o tamanho mínimo pode passar da tela e esconder os botões.
 
+Janelas, nos dois sistemas:
+- Toda janela pode ser aumentada e reduzida. Depois de definir o conteúdo, chame `WindowResize.Enable` (ou `EnableNotice` nos avisos) e use `WindowResize.Body` no lugar de `Content`. `MinWidth` e `MinHeight` declarados são o tamanho em que nada rola.
+
 Linux (Avalonia):
 - Trocar de aba com o cursor num campo de texto derruba o app. Dê foco ao `TabItem` antes de mudar o `SelectedIndex`.
 - Com o IBus, o Avalonia 11.3 perde as teclas de acento. `LinuxInputMethod` desliga essa ponte; para testar digitação de verdade, use `xdotool` com `ibus-daemon` e teclado `br`.
@@ -137,6 +140,7 @@ Downloads e união:
 Captura de cursos:
 - O Chrome não aceita automação no perfil padrão. O capturador usa o navegador já aberto ou um perfil próprio.
 - O JSON sempre traz o módulo de cada aula. Usar subpastas é escolha da hora de baixar.
+- O formato do endereço não diz se ele é de um módulo ou de uma aula. Confira com a lista da página (`isListedLesson` e `addPage`, no `course-scraper.js`).
 - Vídeo com DRM só recebe um aviso. Não procure alternativa sem proteção.
 
 ## Ao terminar

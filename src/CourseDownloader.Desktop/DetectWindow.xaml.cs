@@ -24,6 +24,7 @@ public partial class DetectWindow : Window
     {
         this.version = version;
         InitializeComponent();
+        WindowResize.Enable(this, 420);
         WindowFocus.Fit(this, SystemParameters.WorkArea.Width, SystemParameters.WorkArea.Height);
         Browser.ItemsSource = CourseCapture.BrowserLabels; Browser.SelectedIndex = 0;
         Mode.ItemsSource = MediaDetection.ModeLabels; Mode.SelectedIndex = 0;

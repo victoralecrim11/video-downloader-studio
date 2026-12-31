@@ -24,6 +24,7 @@ public partial class TracksWindow : Window
     {
         this.version = version; this.folder = folder; this.videos = videos; this.cache = cache ?? TrackCatalog.DefaultPath;
         InitializeComponent();
+        WindowResize.Enable(this);
         foreach (var (box, hint) in new[] { (Url, UrlExample), (Filter, FilterExample), (Search, SearchExample), (ListName, ListNameExample) }) FieldHint.Attach(box, hint);
         WindowFocus.Fit(this, SystemParameters.WorkArea.Width, SystemParameters.WorkArea.Height);
         Browser.ItemsSource = CourseCapture.BrowserLabels; Browser.SelectedIndex = 0;
