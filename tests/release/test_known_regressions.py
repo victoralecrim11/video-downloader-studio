@@ -172,6 +172,12 @@ class KnownRegressions(unittest.TestCase):
         for marker in CAPTURE:
             self.check(source, marker, marker, "captura")
 
+    def test_release_does_not_trust_the_status_filter(self):
+        # O filtro da API do GitHub deixou de listar builds aprovados, e a versão não foi publicada.
+        source = (ROOT / ".github/workflows/prepare-release.yml").read_text(encoding="utf-8")
+        self.assertNotIn("status=success", source)
+        self.assertIn('select(.status == "completed" and .conclusion == "success")', source)
+
     def test_engine_flag_that_loses_a_track(self):
         # No N_m3u8DL-RE 0.5.1 a opção perdia a faixa de áudio ou de vídeo e o motor saía com código 0.
         self.assertNotIn('"--concurrent-download', text("src/CourseDownloader.Core"))

@@ -70,8 +70,9 @@ jobs:
               echo "Commit superseded by newer main; skip release of stale build."
               exit 0
             fi
+            # Sem o filtro de status da API: em 31/12/2026 ele deixou de listar builds aprovados, e a versão não saiu.
             find_run() {
-              gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/$1/runs" -f head_sha="$sha" -f branch=main -f status=success -f per_page=100 --jq '[.workflow_runs[] | select(.event == "push" or .event == "workflow_dispatch")] | .[0].id // empty'
+              gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/$1/runs" -f head_sha="$sha" -f branch=main -f per_page=100 --jq '[.workflow_runs[] | select(.status == "completed" and .conclusion == "success") | select(.event == "push" or .event == "workflow_dispatch")] | .[0].id // empty'
             }
             windows="$(find_run course-studio-ci.yml)"
             linux="$(find_run course-studio-linux.yml)"
