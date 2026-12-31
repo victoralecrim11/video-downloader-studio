@@ -98,7 +98,23 @@ public sealed class TrackLesson : INotifyPropertyChanged
     public string Situacao => selected == null ? "Escolha o arquivo: " + Reason
         : selected.File == null ? Match == TrackMatch.Missing ? Reason : "Fica de fora"
         : Match == TrackMatch.Found && selected == Options[1] ? Reason : "Escolhido por você";
+    /// <summary>Situação de agora, já com o que o usuário escolheu; <see cref="Match"/> é a do casamento automático.</summary>
+    public TrackMatch Current => selected == null ? TrackMatch.Doubt : selected.File == null ? TrackMatch.Missing : TrackMatch.Found;
     internal Action? Changed;
+    public event PropertyChangedEventHandler? PropertyChanged;
+}
+
+/// <summary>Uma opção do filtro das aulas pela situação do arquivo, com a quantidade de aulas. <see cref="Match"/> null mostra todas.</summary>
+public sealed class TrackSituation : INotifyPropertyChanged
+{
+    private TrackSituation(TrackMatch? match, string label) { Match = match; this.label = label; }
+    private readonly string label;
+    public TrackMatch? Match { get; }
+    public int Count { get; private set; }
+    public string Text => $"{label} ({Count})";
+    public override string ToString() => Text;
+    public static IReadOnlyList<TrackSituation> List() => [new(null, "Todas as aulas"), new(TrackMatch.Doubt, "Em dúvida"), new(TrackMatch.Missing, "Sem arquivo"), new(TrackMatch.Found, "Com arquivo")];
+    internal void Update(IEnumerable<TrackLesson> lessons) { Count = lessons.Count(l => Match == null || l.Current == Match); PropertyChanged?.Invoke(this, new(nameof(Text))); }
     public event PropertyChangedEventHandler? PropertyChanged;
 }
 
@@ -108,7 +124,7 @@ public sealed class TrackChoice : INotifyPropertyChanged
     {
         Nome = name; Lessons = lessons;
         int found = lessons.Count(l => l.Match == TrackMatch.Found), doubt = lessons.Count(l => l.Match == TrackMatch.Doubt);
-        Resumo = $"{found} de {lessons.Count}" + (doubt > 0 ? $", {doubt} em dúvida" : "");
+        Resumo = $"{found} de {lessons.Count}" + (doubt > 0 ? (doubt == 1 ? ", 1 dúvida" : $", {doubt} dúvidas") : "");
         HasFiles = found + doubt > 0;
     }
     public string Nome { get; }
@@ -141,6 +157,8 @@ public sealed class CourseTracks
     public const string FilterHint = "Ex.: React";
     public const string SearchHint = "Buscar módulo ou aula";
     public const string SearchTip = "Mostra na lista abaixo só as trilhas ou os módulos com este texto no nome ou nas aulas. Não muda o que já está marcado.";
+    public const string SituationLabel = "Situação do arquivo";
+    public const string SituationTip = "Escolha quais aulas aparecem na lista: todas, só as em dúvida, só as sem arquivo ou só as que já têm arquivo. Não muda o que está marcado nem o JSON.\nA aula que você resolver continua na lista até você trocar o filtro.";
     public const string NameHint = "Preenchido ao marcar os módulos; você pode mudar";
     public const string OpenBrowserLabel = "Usar o meu Chrome ou Edge já aberto (para sites que só mostram a lista com login, como a área do aluno)";
     public const string OpenBrowserTip = CourseCapture.OpenBrowserTip + "\n" + CourseCapture.OpenBrowserSetup + "\nChrome: chrome://inspect/#remote-debugging\nEdge: edge://inspect/#remote-debugging";
@@ -166,7 +184,15 @@ public sealed class CourseTracks
     public IReadOnlyList<TrackChoice> Tracks { get; }
     /// <summary>Aulas das trilhas marcadas, na sequência final.</summary>
     public ObservableCollection<TrackLesson> Lessons { get; } = [];
+    /// <summary>As aulas de <see cref="Lessons"/> que passam no filtro. Só muda o que aparece: o JSON usa sempre todas.</summary>
+    public ObservableCollection<TrackLesson> Shown { get; } = [];
+    private TrackMatch? situation;
     public event Action? Changed;
+
+    /// <summary>Mostra só as aulas nessa situação. A aula resolvida depois continua à vista até o próximo filtro, para dar tempo de conferir a escolha.</summary>
+    public void Filter(TrackSituation? option) { situation = option?.Match; FillShown(); }
+    public void Count(IEnumerable<TrackSituation> options) { foreach (var option in options) option.Update(Lessons); }
+    private void FillShown() { Shown.Clear(); foreach (var lesson in Lessons.Where(l => situation == null || l.Current == situation)) Shown.Add(lesson); }
 
     public CourseTracks(TrackCatalog catalog, IReadOnlyList<TrackFile> files, string folder)
     {
@@ -213,6 +239,7 @@ public sealed class CourseTracks
         foreach (var track in Tracks) { track.Posicao = sequence.IndexOf(track) + 1; track.Notify(); }
         Lessons.Clear();
         foreach (var lesson in sequence.SelectMany(t => t.Lessons)) Lessons.Add(lesson);
+        FillShown();
         Changed?.Invoke();
     }
 

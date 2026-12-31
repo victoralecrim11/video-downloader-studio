@@ -288,7 +288,7 @@ internal static class WindowsUiRegression
             window.Width=width;window.Height=height;Layout(window);
             var content=WindowResize.Body(window);var root=(FrameworkElement)VisualTreeHelper.GetParent(content);
             var inside=new Rect(19,19,root.ActualWidth-38,root.ActualHeight-38);
-            foreach(var name in new[]{"Url","Filter","Browser","ReadButton","OpenBrowser","Search","ShowAll","TrackGrid","AllButton","UpButton","DownButton","LessonGrid","ListName","CloseButton","BuildButton"})
+            foreach(var name in new[]{"Url","Filter","Browser","ReadButton","OpenBrowser","Search","ShowAll","TrackGrid","AllButton","UpButton","DownButton","Situation","LessonGrid","ListName","CloseButton","BuildButton"})
             {
                 var element=(FrameworkElement)window.FindName(name);
                 var bounds=element.TransformToAncestor(root).TransformBounds(new Rect(element.RenderSize));
@@ -309,7 +309,7 @@ internal static class WindowsUiRegression
                 field.Text=text;Layout(window);
             }
             // Os controles de uma mesma linha têm o mesmo topo e a mesma altura.
-            foreach(var line in new[]{new[]{"Url","Filter","Browser","ReadButton"},new[]{"ListName","CloseButton","BuildButton"}})
+            foreach(var line in new[]{new[]{"Url","Filter","Browser","ReadButton"},new[]{"ListName","CloseButton","BuildButton"},new[]{"Search","Situation"}})
             {
                 var boxes=line.Select(n=>(FrameworkElement)window.FindName(n)).Select(e=>e.TransformToAncestor(root).TransformBounds(new Rect(e.RenderSize))).ToList();
                 Require(boxes.All(b=>Math.Abs(b.Top-boxes[0].Top)<1&&Math.Abs(b.Height-boxes[0].Height)<1),"Tracks controls misaligned: "+string.Join(", ",line.Zip(boxes)));
@@ -320,6 +320,14 @@ internal static class WindowsUiRegression
             Save(window,$"tracks-{width:0}x{height:0}");
         }
         Require(lessons.Items.Count==5&&((ComboBox)Find(lessons,typeof(ComboBox))!).SelectedItem!=null,"File of each lesson not shown");
+        // O filtro pela situação mostra só as aulas pedidas, com a quantidade, e não muda a lista montada.
+        var situation=(ComboBox)window.FindName("Situation");
+        foreach(var (option,text,count) in new[]{(2,"Sem arquivo (1)",1),(1,"Em dúvida (0)",0),(3,"Com arquivo (4)",4)})
+        {
+            situation.SelectedIndex=option;Layout(window);
+            Require(lessons.Items.Count==count&&Find(situation,typeof(ContentPresenter)) is ContentPresenter shown&&Find(shown,typeof(TextBlock)) is TextBlock label&&label.Text==text,$"Lessons not filtered by file: {text} {lessons.Items.Count}");
+            if(option==2)Save(window,"tracks-sem-arquivo");
+        }
         Require(build.IsEnabled,"Build button disabled");
         VerifyBlockedGrid(window,tracks,"trilhas-bloqueada");
         build.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
