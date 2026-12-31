@@ -61,9 +61,15 @@ internal static class CourseTracksTests
 
             java.Marcada = true;
             check(tracks.Blocker!.StartsWith("2 aulas em dúvida") && Throws(() => tracks.Build(null)), "Doubtful lessons block the list until decided");
+            var situations = TrackSituation.List(); string Counts() { tracks.Count(situations); return string.Join(", ", situations.Select(s => s.Text)); }
+            check(Counts() == "Todas as aulas (8), Em dúvida (2), Sem arquivo (1), Com arquivo (5)" && java.Resumo == "0 de 2, 2 dúvidas", "Lessons are counted by file situation");
+            tracks.Filter(situations[1]); check(tracks.Shown.SequenceEqual(java.Lessons) && tracks.Lessons.Count == 8, "Only the doubtful lessons are shown, without changing the list");
             java.Lessons[0].Selected = java.Lessons[0].Options.First(o => o.File == files[1]);
             java.Lessons[1].Selected = java.Lessons[1].Options.First(o => o.File == files[5]);
             check(tracks.Blocker!.Contains("mesmo arquivo"), "One file cannot be two lessons");
+            check(tracks.Shown.Count == 2 && situations[1].Match == TrackMatch.Doubt && Counts().Contains("Em dúvida (0), Sem arquivo (1), Com arquivo (7)"), "A decided lesson stays in sight until the filter changes");
+            tracks.Filter(situations[1]); check(tracks.Shown.Count == 0, "Decided lessons leave the filter when it is applied again");
+            tracks.Filter(situations[2]); check(tracks.Shown.Single().Titulo == "Aula que não tenho", "Lessons without a file are shown alone");
             java.Lessons[1].Selected = java.Lessons[1].Options[0];
             check(tracks.Blocker == null && tracks.Build("NLW completo") is { Curso: "NLW completo", Aulas.Count: 6 }, "Whole sequence becomes one list");
             var plan = VideoCompiler.Plan(tracks.Build("NLW completo"), folder, true, CompilationMode.WholeCourse, tracks.Build("NLW completo").Aulas.Select(a => new CompilationInput(a, a.ArquivoLocal!)).ToList());

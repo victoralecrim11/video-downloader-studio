@@ -30,6 +30,8 @@ internal sealed class TracksDialog : Window
     private readonly TextBox search=new(){Watermark=CourseTracks.SearchHint};
     private readonly CheckBox showAll=new(){Content="Mostrar sem vídeo",Margin=new Thickness(10,0,0,0)};
     private readonly DataGrid trackGrid=Grid();
+    private readonly IReadOnlyList<TrackSituation> situations=TrackSituation.List();
+    private readonly ComboBox situation=new(){HorizontalAlignment=HorizontalAlignment.Stretch,ItemTemplate=new FuncDataTemplate<TrackSituation>((_,_)=>new TextBlock{[!TextBlock.TextProperty]=new Binding(nameof(TrackSituation.Text))})};
     private readonly DataGrid lessonGrid=Grid();
     private readonly Button all=new(){Content=CourseTracks.MarkAllLabel};
     private readonly Button up=new(){Content="Subir"};
@@ -42,8 +44,9 @@ internal sealed class TracksDialog : Window
     internal bool CanBuild=>build.IsEnabled;
     internal CourseTracks? Tracks=>tracks;
     internal DataGrid LessonGrid=>lessonGrid;
+    internal ComboBox Situation=>situation;
     /// <summary>Controles de cada linha, que devem ficar alinhados (conferido em --verify-ui).</summary>
-    internal Control[][] Lines=>[[url,filter,browser,read],[listName,cancel,build]];
+    internal Control[][] Lines=>[[url,filter,browser,read],[listName,cancel,build],[search,situation]];
 
     private static Button Action(string text,string color)
     {
@@ -63,11 +66,11 @@ internal sealed class TracksDialog : Window
     {
         this.version=version;this.folder=folder;this.videos=videos;this.cache=cache??TrackCatalog.DefaultPath;
         Title=CourseTracks.WindowTitle;Width=1280;Height=760;MinWidth=900;MinHeight=600;WindowStartupLocation=WindowStartupLocation.CenterOwner;
-        ToolTip.SetTip(up,"Subir na sequência");ToolTip.SetTip(down,"Descer na sequência");ToolTip.SetTip(filter,CourseTracks.FilterTip);ToolTip.SetTip(search,CourseTracks.SearchTip);ToolTip.SetTip(openBrowser,CourseTracks.OpenBrowserTip);ToolTip.SetTip(listName,CourseTracks.NameTip);
+        ToolTip.SetTip(up,"Subir na sequência");ToolTip.SetTip(down,"Descer na sequência");ToolTip.SetTip(filter,CourseTracks.FilterTip);ToolTip.SetTip(search,CourseTracks.SearchTip);ToolTip.SetTip(situation,CourseTracks.SituationTip);ToolTip.SetTip(openBrowser,CourseTracks.OpenBrowserTip);ToolTip.SetTip(listName,CourseTracks.NameTip);
         message.Text=CourseTracks.FolderSummary(folder,videos.Count);
         read.IsEnabled=all.IsEnabled=up.IsEnabled=down.IsEnabled=build.IsEnabled=false;read.VerticalAlignment=VerticalAlignment.Bottom;
         // Controles de uma mesma linha com a mesma altura: assim os botões alinham com os campos.
-        foreach(var c in new Control[]{url,filter,browser,read}){c.MinHeight=0;c.Height=38;c.Margin=new Thickness(0);}
+        foreach(var c in new Control[]{url,filter,browser,read,search,situation}){c.MinHeight=0;c.Height=38;c.Margin=new Thickness(0);}
         foreach(var c in new TextBox[]{url,filter,listName,search})c.VerticalContentAlignment=VerticalAlignment.Center;
         Avalonia.Controls.Grid.SetColumn(read,3);
         var source=new Grid{ColumnDefinitions=new ColumnDefinitions("*,200,Auto,Auto"),ColumnSpacing=10,Children={
@@ -94,8 +97,10 @@ internal sealed class TracksDialog : Window
         var leftTitle=new TextBlock{Text="1. Marque as trilhas ou os módulos na sequência desejada",FontWeight=FontWeight.SemiBold};
         var left=new DockPanel{Children={leftTitle,tools,moves,trackGrid}};
         DockPanel.SetDock(leftTitle,Dock.Top);DockPanel.SetDock(tools,Dock.Top);DockPanel.SetDock(moves,Dock.Bottom);
-        var rightTitle=new TextBlock{Text="2. Confira o arquivo de cada aula",FontWeight=FontWeight.SemiBold,Margin=new Thickness(0,0,0,6)};
-        var right=new DockPanel{Children={rightTitle,lessonGrid}};DockPanel.SetDock(rightTitle,Dock.Top);
+        var rightTitle=new TextBlock{Text="2. Confira o arquivo de cada aula",FontWeight=FontWeight.SemiBold,};
+        var situationLabel=new TextBlock{Text=CourseTracks.SituationLabel,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,10,0)};
+        var view=new DockPanel{Margin=new Thickness(0,6),Children={situationLabel,situation}};DockPanel.SetDock(situationLabel,Dock.Left);
+        var right=new DockPanel{Children={rightTitle,view,lessonGrid}};DockPanel.SetDock(rightTitle,Dock.Top);DockPanel.SetDock(view,Dock.Top);
         Avalonia.Controls.Grid.SetColumn(right,1);
         var body=new Grid{ColumnDefinitions=new ColumnDefinitions("7*,11*"),ColumnSpacing=12,Children={left,right}};
 
@@ -110,6 +115,8 @@ internal sealed class TracksDialog : Window
         Avalonia.Controls.Grid.SetRow(body,1);Avalonia.Controls.Grid.SetRow(footer,2);Content=layout;WindowResize.Enable(this);
 
         read.Click+=async(_,_)=>await ReadSite();
+        situation.ItemsSource=situations;situation.SelectedIndex=0;
+        situation.SelectionChanged+=(_,_)=>tracks?.Filter(situation.SelectedItem as TrackSituation);
         search.TextChanged+=(_,_)=>Filtered();showAll.IsCheckedChanged+=(_,_)=>Filtered();
         trackGrid.SelectionChanged+=(_,_)=>EnableMoves();
         all.Click+=(_,_)=>tracks?.ToggleAll(Shown);
@@ -139,7 +146,7 @@ internal sealed class TracksDialog : Window
     {
         tracks=new(catalog,files,folder);
         tracks.Changed+=Refresh;
-        lessonGrid.ItemsSource=tracks.Lessons;
+        lessonGrid.ItemsSource=tracks.Shown;situation.SelectedIndex=0;
         readStatus.Text=tracks.Summary(catalog);
         listName.Text=suggested="";
         showAll.IsChecked=tracks.Tracks.All(t=>!t.HasFiles);
@@ -155,7 +162,7 @@ internal sealed class TracksDialog : Window
         if(tracks==null)return;
         // O nome acompanha as trilhas até o usuário escrever o dele.
         if((listName.Text??"")==suggested)listName.Text=suggested=tracks.SuggestedName;
-        message.Text=tracks.Message;
+        message.Text=tracks.Message;tracks.Count(situations);
         build.IsEnabled=running==null&&tracks.Blocker==null;
         EnableMoves();EnableAll();
     }

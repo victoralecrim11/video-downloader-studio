@@ -18,6 +18,7 @@ public partial class TracksWindow : Window
     private CourseTracks? tracks;
     private CancellationTokenSource? running;
     private string suggested = "";
+    private readonly IReadOnlyList<TrackSituation> situations = TrackSituation.List();
     public CourseManifest? Result { get; private set; }
 
     public TracksWindow(Version version, string folder, IReadOnlyList<LocalVideo> videos, string? cache = null)
@@ -28,6 +29,7 @@ public partial class TracksWindow : Window
         foreach (var (box, hint) in new[] { (Url, UrlExample), (Filter, FilterExample), (Search, SearchExample), (ListName, ListNameExample) }) FieldHint.Attach(box, hint);
         WindowFocus.Fit(this, SystemParameters.WorkArea.Width, SystemParameters.WorkArea.Height);
         Browser.ItemsSource = CourseCapture.BrowserLabels; Browser.SelectedIndex = 0;
+        Situation.ItemsSource = situations; Situation.SelectedIndex = 0;
         Message.Text = CourseTracks.FolderSummary(folder, videos.Count);
         ReadButton.IsEnabled = AllButton.IsEnabled = UpButton.IsEnabled = DownButton.IsEnabled = false;
         Loaded += async (_, _) => await PrepareAsync();
@@ -51,7 +53,7 @@ public partial class TracksWindow : Window
     {
         tracks = new(catalog, files, folder);
         tracks.Changed += Refresh;
-        LessonGrid.ItemsSource = tracks.Lessons;
+        LessonGrid.ItemsSource = tracks.Shown; Situation.SelectedIndex = 0;
         ReadStatus.Text = tracks.Summary(catalog);
         ListName.Text = suggested = "";
         ShowAll.IsChecked = tracks.Tracks.All(t => !t.HasFiles);
@@ -64,6 +66,7 @@ public partial class TracksWindow : Window
     private void Filtered() { if (tracks != null) { TrackGrid.ItemsSource = Shown; EnableAll(); } }
     private void EnableAll() { AllButton.IsEnabled = Shown.Any(t => t.HasFiles); AllButton.Content = CourseTracks.AllMarked(Shown) ? CourseTracks.UnmarkAllLabel : CourseTracks.MarkAllLabel; }
     private void AllClick(object sender, RoutedEventArgs e) => tracks?.ToggleAll(Shown);
+    private void SituationChanged(object sender, SelectionChangedEventArgs e) => tracks?.Filter(Situation.SelectedItem as TrackSituation);
     private void SearchChanged(object sender, RoutedEventArgs e) => Filtered();
 
     private void Refresh()
@@ -71,7 +74,7 @@ public partial class TracksWindow : Window
         if (tracks == null) return;
         // O nome acompanha as trilhas até o usuário escrever o dele.
         if (ListName.Text == suggested) ListName.Text = suggested = tracks.SuggestedName;
-        Message.Text = tracks.Message;
+        Message.Text = tracks.Message; tracks.Count(situations);
         BuildButton.IsEnabled = running == null && tracks.Blocker == null;
         TrackSelected(this, null); EnableAll();
     }

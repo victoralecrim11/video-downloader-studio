@@ -1566,6 +1566,12 @@ public sealed partial class StudioWindow : Window
                 using var bitmap=new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize((int)dialog.Bounds.Width,(int)dialog.Bounds.Height),new Vector(96,96));
                 bitmap.Render(dialog);bitmap.Save(Path.Combine(shots,"linux-tracks.png"));
             }
+            // O filtro pela situação mostra só as aulas pedidas, com a quantidade, e não muda a lista montada.
+            foreach(var (option,text,count) in new[]{(2,"Sem arquivo (1)",1),(1,"Em dúvida (0)",0),(3,"Com arquivo (4)",4)})
+            {
+                dialog.Situation.SelectedIndex=option;pass=0;Pump(()=>pass++>5);dialog.UpdateLayout();
+                Require(dialog.LessonGrid.ItemsSource!.Cast<object>().Count()==count&&dialog.Situation.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text==text),"lessons not filtered by file: "+text);
+            }
             dialog.Build();
             Require(dialog.Result!=null,"nothing built");
             LoadTracks(dialog.Result!);
