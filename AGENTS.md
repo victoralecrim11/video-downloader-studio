@@ -119,6 +119,9 @@ Windows (WPF):
 - Em teste, espere a `Task` da operação, nunca um `DispatcherTimer`, que já travou o CI.
 - Janela auxiliar alta passa por `WindowFocus.Fit` (Windows) ou `WindowFocus.FitToScreen` (Linux): com escala de 125% num notebook, até o tamanho mínimo pode passar da tela e esconder os botões.
 
+Janelas, nos dois sistemas:
+- Toda janela pode ser aumentada e reduzida. Depois de definir o conteúdo, chame `WindowResize.Enable` (ou `EnableNotice` nos avisos) e use `WindowResize.Body` no lugar de `Content`. `MinWidth` e `MinHeight` declarados são o tamanho em que nada rola.
+
 Linux (Avalonia):
 - Trocar de aba com o cursor num campo de texto derruba o app. Dê foco ao `TabItem` antes de mudar o `SelectedIndex`.
 - Com o IBus, o Avalonia 11.3 perde as teclas de acento. `LinuxInputMethod` desliga essa ponte; para testar digitação de verdade, use `xdotool` com `ibus-daemon` e teclado `br`.

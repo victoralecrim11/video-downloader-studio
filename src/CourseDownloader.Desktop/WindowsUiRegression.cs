@@ -113,14 +113,36 @@ internal static class WindowsUiRegression
         Require(measured>0&&last.GetCellContent(grid.Items[0])!=null,"No table text measured.");
         Save(window,name);
     }
+    /// <summary>Inteira no tamanho de projeto; bem menor, a janela aceita o tamanho e rola até o último canto; maior, o conteúdo acompanha.</summary>
+    internal static void VerifyResize(Window window)
+    {
+        var host=WindowResize.Host(window);var design=WindowResize.Design(window);var body=WindowResize.Body(window);
+        var (state,before,beforeHeight)=(window.WindowState,window.Width,window.Height);
+        Require(window.ResizeMode==ResizeMode.CanResize&&double.IsPositiveInfinity(window.MaxWidth)&&double.IsPositiveInfinity(window.MaxHeight),$"Fixed size window: {window.Title}");
+        window.WindowState=WindowState.Normal;
+        void Size(double width,double height){window.Width=width;window.Height=height;Layout(window);Layout(window);}
+        Size(design.Width,design.Height);
+        Require(host.ScrollableWidth<1&&host.ScrollableHeight<1,$"{window.Title} scrolls at its design size {design}: {host.ScrollableWidth} x {host.ScrollableHeight}");
+        Size(420,300);
+        Require(window.ActualWidth<=421&&window.ActualHeight<=301,$"{window.Title} cannot shrink: {window.ActualWidth}x{window.ActualHeight}");
+        Require(host.ScrollableWidth>0&&host.ScrollableHeight>0,$"{window.Title} cuts its content when small.");
+        host.ScrollToRightEnd();host.ScrollToBottom();Layout(window);
+        var corner=body.TranslatePoint(new Point(body.ActualWidth,body.ActualHeight),host);
+        Require(corner.X<=host.ActualWidth+0.6&&corner.Y<=host.ActualHeight+0.6,$"{window.Title}: last corner out of reach: {corner} in {host.RenderSize}");
+        host.ScrollToHome();
+        // A tela do teste pode ser menor que a janela: o conteúdo acompanha o que couber.
+        Size(design.Width+100,design.Height+60);
+        Require(host.ScrollableWidth<1&&host.ScrollableHeight<1&&body.ActualWidth+body.Margin.Left+body.Margin.Right>=host.ActualWidth-1,$"{window.Title} content does not grow: {body.ActualWidth} of {host.ActualWidth}");
+        Size(before,beforeHeight);window.WindowState=state;Layout(window);
+    }
     /// <summary>Janela de captura: botões do rodapé alinhados, com a mesma altura e, como os campos, inteiros dentro da margem.</summary>
     internal static void VerifyCapture(Window window,bool dark)
     {
-        foreach(var (width,height) in new[]{(window.Width,window.Height),(window.MinWidth,window.MinHeight)})
+        foreach(var (width,height) in new[]{(window.Width,window.Height),(WindowResize.Design(window).Width,WindowResize.Design(window).Height)})
         {
             window.Width=width;window.Height=height;Layout(window);
             // Mede contra a área da janela: um Grid sem espaço cresce além dela, e o ActualHeight dele esconderia o corte.
-            var content=(FrameworkElement)window.Content;
+            var content=WindowResize.Body(window);
             var root=(FrameworkElement)VisualTreeHelper.GetParent(content);
             var inside=new Rect(content.Margin.Left-0.6,content.Margin.Top-0.6,root.ActualWidth-content.Margin.Left-content.Margin.Right+1.2,root.ActualHeight-content.Margin.Top-content.Margin.Bottom+1.2);
             Rect Bounds(string name)
@@ -143,7 +165,7 @@ internal static class WindowsUiRegression
         // Tela baixa ou com escala alta: os campos rolam; andamento, registro e botões ficam inteiros.
         WindowFocus.Fit(window,800,500);Layout(window);
         Require(window.MinHeight<=500&&window.ActualHeight<=500.6,$"Capture window larger than a low screen: {window.ActualHeight}");
-        var body=(FrameworkElement)window.Content;var frame=(FrameworkElement)VisualTreeHelper.GetParent(body);
+        var body=WindowResize.Body(window);var frame=(FrameworkElement)VisualTreeHelper.GetParent(body);
         var visible=new Rect(-0.6,-0.6,frame.ActualWidth+1.2,frame.ActualHeight+1.2);
         foreach(var name in new[]{"Progress","Log","CloseButton","StartButton"})
         {
@@ -161,10 +183,10 @@ internal static class WindowsUiRegression
         window.List.Videos[0].Marcado=true;window.List.Videos[1].Marcado=true;
         var headerScroll=(ScrollViewer)window.FindName("HeaderScroll");
         Require(window.List.Marked.SequenceEqual([1]),"DRM video can be marked.");
-        foreach(var (width,height) in new[]{(window.Width,window.Height),(window.MinWidth,window.MinHeight)})
+        foreach(var (width,height) in new[]{(window.Width,window.Height),(WindowResize.Design(window).Width,WindowResize.Design(window).Height)})
         {
             window.Width=width;window.Height=height;Layout(window);
-            var content=(FrameworkElement)window.Content;var root=(FrameworkElement)VisualTreeHelper.GetParent(content);
+            var content=WindowResize.Body(window);var root=(FrameworkElement)VisualTreeHelper.GetParent(content);
             var inside=new Rect(19,19,root.ActualWidth-38,root.ActualHeight-38);
             Rect Bounds(string name){var element=(FrameworkElement)window.FindName(name);return element.TransformToAncestor(root).TransformBounds(new Rect(element.RenderSize));}
             foreach(var name in new[]{"Url","StartButton","Mode","Browser","Quality","ModuleText","ApplyModule","NumberModules","OpenBrowser","SetupUrl","CopySetupUrl","VideoGrid","MarkButton","RemoveButton","CloseButton","AddButton"})
@@ -183,7 +205,7 @@ internal static class WindowsUiRegression
         // 1366x768 com escala de 125%: os campos rolam, a lista e os botões ficam.
         WindowFocus.Fit(window,800,500);Layout(window);
         Require(window.ActualHeight<=500.6,$"Detect window larger than a low screen: {window.ActualHeight}");
-        var low=(FrameworkElement)VisualTreeHelper.GetParent((FrameworkElement)window.Content);
+        var low=(FrameworkElement)VisualTreeHelper.GetParent(WindowResize.Body(window));
         foreach(var name in new[]{"VideoGrid","CloseButton","AddButton"})
         {
             var element=(FrameworkElement)window.FindName(name);var bounds=element.TransformToAncestor(low).TransformBounds(new Rect(element.RenderSize));
@@ -211,10 +233,10 @@ internal static class WindowsUiRegression
         for(var i=0;i<100&&tracks.Items.Count==0;i++){Thread.Sleep(50);Layout(window);}
         Require(tracks.Items.Count==3&&!build.IsEnabled,$"Last catalog not loaded: {tracks.Items.Count} tracks");
         window.Choose();Layout(window);
-        foreach(var (width,height) in new[]{(window.Width,window.Height),(window.MinWidth,window.MinHeight)})
+        foreach(var (width,height) in new[]{(window.Width,window.Height),(WindowResize.Design(window).Width,WindowResize.Design(window).Height)})
         {
             window.Width=width;window.Height=height;Layout(window);
-            var content=(FrameworkElement)window.Content;var root=(FrameworkElement)VisualTreeHelper.GetParent(content);
+            var content=WindowResize.Body(window);var root=(FrameworkElement)VisualTreeHelper.GetParent(content);
             var inside=new Rect(19,19,root.ActualWidth-38,root.ActualHeight-38);
             foreach(var name in new[]{"Url","Filter","Browser","ReadButton","OpenBrowser","Search","ShowAll","TrackGrid","AllButton","UpButton","DownButton","LessonGrid","ListName","CloseButton","BuildButton"})
             {

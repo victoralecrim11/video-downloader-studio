@@ -15,6 +15,7 @@ public partial class TitlesWindow : Window
     {
         this.lessons = lessons;
         InitializeComponent();
+        WindowResize.Enable(this);
         // Diferente do botão, soltar só preenche o editor: a pessoa confere a prévia e clica em Aplicar.
         FileDrop.Enable(this, paths => DroppedFiles.Read(paths, DropPlace.TextEditor), files => TryImport(files.Paths[0]));
         CountLabel.Text = $"Esperados: {lessons.Count} títulos.";

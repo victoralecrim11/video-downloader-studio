@@ -93,7 +93,7 @@ internal sealed class CaptureDialog : Window
         headerScroll=new ScrollViewer{Content=header,AllowAutoHide=false,HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,VerticalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Auto};
         var state=new StackPanel{Spacing=8,Children={progress,message}};
         Grid.SetRow(state,1);Grid.SetRow(logView,2);Grid.SetRow(footer,3);
-        grid.Children.Add(headerScroll);grid.Children.Add(state);grid.Children.Add(logView);grid.Children.Add(footer);Content=grid;
+        grid.Children.Add(headerScroll);grid.Children.Add(state);grid.Children.Add(logView);grid.Children.Add(footer);Content=grid;WindowResize.Enable(this,420);
         void FitHeader()
         {
             if(grid.Bounds.Height<=0)return;
@@ -110,9 +110,9 @@ internal sealed class CaptureDialog : Window
     /// <summary>Confere em --verify-ui que campos e botões ficam inteiros, alinhados e, em tela baixa, que só os campos rolam.</summary>
     internal void VerifyLayout(string theme)
     {
-        var grid=(Grid)Content!;
+        var grid=(Grid)WindowResize.Body(this);var design=WindowResize.Design(this);
         void Require(bool ok,string text){if(!ok)throw new InvalidOperationException($"Capture dialog ({theme}): {text}");}
-        foreach(var (width,height) in new[]{(Width,Height),(MinWidth,MinHeight),(MinWidth,480d)})
+        foreach(var (width,height) in new[]{(Width,Height),(design.Width,design.Height),(design.Width,480d)})
         {
             for(var pass=0;pass<4;pass++)
             {
@@ -124,7 +124,7 @@ internal sealed class CaptureDialog : Window
             var inside=new Rect(0,0,width-40,height-40).Inflate(0.6);
             var (left,right)=(Box(close),Box(start));
             Require(Math.Abs(left.Top-right.Top)<0.6&&Math.Abs(left.Height-right.Height)<0.6,$"buttons misaligned at {width}x{height}: {left} / {right}");
-            var low=height<MinHeight;
+            var low=height<design.Height;
             Require(low==(headerScroll.Extent.Height>headerScroll.Viewport.Height+0.6),$"unexpected field scrolling at {width}x{height}: {headerScroll.Extent.Height} in {headerScroll.Viewport.Height}");
             Control[] always=[progress,logView,close,start],fields=[url,destination,browse,direct,browser,number,listOnly,openBrowser,setupUrl];
             foreach(var control in low?always:[..always,..fields])
