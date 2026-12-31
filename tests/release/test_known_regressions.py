@@ -48,6 +48,7 @@ SHARED = [
     ("Acentos sumiam no Linux com IBus", "IBus não engole as teclas de acento"),
     ("Janela maior que a tela", "nem a altura mínima passa da tela"),
     ("Atalho de aba fechava o Studio", "Missing tabs are ignored"),
+    ("a falha da captura mostrava o rastro interno em vez do motivo", "Capture failure shows the reason, never the internal trace"),
 ]
 
 # (erro, verificação na tela do Windows, verificação na tela do Linux)
@@ -98,6 +99,7 @@ CAPTURE = [
     "partindo do meio ou do fim, a lista começa pela primeira aula do curso", "PDF, documentos e aulas de texto ficam de fora, sem virar falha",
     "detecção manual lê os módulos do curso antes de atribuir as aulas", "aulas de cada módulo e atribuição sem chute",
     "aula não vira módulo, seja qual for o endereço das aulas na plataforma",
+    "falha da captura: motivo em português, sem o rastro interno", "visit: página lenta não derruba a captura",
 ]
 
 

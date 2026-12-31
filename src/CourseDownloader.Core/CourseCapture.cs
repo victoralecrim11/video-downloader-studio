@@ -26,8 +26,11 @@ public sealed record CaptureEvent(string Kind, int Current = 0, int Total = 0, s
     public int Modules { get; init; }
     /// <summary>Na "lista": os módulos do curso, na ordem. Vazio quando a página não informa os módulos.</summary>
     public IReadOnlyList<CourseModule> CourseModules { get; init; } = [];
+    /// <summary>No "erro": o rastro interno, só para o registro. A janela mostra <see cref="Error"/>.</summary>
+    public string Detail { get; init; } = "";
     public string Text => Kind switch
     {
+        "erro" => Error,
         "detectando" => MediaDetection.PlayHint,
         "lendo" => MediaDetection.ReadingModules,
         "midias" => MediaDetection.Found(Items.Count),
@@ -192,6 +195,7 @@ public static class CourseCapture
                     Expires = DateTimeOffset.TryParse(Str("expira"), System.Globalization.CultureInfo.InvariantCulture,
                         System.Globalization.DateTimeStyles.AssumeUniversal, out var at) ? at : null },
                 "pronto" => new(kind, Int("ok"), Int("total")),
+                "erro" => new(kind, Error: Str("motivo")) { Detail = Str("detalhe") },
                 "detectando" or "lendo" or "fechado" => new(kind),
                 "midias" => new(kind) { Items = root.TryGetProperty("itens", out var items) && items.ValueKind == JsonValueKind.Array
                     ? items.EnumerateArray().Select(MediaItem.Parse).OfType<MediaItem>().ToList() : [] },
@@ -448,12 +452,12 @@ public static class CourseCapture
         var info = new ProcessStartInfo(node) { WorkingDirectory = folder, UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true,
             RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8 };
         foreach (var arg in Arguments(Path.Combine(folder, "course-scraper.js"), options, output)) info.ArgumentList.Add(arg);
-        CaptureEvent? finished = null;
+        CaptureEvent? finished = null, failure = null;
         var tail = new Queue<string>();
         void OnLine(string? line)
         {
             if (string.IsNullOrWhiteSpace(line)) return;
-            if (ParseEvent(line) is { } e) { if (e.Kind == "fim") finished = e; events.Report(e); return; }
+            if (ParseEvent(line) is { } e) { if (e.Kind == "erro") { failure = e; return; } if (e.Kind == "fim") finished = e; events.Report(e); return; }
             if (line.StartsWith(EventPrefix, StringComparison.Ordinal)) return;
             lock (tail) { tail.Enqueue(line); if (tail.Count > 8) tail.Dequeue(); }
             log.Report(line);
@@ -478,6 +482,7 @@ public static class CourseCapture
             if (process.ExitCode != 0 || !File.Exists(output))
             {
                 string[] lines; lock (tail) lines = tail.ToArray();
+                SaveFailure(Path.Combine(RootPath, "ultima-falha.txt"), appVersion, process.ExitCode, failure, lines);
                 throw new IOException(process.ExitCode switch
                 {
                     3 when options.Automatic => MediaDetection.NoList,
@@ -487,7 +492,7 @@ public static class CourseCapture
                     3 when options.Catalog => "Não encontrei a lista de aulas nesta página. Use o endereço da página do curso que mostra os módulos e as aulas. Se o site só mostra a lista depois do login, entre na janela do navegador que abre durante a leitura. Se usou o filtro, confira o nome.",
                     3 => "A lista de aulas não apareceu. Use o endereço da página do curso (a que mostra os módulos) ou de uma aula com a lista visível.",
                     4 => "Nenhuma aula teve link capturado (sem acesso, vídeo protegido por DRM ou player não reconhecido).",
-                    _ => "A captura falhou (código " + process.ExitCode + ")." + (lines.Length > 0 ? " " + lines[^1] : "")
+                    _ => FailureMessage(process.ExitCode, failure, lines)
                 });
             }
             var imported = JsonSerializer.Deserialize<CourseManifest>(await File.ReadAllTextAsync(output, token),
@@ -499,6 +504,25 @@ public static class CourseCapture
             return new(manifest, manifest.Aulas.Count, total, finished?.Missing ?? [], finished?.Expires) { ListOnly = options.ListOnly || options.Catalog, BestOnly = finished?.BestOnly ?? 0 };
         }
         finally { FinishOutput(output); } // o JSON tem cookies e links com token: o Studio guarda só o que importou
+    }
+
+    /// <summary>O motivo para a janela, sempre em português. O rastro interno fica só no registro (<see cref="SaveFailure"/>).</summary>
+    internal static string FailureMessage(int exitCode, CaptureEvent? failure, IReadOnlyList<string> lines)
+    {
+        if (!string.IsNullOrWhiteSpace(failure?.Error)) return "A captura falhou. " + failure.Error;
+        // Sem motivo informado (o processo caiu antes): a última linha só serve se for uma explicação, não um rastro.
+        var trace = lines.Any(l => l.TrimStart().StartsWith("at ", StringComparison.Ordinal) || l.StartsWith("Node.js v", StringComparison.Ordinal));
+        return "A captura falhou (código " + exitCode + ")." + (trace || lines.Count == 0 ? " Tente de novo." : " " + lines[^1]);
+    }
+
+    /// <summary>Guarda só a última falha, com o rastro, para o diagnóstico.</summary>
+    internal static void SaveFailure(string path, Version version, int exitCode, CaptureEvent? failure, IReadOnlyList<string> lines)
+    {
+        var detail = string.IsNullOrWhiteSpace(failure?.Detail) ? string.Join(Environment.NewLine, lines) : failure.Detail;
+        // Endereços podem ter token: fica só o site.
+        detail = System.Text.RegularExpressions.Regex.Replace(detail, @"\b((?:https?|wss?)://[^\s/""'?#]+)[^\s""']*", "$1");
+        try { File.WriteAllText(path, $"Studio {version}, código {exitCode}{Environment.NewLine}{failure?.Error}{Environment.NewLine}{Environment.NewLine}{detail}{Environment.NewLine}"); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } // o registro não pode esconder o motivo
     }
 
     private static async Task SendAsync(Process process, Task<string> choice, CancellationToken token)

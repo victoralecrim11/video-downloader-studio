@@ -184,6 +184,17 @@ internal static class CourseCaptureTests
             "Capture shows the setup page of the chosen browser");
         var lesson = CourseCapture.ParseEvent("::studio::{\"tipo\":\"aula\",\"atual\":2,\"total\":8,\"ordem\":2,\"titulo\":\"Aula B\",\"ok\":false,\"erro\":\"aula bloqueada (sem acesso)\"}");
         check(lesson is { Kind: "aula", Current: 2, Total: 8, Title: "Aula B", Ok: false } && lesson.Text.Contains("sem link (aula bloqueada", StringComparison.Ordinal), "Capture lesson event parsed");
+        var broken = CourseCapture.ParseEvent("::studio::{\"tipo\":\"erro\",\"motivo\":\"A página demorou demais para responder.\",\"detalhe\":\"page.goto: Timeout\\n    at async main (x.js:1:1)\"}")!;
+        string[] trace = ["Abrindo https://x", "    at async run (/x/course-scraper.js:1:2)", "    at async main (/x/course-scraper.js:2168:16)"];
+        check(CourseCapture.FailureMessage(1, broken, trace) == "A captura falhou. A página demorou demais para responder." &&
+              CourseCapture.FailureMessage(1, null, trace) == "A captura falhou (código 1). Tente de novo." && CourseCapture.FailureMessage(2, null, []) == "A captura falhou (código 2). Tente de novo." &&
+              CourseCapture.FailureMessage(2, null, ["Playwright não está instalado."]) == "A captura falhou (código 2). Playwright não está instalado.",
+            "Capture failure shows the reason, never the internal trace");
+        var failureFile = Path.Combine(Path.GetTempPath(), "falha-" + Guid.NewGuid().ToString("N") + ".txt");
+        CourseCapture.SaveFailure(failureFile, new Version(1, 2, 3), 1, broken with { Detail = "at https://x.com/a?token=segredo\n    at async main" }, trace);
+        var saved = File.ReadAllText(failureFile); File.Delete(failureFile);
+        check(saved.Contains("at async main", StringComparison.Ordinal) && saved.Contains("https://x.com", StringComparison.Ordinal) && !saved.Contains("segredo", StringComparison.Ordinal),
+            "Capture failure keeps the trace in a file without tokens");
         var end = CourseCapture.ParseEvent("::studio::{\"tipo\":\"fim\",\"ok\":7,\"total\":8,\"semLink\":[3],\"expira\":\"2026-12-22T01:00:00.000Z\"}");
         check(end is { Kind: "fim", Current: 7, Total: 8 } && end.Missing.SequenceEqual([3]) && end.Expires == new DateTimeOffset(2026, 12, 22, 1, 0, 0, TimeSpan.Zero), "Capture end event parsed");
         check(CourseCapture.ParseEvent("::studio::{\"tipo\":\"modulo\",\"nome\":\"Fundamentos\",\"aulas\":28,\"pagina\":1}")?.Text == "Módulo 1: Fundamentos (28 aulas).", "Capture module event parsed");
