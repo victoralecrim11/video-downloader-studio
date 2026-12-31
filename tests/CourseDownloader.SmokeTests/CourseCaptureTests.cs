@@ -116,6 +116,22 @@ internal static class CourseCaptureTests
         check(Names(MediaDetection.NewLessons([], [In(1, "A"), In(2, null), In(3, "B")], true)) == "01 - A||02 - B", "Modules numbered on an empty table");
         check(Names(MediaDetection.NewLessons([In(1, "01 - A"), In(2, "02 - B")], [In(3, "b"), In(4, "C"), In(5, "03 - D")], true)) == "02 - B|03 - C|03 - D", "Module numbers continue from the table");
         check(Names(MediaDetection.NewLessons([In(1, "A")], [In(3, "C")], true)) == "C" && Names(MediaDetection.NewLessons([], [In(3, "C")])) == "C", "Modules stay without numbers");
+        // O número é a posição do módulo no curso, mesmo que só algumas aulas sejam adicionadas.
+        string[] order = ["A", "B", "C", "D"];
+        check(Names(MediaDetection.NewLessons([], [In(1, "C"), In(2, "Extra"), In(3, "D")], true, order)) == "03 - C|05 - Extra|04 - D", "Detected modules are numbered by their place in the course");
+        check(Names(MediaDetection.NewLessons([In(1, "03 - C")], [In(3, "a"), In(4, "C")], true, order)) == "01 - a|03 - C", "The table and the course keep one numbering");
+        check(Names(MediaDetection.NewLessons([In(1, "01 - Outro curso")], [In(3, "D")], true, order)) == "02 - D" && Names(MediaDetection.NewLessons([In(1, "C")], [In(3, "D")], true, order)) == "D", "Another course in the table keeps its numbering");
+        check(Names(MediaDetection.NewLessons([], [In(1, "Módulo 2 - X")], true, ["Módulo 1 - Y", "Módulo 2 - X"])) == "Módulo 2 - X", "Modules numbered by the site keep their names");
+        var course = new DetectionList();
+        check(course.ModulesNote == "" && course.CourseModules.Count == 0, "No modules note before the page is read");
+        course.Merge(e.Items); check(course.ModulesNote == MediaDetection.NoModules && course.ModulesTip == null, "A page without modules shows a warning");
+        course.Follow(CourseCapture.ParseEvent("::studio::{\"tipo\":\"lendo\"}")!); check(course.ModulesNote == MediaDetection.ReadingModules, "Reading the modules is announced");
+        var read = CourseCapture.ParseEvent("::studio::{\"tipo\":\"lista\",\"curso\":\"n8n\",\"aulas\":6,\"modulos\":2,\"detalhe\":[{\"nome\":\"Início\",\"aulas\":1},{\"nome\":\"Agentes\",\"aulas\":4},{\"aulas\":2},3]}")!;
+        course.Follow(read);
+        check(course.ModulesNote == "Módulos do curso (2, com 5 aulas): Início (1 aula) · Agentes (4 aulas) · 1 sem módulo" && course.ModulesTip == "1. Início (1 aula)\n2. Agentes (4 aulas)" && course.CourseModules.SequenceEqual(["Início", "Agentes"]), "Course modules are listed with their lessons");
+        check(MediaDetection.Text(read, false, 2) == "2 vídeos encontrados." && MediaDetection.Text(read, true, 2) == read.Text, "Reading the modules keeps the video count in manual mode");
+        course.Follow(CourseCapture.ParseEvent("::studio::{\"tipo\":\"lista\",\"aulas\":9,\"detalhe\":[]}")!); check(course.ModulesNote == MediaDetection.NoModules, "A course without modules shows a warning");
+        course.Clear(); check(course.ModulesNote == "" && course.CourseModules.Count == 0, "A new detection forgets the modules");
         var added = MediaDetection.NewLessons([new(4, "Antiga", "https://s/a")], [new(1, "A", "https://s/a"), new(2, "B", "https://s/b"), new(3, "C", "https://s/c")]);
         check(added.Select(a => (a.Ordem, a.Titulo)).SequenceEqual([(5, "B"), (6, "C")]), "Detected videos go to the end of the table without repeated links");
         check(MediaDetection.Summary(2, 1, null, 1) == "2 vídeos adicionados à tabela. 1 já estava nela. 1 vai na melhor qualidade, porque o site não permite baixar só a escolhida.", "Detection summary");

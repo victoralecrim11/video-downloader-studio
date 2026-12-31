@@ -911,7 +911,7 @@ public sealed partial class StudioWindow : Window
     {
         if(operation!=null){status.Text="Vídeos descartados: há uma operação em andamento. Detecte de novo quando ela terminar.";return;}
         var found=result.Manifest.Aulas;
-        var lessons=MediaDetection.NewLessons(rows.Select(r=>r.Lesson).ToList(),found,result.NumberModules);
+        var lessons=MediaDetection.NewLessons(rows.Select(r=>r.Lesson).ToList(),found,result.NumberModules,result.CourseModules);
         if(rows.Count==0)SetManifest(NewList(result.Manifest with{Aulas=lessons}));
         else if(lessons.Count>0)
         {
@@ -1664,6 +1664,20 @@ public sealed partial class StudioWindow : Window
                 dialog.UpdateLayout();
                 void Click(Button button){button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));Avalonia.Threading.Dispatcher.UIThread.RunJobs();dialog.UpdateLayout();}
                 Require(Equals(dialog.Mark.Content,CourseTracks.UnmarkAllLabel),"all marked not shown");
+                // Os módulos do curso aparecem antes das aulas; sem eles, a janela avisa em vez de inventar.
+                Require(!dialog.Modules.IsVisible,"modules shown before the page is open");
+                dialog.ShowModules();Require(dialog.Modules.Text==MediaDetection.NoModules,"missing modules warning: "+dialog.Modules.Text);
+                var modules=Enumerable.Range(1,24).Select(i=>new CourseModule($"Assunto número {i}",i)).ToList();
+                dialog.List.Follow(new("lista",Total:300){CourseModules=modules});dialog.ShowModules();
+                for(var i=0;i<5;i++){Avalonia.Threading.Dispatcher.UIThread.RunJobs();dialog.UpdateLayout();}
+                Require(dialog.Modules.IsVisible&&dialog.Modules.Text!.StartsWith("Módulos do curso (24, com 300 aulas; passe o mouse para ver todos): Assunto número 1 (1 aula)",StringComparison.Ordinal)
+                    &&(ToolTip.GetTip(dialog.Modules) as string)?.Split('\n').Length==24&&dialog.Modules.Bounds.Height is >10 and <60,"modules of the course: "+dialog.Modules.Text+dialog.Modules.Bounds);
+                Require(dialog.Grid.Bounds.Height>=MediaDetection.MinimumList,$"list collapsed by the modules at {width}x{height}: {dialog.Grid.Bounds}");
+                if(!string.IsNullOrWhiteSpace(shots))
+                {
+                    using var bitmap=new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize((int)dialog.Bounds.Width,(int)dialog.Bounds.Height),new Vector(96,96));
+                    bitmap.Render(dialog);bitmap.Save(Path.Combine(shots,$"linux-detect-modules-{width:0}.png"));
+                }
                 Click(dialog.Mark);Require(dialog.List.Marked.Count==0&&!dialog.RemoveMarked.IsEnabled,"unmark all");
                 Click(dialog.Mark);Require(dialog.List.Marked.SequenceEqual([1,2]),"mark all");
                 dialog.Module.Text=" Fundamentos ";Click(dialog.ApplyModule);

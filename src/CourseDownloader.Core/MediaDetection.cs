@@ -31,6 +31,14 @@ public sealed record MediaItem(int Id, string Titulo, string Formato, string Sit
     }.Where(t => t.Length > 0));
 }
 
+/// <summary>Um módulo do curso e quantas aulas a página lista nele.</summary>
+public sealed record CourseModule(string Nome, int Aulas)
+{
+    internal static CourseModule? Parse(JsonElement item) =>
+        item.ValueKind == JsonValueKind.Object && item.TryGetProperty("nome", out var name) && name.ValueKind == JsonValueKind.String && name.GetString() is { } text && text.Trim().Length > 0
+            ? new(text.Trim(), item.TryGetProperty("aulas", out var count) && count.ValueKind == JsonValueKind.Number && count.TryGetInt32(out var n) ? n : 0) : null;
+}
+
 /// <summary>Linha da lista de vídeos detectados, igual nas duas interfaces.</summary>
 public sealed class DetectedVideo(MediaItem item) : INotifyPropertyChanged
 {
@@ -94,7 +102,22 @@ public sealed class DetectionList
         }
         Changed?.Invoke();
     }
-    public void Clear() { removed.Clear(); Merge([]); }
+    public void Clear() { removed.Clear(); reading = false; course = null; Merge([]); }
+
+    private CaptureEvent? course;
+    private bool reading;
+    /// <summary>Guarda os módulos que o capturador leu do curso, antes das aulas.</summary>
+    public void Follow(CaptureEvent e)
+    {
+        if (e.Kind == "lendo") reading = true;
+        else if (e.Kind == "lista") { reading = false; course = e; }
+    }
+    /// <summary>Nomes dos módulos do curso, na ordem.</summary>
+    public IReadOnlyList<string> CourseModules => course?.CourseModules.Select(m => m.Nome).ToList() ?? [];
+    /// <summary>Módulos encontrados, com o número de aulas de cada um, ou o aviso de que a página não os informa.</summary>
+    public string ModulesNote => reading ? MediaDetection.ReadingModules : course is { } c ? MediaDetection.ModulesFound(c) : Videos.Count > 0 ? MediaDetection.NoModules : "";
+    /// <summary>A lista inteira, um módulo por linha; null sem módulos.</summary>
+    public string? ModulesTip => reading || course is not { CourseModules.Count: > 0 } c ? null : string.Join('\n', c.CourseModules.Select((m, i) => $"{i + 1}. {MediaDetection.Module(m)}"));
     private void Remove(DetectedVideo video) { video.PropertyChanged -= Notify; Videos.Remove(video); }
     private void Notify(object? sender, PropertyChangedEventArgs e) { if (e.PropertyName == nameof(DetectedVideo.Marcado)) Changed?.Invoke(); }
 }
@@ -116,6 +139,12 @@ public static class MediaDetection
     public const string ApplyModuleLabel = "Aplicar aos marcados";
     public const string ApplyModuleTip = "Põe os vídeos marcados neste módulo. Vazio deixa sem módulo. Também dá para escrever direto na coluna Módulo.";
     public static string ModuleApplied(string? name, int count) => (string.IsNullOrWhiteSpace(name) ? "Módulo retirado de " : $"Módulo \"{name.Trim()}\" aplicado a ") + (count == 1 ? "1 vídeo." : $"{count} vídeos.");
+    public const string ReadingModules = "Lendo os módulos do curso na página aberta. As seções da lista de aulas abrem sozinhas por alguns segundos.";
+    public const string NoModules = "Esta página não informa os módulos do curso. A coluna Módulo fica vazia: escreva o nome nela ou use \"" + ApplyModuleLabel + "\".";
+    public static string Module(CourseModule m) => $"{m.Nome} ({m.Aulas} {(m.Aulas == 1 ? "aula" : "aulas")})";
+    public static string ModulesFound(CaptureEvent e) => e.CourseModules.Count == 0 ? NoModules
+        : $"Módulos do curso ({e.CourseModules.Count}, com {e.CourseModules.Sum(m => m.Aulas)} aulas{(e.CourseModules.Count > 6 ? "; passe o mouse para ver todos" : "")}): " + string.Join(" · ", e.CourseModules.Select(Module)) +
+            (e.Total - e.CourseModules.Sum(m => m.Aulas) is > 0 and var loose ? $" · {loose} sem módulo" : "");
     public const string AddLabel = "Adicionar à tabela";
     public const string RemoveLabel = "Remover marcados";
     public const string RemoveTip = "Tira os vídeos marcados desta lista. Nada é apagado do computador nem da tabela.";
@@ -137,7 +166,7 @@ public static class MediaDetection
     public static string Ready(int found, int total) => $"Leitura terminada: {found} de {total} {(total == 1 ? "aula" : "aulas")} com vídeo. Confira a lista e clique em Adicionar à tabela.";
 
     /// <summary>Mensagem para um evento, contando só os vídeos que continuam na lista. No automático, os textos são os da captura de cursos.</summary>
-    public static string Text(CaptureEvent e, bool automatic, int listed) => e.Kind == "midias" ? Found(listed) : automatic && e.Kind != "fim" ? e.Text : Text(e);
+    public static string Text(CaptureEvent e, bool automatic, int listed) => e.Kind == "midias" || (!automatic && listed > 0 && e.Kind is ("lendo" or "modulo" or "lista")) ? Found(listed) : automatic && e.Kind != "fim" ? e.Text : Text(e);
 
     /// <summary>Texto do andamento; o da captura de cursos fala de aulas e de abas que aqui não existem.</summary>
     public static string Text(CaptureEvent e) => e.Kind == "navegador"
@@ -162,12 +191,13 @@ public static class MediaDetection
 
     /// <summary>Vídeos que entram no fim da tabela, sem repetir links que já estão nela.</summary>
     /// <param name="numberModules">Numera os módulos, continuando a numeração da tabela.</param>
-    public static List<Lesson> NewLessons(IReadOnlyList<Lesson> table, IReadOnlyList<Lesson> found, bool numberModules = false)
+    /// <param name="courseModules">Módulos do curso, na ordem: o número de cada um é a posição dele, mesmo que você só adicione algumas aulas.</param>
+    public static List<Lesson> NewLessons(IReadOnlyList<Lesson> table, IReadOnlyList<Lesson> found, bool numberModules = false, IReadOnlyList<string>? courseModules = null)
     {
         var known = table.Select(a => a.Url).ToHashSet(StringComparer.Ordinal);
         var next = table.Count == 0 ? 1 : table.Max(a => a.Ordem) + 1;
         var lessons = found.Where(a => known.Add(a.Url)).Select((a, i) => a with { Ordem = next + i }).ToList();
-        return numberModules ? CourseManifest.NumberModules(lessons, table) : lessons;
+        return numberModules ? CourseManifest.NumberModules(lessons, table, courseModules) : lessons;
     }
 
     public static string Summary(int added, int repeated, DateTimeOffset? expires, int bestOnly = 0) =>

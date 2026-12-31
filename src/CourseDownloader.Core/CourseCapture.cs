@@ -24,9 +24,12 @@ public sealed record CaptureEvent(string Kind, int Current = 0, int Total = 0, s
     public IReadOnlyList<MediaItem> Items { get; init; } = [];
     /// <summary>No "modulo": quantos módulos a página lida mostra. Na "lista": quantos o curso tem.</summary>
     public int Modules { get; init; }
+    /// <summary>Na "lista": os módulos do curso, na ordem. Vazio quando a página não informa os módulos.</summary>
+    public IReadOnlyList<CourseModule> CourseModules { get; init; } = [];
     public string Text => Kind switch
     {
         "detectando" => MediaDetection.PlayHint,
+        "lendo" => MediaDetection.ReadingModules,
         "midias" => MediaDetection.Found(Items.Count),
         "pronto" => MediaDetection.Ready(Current, Total),
         "fechado" => "O navegador foi fechado. Você ainda pode adicionar os vídeos da lista.",
@@ -69,6 +72,8 @@ public sealed record CaptureResult(CourseManifest Manifest, int Captured, int To
     public int BestOnly { get; init; }
     /// <summary>Detecção: numerar os módulos ao juntar os vídeos à tabela, que pode já ter outros.</summary>
     public bool NumberModules { get; init; }
+    /// <summary>Detecção: nomes dos módulos do curso, na ordem, para numerar cada um pela posição dele no curso.</summary>
+    public IReadOnlyList<string> CourseModules { get; init; } = [];
 
     /// <summary>Frase para depois de preencher a tabela com os módulos lidos do site.</summary>
     public string ModulesSummary(IReadOnlyList<Lesson> filled, int matched)
@@ -174,7 +179,9 @@ public static class CourseCapture
                 "modulo" => new(kind, Int("pagina"), Int("aulas"), Str("nome")) { Modules = Int("modulos") },
                 "trilhas" => new(kind, Total: Int("total")),
                 "trilha" => new(kind, Int("atual"), Int("total"), Str("nome"), Int("aulas") > 0, Str("erro")),
-                "lista" => new(kind, Total: Int("aulas"), Title: Str("curso")) { Modules = Int("modulos") },
+                "lista" => new(kind, Total: Int("aulas"), Title: Str("curso")) { Modules = Int("modulos"),
+                    CourseModules = root.TryGetProperty("detalhe", out var modules) && modules.ValueKind == JsonValueKind.Array
+                        ? modules.EnumerateArray().Select(CourseModule.Parse).OfType<CourseModule>().ToList() : [] },
                 "inicio" => new(kind, Total: Int("total")),
                 "aula" => new(kind, Int("atual"), Int("total"), Str("titulo"),
                     root.TryGetProperty("ok", out var ok) && ok.ValueKind == JsonValueKind.True, Str("erro")),
@@ -185,7 +192,7 @@ public static class CourseCapture
                     Expires = DateTimeOffset.TryParse(Str("expira"), System.Globalization.CultureInfo.InvariantCulture,
                         System.Globalization.DateTimeStyles.AssumeUniversal, out var at) ? at : null },
                 "pronto" => new(kind, Int("ok"), Int("total")),
-                "detectando" or "fechado" => new(kind),
+                "detectando" or "lendo" or "fechado" => new(kind),
                 "midias" => new(kind) { Items = root.TryGetProperty("itens", out var items) && items.ValueKind == JsonValueKind.Array
                     ? items.EnumerateArray().Select(MediaItem.Parse).OfType<MediaItem>().ToList() : [] },
                 _ => null
