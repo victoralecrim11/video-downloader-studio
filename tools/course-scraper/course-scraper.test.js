@@ -541,7 +541,11 @@ test("ponta a ponta: aula não vira módulo, seja qual for o endereço das aulas
   // 24 módulos com números diferentes de aulas, como no curso em que cada aula era contada como um módulo.
   const sizes = Array.from({ length: 24 }, (_, i) => 2 + (i % 3));
   const modules = sizes.map((n, m) => ({ name: `Módulo ${m + 1} - Assunto ${m + 1}`, lessons: Array.from({ length: n }, (_, i) => ({ id: m * 10 + i + 1, m, title: `${String(i + 1).padStart(2, "0")}. Tema ${m + 1}.${i + 1}` })) }));
-  const all = modules.flatMap((m) => m.lessons);
+  // Módulos sem número no nome, de 3 a 31 aulas, com um opcional: formato comum nas páginas públicas dos cursos.
+  const topics = ["Primeiros passos", "Fundamentos da ferramenta", "Projeto - Atendimento com aprovação", "Integrações", "Bancos de dados", "(Opcional) Publicação automática", "Encerramento"];
+  const named = [3, 13, 8, 31, 6, 5, 17].map((n, m) => ({ name: topics[m], lessons: Array.from({ length: n }, (_, i) => ({ id: m * 40 + i + 1, m, title: `Conteúdo ${m + 1}.${i + 1}` })) }));
+  const courseOf = (kind) => /^livre/.test(kind) ? named : modules;
+  const lessonsOf = (kind) => courseOf(kind).flatMap((m) => m.lessons);
   const time = (l) => `00:${String(l.id % 60).padStart(2, "0")}:07`;
   const shapes = {
     id: (l) => `/curso/id/aula/${l.id}`, // cada aula no endereço em que outras plataformas põem o módulo
@@ -551,10 +555,13 @@ test("ponta a ponta: aula não vira módulo, seja qual for o endereço das aulas
     umporvez: (l) => `/curso/umporvez/aula/${l.id}`, // o menu só traz as aulas do módulo aberto, e links soltos para as outras
     sanfona: (l) => `/curso/sanfona/aula/${l.id}`, // só o módulo da aula aberto; os outros, sem o número de aulas, carregados ao abrir
     botoes: (l) => `/curso/botoes/aula/${l.id}`, // linhas sem link, com o título da aula aberta diferente
+    livre: (l) => `/curso/livre/aula/${l.id}`,
+    livrecontada: (l) => `/curso/livrecontada/aula/${l.id}`, // sanfona com o número de aulas de cada módulo
+    livresanfona: (l) => `/curso/livresanfona/aula/${l.id}`, // sanfona sem número no nome nem quantidade
   };
   let visits = 0;
   const site = await listen((req, res) => {
-    const route = req.url.split("?")[0], kind = route.split("/")[2], href = shapes[kind];
+    const route = req.url.split("?")[0], kind = route.split("/")[2], href = shapes[kind], modules = courseOf(kind), all = lessonsOf(kind);
     const open = href && all.find((l) => href(l) === route);
     res.writeHead(href ? 200 : 404, { "Content-Type": "text/html; charset=utf-8" });
     if (!href) { res.end("<p>Não encontrada</p>"); return; }
@@ -562,7 +569,7 @@ test("ponta a ponta: aula não vira módulo, seja qual for o endereço das aulas
     const row = (l) => kind === "botoes" ? `<div class="linha"><span>${l === open ? "Assistindo agora: " : ""}${l.title}</span><span>${time(l)}</span></div>`
       : `<a class="aula" href="${href(l)}"><span>${l.title}</span>${kind === "semtempo" ? "" : `<span>${time(l)}</span>`}</a>`;
     const block = (m) => kind === "solto" ? `<h3>${m.name}</h3>${m.lessons.map(row).join("")}`
-      : kind === "sanfona" ? `<div><button aria-expanded="${m.lessons.includes(open)}">${m.name}</button><div data-html='${m.lessons.map(row).join("")}'>${m.lessons.includes(open) ? m.lessons.map(row).join("") : ""}</div></div>`
+      : /sanfona|contada/.test(kind) ? `<div><button aria-expanded="${m.lessons.includes(open)}">${m.name}${kind === "livrecontada" ? `<span>${m.lessons.length} aulas</span>` : ""}</button><div data-html='${m.lessons.map(row).join("")}'>${m.lessons.includes(open) ? m.lessons.map(row).join("") : ""}</div></div>`
       : `<section><h3>${m.name}</h3><div class="lista">${m.lessons.map(row).join("")}</div></section>`;
     const menu = kind === "umporvez" && open ? block(modules[open.m]) + `<p>${all.map((l) => `<a href="${href(l)}">${l.id}</a>`).join(" ")}</p>` : modules.map(block).join("")
       + (kind === "botoes" ? `<p>${all.map((l) => `<a href="${href(l)}">${l.id}</a>`).join(" ")}</p>` : "");
@@ -572,11 +579,11 @@ test("ponta a ponta: aula não vira módulo, seja qual for o endereço das aulas
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "scraper-modulos-"));
   t.after(() => { site.close(); fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 }); });
   const engine = process.env.COURSE_SCRAPER_FIREFOX ? ["--navegador", "firefox"] : chromium ? ["--navegador", "chromium", "--executavel", chromium] : [];
-  const expected = modules.flatMap((m) => m.lessons.map((l) => `${m.name} > ${l.title}`));
   const wrong = [];
   const only = (process.env.COURSE_SCRAPER_SHAPES || "").split(",").filter(Boolean); // para repetir só alguns casos
-  for (const [kind, start] of [...Object.keys(shapes).map((k) => [k, shapes[k](all[40])]), ["id", "/curso/id"]].filter(([k]) => !only.length || only.includes(k))) {
+  for (const [kind, start] of [...Object.keys(shapes).map((k) => [k, shapes[k](lessonsOf(k)[40])]), ["id", "/curso/id"]].filter(([k]) => !only.length || only.includes(k))) {
     const out = path.join(tmp, "lista.json");
+    const expected = courseOf(kind).flatMap((m) => m.lessons.map((l) => `${m.name} > ${l.title}`));
     fs.rmSync(out, { force: true });
     visits = 0;
     const code = await cs.main([`http://127.0.0.1:${site.address().port}${start}`, "--headless", "--perfil", path.join(tmp, "perfil"), "--tempo-lista", "15", "--somente-lista", "--saida", out, ...engine]);

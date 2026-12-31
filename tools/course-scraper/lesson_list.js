@@ -189,7 +189,24 @@
   function sectionToggles(counted = false) {
     const all = [...document.querySelectorAll("[aria-expanded]")].filter((el) => !el.closest("header,nav") && !el.querySelector("[aria-expanded]"));
     const strict = all.filter((el) => SECTION.test(el.innerText || ""));
-    return strict.length || counted ? strict : all.filter((el) => NUMBERED.test(clean(el.innerText)));
+    if (strict.length || counted) return strict;
+    const numbered = all.filter((el) => NUMBERED.test(clean(el.innerText)));
+    return numbered.length ? numbered : lessonToggles(all);
+  }
+  // Nem número nem quantidade ("Primeiros passos"): vale a posição. A seção aberta traz aulas, e as vizinhas são iguais a ela na página.
+  function lessonToggles(all) {
+    const depth = (el, top) => { let n = 0; for (; el && el !== top; el = el.parentElement) n++; return n; };
+    const timed = durationRows(), rows = timed.length ? timed : lessonLinks().map((l) => l.a);
+    for (const open of all.filter((el) => el.getAttribute("aria-expanded") === "true" && clean(el.innerText))) {
+      let box = open;
+      while (box.parentElement && box !== document.body && !all.some((t) => t !== open && t.tagName === open.tagName && box.parentElement.contains(t))) box = box.parentElement;
+      const list = box.parentElement;
+      if (!list || box === document.body || !rows.some((r) => box.contains(r) && !open.contains(r))) continue;
+      const level = depth(open, list);
+      const group = all.filter((t) => t.tagName === open.tagName && list.contains(t) && depth(t, list) === level && clean(t.innerText));
+      if (group.length >= 2) return group;
+    }
+    return [];
   }
   function sections() {
     return sectionToggles().map((el) => ({ label: clean(el.innerText), expanded: el.getAttribute("aria-expanded") === "true" }));
