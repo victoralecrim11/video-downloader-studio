@@ -92,6 +92,26 @@ internal static class WindowsUiRegression
             foreach(var icon in new[]{large[0],small[0]})if(icon!=IntPtr.Zero)DestroyIcon(icon);
         }
     }
+    /// <summary>Com a janela bloqueada (por exemplo, ao montar o JSON), a tabela continua com as cores do tema.</summary>
+    internal static void VerifyBlockedGrid(Window window,DataGrid grid,string name,Action? changeTheme=null)
+    {
+        void Check(string moment)
+        {
+            Layout(window);Thread.Sleep(60);Layout(window);
+            var surface=Color((Brush)Application.Current.Resources["StudioSurface"]);
+            var shown=Color(Part<Border>(grid,"border").Background);
+            Require(shown==surface,$"Table without the theme colors {moment} ({name}): {shown} (expected {surface})");
+        }
+        Check("before blocking");
+        try
+        {
+            window.IsEnabled=false;Check("while blocked");
+            Save(window,name);
+            if(changeTheme!=null){changeTheme();Check("after changing the theme while blocked");}
+        }
+        finally{window.IsEnabled=true;}
+        Check("after unblocking");
+    }
     /// <summary>Tabela: o texto de cada coluna fica no meio da altura da linha, e não encostado no topo.</summary>
     internal static void VerifyCellText(Window window,DataGrid grid,DataGridColumn last,string name)
     {
@@ -271,6 +291,7 @@ internal static class WindowsUiRegression
         }
         Require(lessons.Items.Count==5&&((ComboBox)Find(lessons,typeof(ComboBox))!).SelectedItem!=null,"File of each lesson not shown");
         Require(build.IsEnabled,"Build button disabled");
+        VerifyBlockedGrid(window,tracks,"trilhas-bloqueada");
         build.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
     }
     /// <summary>Textos dos cabeçalhos das tabelas, com a largura que cada um precisa para não ser cortado.</summary>

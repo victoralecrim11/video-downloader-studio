@@ -43,6 +43,8 @@ internal static class ThemePreferences
         }
         Brush("StudioBackground", dark ? "#111827" : "#E9EDF2");
         Brush("StudioSurface", dark ? "#1E293B" : "#F2F4F7");
+        // O Fluent do WPF pinta de branco fixo (ControlLightColor) o fundo de toda DataGrid desativada, até no tema escuro.
+        Application.Current.Resources["ControlLightColor"] = ((SolidColorBrush)Application.Current.Resources["StudioSurface"]).Color;
         Brush("StudioText", dark ? "#F1F5F9" : "#182536");
         Brush("StudioMuted", dark ? "#CBD5E1" : "#475569");
         Brush("StudioBorder", dark ? "#64748B" : "#AAB6C5");
