@@ -52,7 +52,7 @@ Com a qualidade limitada (por exemplo, 720p), entra a maior que não passe dela.
 ## Montar o JSON com vídeos já baixados
 Botão **Montar JSON com vídeos baixados** (Biblioteca, Windows e Linux), para quando os MP4 já estão na pasta, mas sem a lista do curso, ou quando as aulas estão bloqueadas na plataforma:
 
-1. Escolha na Biblioteca a pasta onde estão os vídeos e clique no botão.
+1. Escolha na Biblioteca a pasta onde estão os vídeos e clique no botão. Se a pasta de destino foi renomeada ou movida, o Studio avisa e já abre a escolha da pasta nova; a tabela continua, com links e módulos, quando os vídeos são os mesmos. **Carregar vídeos da pasta** faz o mesmo.
 2. Cole o endereço da página do curso (a que mostra os módulos e as aulas), de uma trilha ou de um catálogo, em qualquer plataforma. Em catálogos com vários cursos, escreva em **Filtrar catálogo (opcional)** uma parte do nome. Depois clique em **Ler nomes do site**. O Studio lê só nomes e durações: não abre aula bloqueada nem baixa vídeo. A última leitura fica guardada.
 3. Marque as trilhas ou os módulos. A ordem em que você marca é a sequência do curso; **Subir** e **Descer** mudam essa ordem. **Marcar todos** marca, na ordem do site, tudo o que tem vídeo na pasta.
    Se a plataforma só mostra a lista para quem entrou, faça login na janela que abre ou marque **Usar o meu Chrome ou Edge já aberto**.

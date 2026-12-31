@@ -42,7 +42,7 @@ A edição Linux tem as mesmas abas. As capturas das duas interfaces são gerada
 
 ## Instalação rápida
 
-A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.102 em 30/12/2026<!-- versao:fim -->). Cada release traz:
+A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.103 em 31/12/2026<!-- versao:fim -->). Cada release traz:
 
 | Asset | Para quem |
 | --- | --- |
@@ -66,6 +66,12 @@ Os motores externos FFmpeg e N_m3u8DL-RE (e o yt-dlp para YouTube e outros sites
 As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGELOG.md).
 
 <!-- novidades:inicio -->
+### 1.1.103 - 31/12/2026
+
+- Corrige a captura de cursos que contava cada aula como um módulo e repetia a lista de aulas ([#121](https://github.com/victoralecrim11/video-downloader-studio/pull/121))
+- Melhora a leitura dos módulos conforme a página de cada plataforma, com o total de módulos e aulas na tela ([#121](https://github.com/victoralecrim11/video-downloader-studio/pull/121))
+- Adiciona o redimensionamento de todas as janelas do Studio, com rolagem quando o espaço é pequeno ([#121](https://github.com/victoralecrim11/video-downloader-studio/pull/121))
+
 ### 1.1.102 - 30/12/2026
 
 - Corrige os campos de texto no Linux com IBus, que não aceitavam acentos, como no Nome do curso ([#120](https://github.com/victoralecrim11/video-downloader-studio/pull/120))
@@ -88,12 +94,6 @@ As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGE
 - Adiciona à extensão os players incorporados do YouTube, Vimeo, Loom, Wistia e outros, para enviar ao Studio ([#116](https://github.com/victoralecrim11/video-downloader-studio/pull/116))
 - Corrige a captura de curso, que começava pela aula aberta: agora começa sempre pela primeira ([#116](https://github.com/victoralecrim11/video-downloader-studio/pull/116))
 - Melhora a captura de curso, que passa a ignorar PDFs, documentos e aulas só de texto ([#116](https://github.com/victoralecrim11/video-downloader-studio/pull/116))
-
-### 1.1.98 - 30/12/2026
-
-- Corrige o motivo da falha cortado na tabela: a coluna Situação mostra o motivo inteiro e cresce quando há falha ([#117](https://github.com/victoralecrim11/video-downloader-studio/pull/117))
-- Adiciona no Linux a explicação completa da falha ao passar o cursor na coluna Situação ([#117](https://github.com/victoralecrim11/video-downloader-studio/pull/117))
-- Melhora o texto dos motivos de falha, como "Link expirado ou removido (HTTP 404)" ([#117](https://github.com/victoralecrim11/video-downloader-studio/pull/117))
 <!-- novidades:fim -->
 
 ## Visualização das tabelas

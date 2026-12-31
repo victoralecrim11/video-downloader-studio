@@ -70,6 +70,8 @@ SCREENS = [
     ("Curso em subpastas", "folder not offered", "Subfolder course not offered."),
     ("Curso unido baixado de novo", "united course downloaded again.", "resumes and is not downloaded again"),
     ("Curso anterior e caixa marcada ao trocar de pasta", "previous course stayed", "previous course stayed"),
+    ("Pasta renomeada sem explicação", "missing folder not explained", "missing folder not explained"),
+    ("Tabela perdida ao renomear a pasta", "table lost when the folder was renamed", "table lost when the folder was renamed"),
     ("Nome do curso anterior ao limpar a tabela", "cleared table kept the course name", "cleared table kept the course name"),
     ("Nome do curso sem acentos", "Course name lost accents", "Course name lost accents"),
     ("Nome do curso anterior em lista nova", "previous course name used for a new list", "previous course name used for a new list"),
