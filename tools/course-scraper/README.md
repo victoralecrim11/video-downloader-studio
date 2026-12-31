@@ -90,7 +90,10 @@ node course-scraper.js "https://app.rocketseat.com.br/.../aula/primeira-aula" --
 ```
 
 1. A janela abre na URL. Faça login, se pedir; a captura volta para a URL e começa sozinha (espera até 15 minutos).
-2. Ele lê a lista (título, duração, módulo), abrindo as seções recolhidas (sanfona que abre uma por vez) e seguindo o link “Próximo conteúdo - módulo” quando o curso é dividido em várias páginas (níveis), sem sair do curso. Depois clica aula por aula e espera a playlist de cada uma. Num curso em várias páginas, o módulo de cada aula é o nome da página (nível).
+2. Ele lê a lista (título, duração, módulo), abrindo as seções recolhidas (sanfona que abre uma por vez, com ou sem número no nome do módulo) e seguindo o link “Próximo conteúdo - módulo” quando o curso é dividido em várias páginas (níveis), sem sair do curso. Depois clica aula por aula e espera a playlist de cada uma. Num curso em várias páginas, o módulo de cada aula é o nome da página (nível).
+
+   O número de módulos e de aulas vem da própria página, sem quantidade fixa. Um endereço que já aparece na lista como aula não é
+   tratado como módulo, mesmo no formato `/curso/x/aula/123`: nesse caso, o módulo de cada aula é o título de seção da lista.
 3. Grava `<curso>.json` na pasta atual. Importe no Studio.
 
 Depois do primeiro login o perfil lembra a sessão; dá para rodar sem `--login` (e até com `--headless`).

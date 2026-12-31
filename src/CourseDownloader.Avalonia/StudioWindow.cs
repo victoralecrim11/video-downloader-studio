@@ -240,9 +240,9 @@ public sealed partial class StudioWindow : Window
                 await DependencyInstaller.InstallAsync(Available,new Progress<string>(s=>dependencyStatus.Text=s),timeout.Token,reinstall);
                 CheckMotors();RefreshDependencies();
                 var ok=new Button{Content="OK",MinHeight=40,MinWidth=112,IsDefault=true,HorizontalAlignment=HorizontalAlignment.Right};ok.Classes.Add("green");
-                var notice=new Window{Title="Instalação concluída",Width=480,SizeToContent=SizeToContent.Height,CanResize=false,WindowStartupLocation=WindowStartupLocation.CenterOwner,
+                var notice=new Window{Title="Instalação concluída",Width=480,SizeToContent=SizeToContent.Height,WindowStartupLocation=WindowStartupLocation.CenterOwner,
                     Content=new StackPanel{Margin=new Thickness(20),Spacing=16,Children={Help("Todas as dependências necessárias foram encontradas. Você já pode iniciar downloads autorizados."),ok}}};
-                ok.Click+=(_,_)=>notice.Close();await notice.ShowDialog(this);
+                ok.Click+=(_,_)=>notice.Close();WindowResize.EnableNotice(notice);await notice.ShowDialog(this);
             }catch(Exception ex){dependencyStatus.Text="Instalação não concluída: "+ex.Message;}
             finally{installing=false;dependencies.IsEnabled=true;RefreshDependencies();}
         };
@@ -622,7 +622,7 @@ public sealed partial class StudioWindow : Window
         var layout = new DockPanel(); DockPanel.SetDock(header,Dock.Top); layout.Children.Add(header);
         if(primary==null){var notice=BuildUpdateNotice(tabs);DockPanel.SetDock(notice,Dock.Top);layout.Children.Add(notice);}
         layout.Children.Add(tabs);
-        Content = layout; Refresh();
+        Content = layout; WindowResize.Enable(this); Refresh();
         destinationReady=true;
         root.LostFocus+=(_,_)=>ScanDestination();
         root.KeyDown+=(_,e)=>{if(e.Key==Avalonia.Input.Key.Enter){ScanDestination();e.Handled=true;_=OfferSubfolders();}};
@@ -1127,9 +1127,9 @@ public sealed partial class StudioWindow : Window
         var yes=new Button{Content=confirmLabel,MinHeight=40,MinWidth=140,Padding=new Thickness(16,8),Margin=new Thickness(0),FontWeight=Avalonia.Media.FontWeight.SemiBold};
         var no=new Button{Content="Cancelar",IsDefault=true,IsCancel=true,MinHeight=40,MinWidth=112,Padding=new Thickness(16,8),Margin=new Thickness(0)};
         yes.Classes.Add("green");no.Classes.Add("red");
-        var dialog=new Window{Title=title,Width=520,SizeToContent=SizeToContent.Height,CanResize=false,WindowStartupLocation=WindowStartupLocation.CenterOwner,
+        var dialog=new Window{Title=title,Width=520,SizeToContent=SizeToContent.Height,WindowStartupLocation=WindowStartupLocation.CenterOwner,
             Content=new StackPanel{Margin=new Thickness(20),Spacing=12,Children={Help(message),new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Spacing=10,Children={no,yes}}}}};
-        yes.Click+=(_,_)=>dialog.Close(true);no.Click+=(_,_)=>dialog.Close(false);return dialog.ShowDialog<bool>(inboxWindow??this);
+        yes.Click+=(_,_)=>dialog.Close(true);no.Click+=(_,_)=>dialog.Close(false);WindowResize.EnableNotice(dialog);return dialog.ShowDialog<bool>(inboxWindow??this);
     }
     // Listas enviadas pela extensão ("Enviar ao Studio"): não têm aba; o botão da Biblioteca aparece quando chega uma.
     private readonly Avalonia.Threading.DispatcherTimer inboxTimer=new(){Interval=TimeSpan.FromSeconds(3)};
@@ -1146,8 +1146,9 @@ public sealed partial class StudioWindow : Window
     {
         var window=inboxWindow=new Window{Title=ReceivedLists.WindowTitle,Width=860,Height=560,MinWidth=560,MinHeight=400,
             WindowStartupLocation=WindowStartupLocation.CenterOwner,Content=inboxPanel??=BuildInboxPanel()};
+        WindowResize.Enable(window);
         window[!BackgroundProperty]=this[!BackgroundProperty];
-        window.Closed+=(_,_)=>{window.Content=null;inboxWindow=null;};
+        window.Closed+=(_,_)=>{WindowResize.Release(window);inboxWindow=null;};
         return window;
     }
     private async Task OpenReceivedLists()
@@ -1289,13 +1290,13 @@ public sealed partial class StudioWindow : Window
     {
         var yes=new Button{Content="Substituir lista",MinWidth=120};
         var no=new Button{Content="Cancelar",IsDefault=true,IsCancel=true};
-        var dialog=new Window{Title="Importar vídeos",Width=440,SizeToContent=SizeToContent.Height,CanResize=false,
+        var dialog=new Window{Title="Importar vídeos",Width=440,SizeToContent=SizeToContent.Height,
             WindowStartupLocation=WindowStartupLocation.CenterOwner,
             Content=new StackPanel{Margin=new Thickness(20),Spacing=12,Children={
                 new TextBlock{Text="Substituir a lista atual da biblioteca? Os arquivos locais não serão removidos.",TextWrapping=Avalonia.Media.TextWrapping.Wrap},
                 new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Spacing=10,Children={no,yes}}}}};
         yes.Click+=(_,_)=>dialog.Close(true);no.Click+=(_,_)=>dialog.Close(false);
-        return dialog.ShowDialog<bool>(inboxWindow??this);
+        WindowResize.EnableNotice(dialog);return dialog.ShowDialog<bool>(inboxWindow??this);
     }
     private int? DownloadLimit() => concurrency.SelectedItem is string value
         ? value == "Ilimitado" ? null : value=="Personalizado" ? decimal.ToInt32(customConcurrency.Value??2) : int.Parse(value,System.Globalization.CultureInfo.InvariantCulture)
@@ -1307,7 +1308,7 @@ public sealed partial class StudioWindow : Window
         var cancelDialog=new Button{Content="Cancelar",MinWidth=110,IsDefault=true,IsCancel=true};
         var dialog=new Window
         {
-            Title="Concorrência alta",Width=470,SizeToContent=SizeToContent.Height,CanResize=false,
+            Title="Concorrência alta",Width=470,SizeToContent=SizeToContent.Height,
             WindowStartupLocation=WindowStartupLocation.CenterOwner,
             Content=new StackPanel{Margin=new Thickness(20),Spacing=16,Children={
                 new TextBlock{Text="Muitos downloads simultâneos podem sobrecarregar a máquina, a rede e o servidor. Continue somente com permissão e respeite os limites do serviço. Deseja prosseguir?",TextWrapping=Avalonia.Media.TextWrapping.Wrap},
@@ -1316,7 +1317,7 @@ public sealed partial class StudioWindow : Window
         };
         proceed.Click+=(_,_)=>dialog.Close(true);
         cancelDialog.Click+=(_,_)=>dialog.Close(false);
-        return dialog.ShowDialog<bool>(this);
+        WindowResize.EnableNotice(dialog);return dialog.ShowDialog<bool>(this);
     }
 
     private async Task StartDownloads()
@@ -1549,6 +1550,7 @@ public sealed partial class StudioWindow : Window
             void Pump(Func<bool> done){for(var i=0;i<100&&!done();i++){Avalonia.Threading.Dispatcher.UIThread.RunJobs();Thread.Sleep(20);}}
             dialog.Show(this);Pump(()=>dialog.Tracks!=null);
             Require(dialog.Tracks!=null&&!dialog.CanBuild,"last catalog not loaded");
+            WindowResize.Verify(dialog);
             CourseTracksFixture.Choose(dialog.Tracks!);dialog.UpdateLayout();
             var pass=0;Pump(()=>pass++>10);dialog.UpdateLayout();
             Require(dialog.CanBuild&&dialog.LessonGrid.GetVisualDescendants().OfType<ComboBox>().Count(c=>c.SelectedItem is TrackOption)==5,"file of each lesson not shown");
@@ -1627,10 +1629,11 @@ public sealed partial class StudioWindow : Window
             foreach(var size in new[]{"normal","mínimo","tela baixa"})
             {
                 dialog=new DetectDialog(InstalledVersion);
-                if(size=="mínimo")(dialog.Width,dialog.Height)=(dialog.MinWidth,dialog.MinHeight);
+                if(size=="mínimo")(dialog.Width,dialog.Height)=(WindowResize.Design(dialog).Width,WindowResize.Design(dialog).Height);
                 if(size=="tela baixa")WindowFocus.Fit(dialog,800,480);
                 var (width,height)=(dialog.Width,dialog.Height);
                 dialog.Show(this);
+                if(size=="normal")WindowResize.Verify(dialog);
                 dialog.List.Merge([new(1,"Aula de violão","hls","cdn.site.com",[1080,720],"00:12:30",false,false,0),new(2,"Transmissão","hls","site.com",[720],"",true,false,0),new(3,"Protegido","dash","site.com",[],"",false,true,0)]);
                 foreach(var video in dialog.List.Videos)video.Marcado=true;
                 Require(dialog.List.Marked.SequenceEqual([1,2])&&!dialog.CanAdd,"DRM video marked or add enabled without a page");
@@ -1683,7 +1686,7 @@ public sealed partial class StudioWindow : Window
         foreach(var _ in new[]{1,2}) // abrir de novo reaproveita o painel
         {
             rows.Clear();
-            var window=CreateInboxWindow();window.Show(this);
+            var window=CreateInboxWindow();window.Show(this);WindowResize.Verify(window);
             ShowInbox(new CourseManifest("Lista recebida",null,[new Lesson(1,"Aula A","https://example.com/a.m3u8"),new Lesson(2,"Aula B","https://example.com/b.m3u8")]),null);
             window.UpdateLayout();
             if(inboxPreview.Bounds.Height<100||window.Background is not Avalonia.Media.ISolidColorBrush brush||brush.Color!=((Avalonia.Media.ISolidColorBrush)Background!).Color)throw new InvalidOperationException("Received lists window layout regression.");
@@ -1735,7 +1738,7 @@ public sealed partial class StudioWindow : Window
                 Application.Current.RequestedThemeVariant=variant;
                 var dialog=new CaptureDialog(InstalledVersion,true,Path.GetTempPath(),false);
                 dialog.Show(this);dialog.UpdateLayout();
-                try{dialog.VerifyLayout(variant.ToString());}finally{dialog.Close();}
+                try{WindowResize.Verify(dialog);dialog.VerifyLayout(variant.ToString());}finally{dialog.Close();}
             }
             foreach(var small in new Window[]{new CaptureDialog(InstalledVersion,true,"",false),new TracksDialog(InstalledVersion,Path.GetTempPath(),[],Path.Combine(Path.GetTempPath(),"studio-no-catalog.json"))})
             {
@@ -1764,7 +1767,7 @@ public sealed partial class StudioWindow : Window
         void Pump(){UpdateLayout();Avalonia.Threading.Dispatcher.UIThread.RunJobs();UpdateLayout();}
         try
         {
-            mainTabs.SelectedIndex=0;SetLibraryView("expanded");
+            WindowResize.Resize(this,1280,850);mainTabs.SelectedIndex=0;SetLibraryView("expanded");
             var known=DownloadFailures.KnownStatuses().ToArray();
             SetManifest(new("Falhas",null,[new(1,"Aula A","https://example.com/a.mp4")]));Pump();
             if(statusColumn!.ActualWidth!=FailureReport.ColumnWidth)throw new InvalidOperationException($"Status column wide without failures: {statusColumn.ActualWidth}.");
@@ -1831,7 +1834,7 @@ public sealed partial class StudioWindow : Window
         try
         {
             root.Text=Path.Combine(folder,"Curso A");direct.IsChecked=true;
-            var second=OpenExtraWindow(this);second.Show();second.UpdateLayout();
+            var second=OpenExtraWindow(this);second.Show();second.UpdateLayout();WindowResize.Verify(second);
             var third=second.Main.OpenExtraWindow(second);third.Show();
             if(second.windowNumber!=2||third.windowNumber!=3||third.primary!=this||extraWindows.Count!=2)throw new InvalidOperationException("Extra window numbering regression.");
             if(second.root.Text!=folder||second.direct.IsChecked==true||second.rows.Count!=0||second.mainTabs!.ItemCount!=3||Title!=savedTitle)throw new InvalidOperationException("Extra window initial state regression.");
@@ -2016,7 +2019,7 @@ public sealed partial class StudioWindow : Window
             compilation.SelectedIndex=1;compilationQuality.SelectedIndex=1;
             if(OutputMode!=CompilationMode.PerModule||CompilationHeight!=720||!File.Exists(LocalVideo(Snapshot(true).Aulas.Single(),Root())))throw new InvalidOperationException("Compilation control regression.");
             var union=new ModulesDialog(Snapshot(true).Aulas,"Módulo",1,1,false,forUnion:true);
-            union.Show(this);union.UpdateLayout();var blocked=!union.CanApply;union.UseAutomatic();
+            union.Show(this);union.UpdateLayout();WindowResize.Verify(union);var blocked=!union.CanApply;union.UseAutomatic();
             if(!blocked||!union.CanApply||!union.CanFetch||union.Result is not [{Modulo:"Módulo 1"}])throw new InvalidOperationException("Union modules dialog failed.");
             union.Close();
             compilation.SelectedIndex=2;compilationQuality.SelectedIndex=0;

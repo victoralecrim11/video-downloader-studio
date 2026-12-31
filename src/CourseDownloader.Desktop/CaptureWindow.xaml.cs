@@ -24,6 +24,7 @@ public partial class CaptureWindow : Window
     {
         this.version = version; this.removeDuplicates = removeDuplicates;
         InitializeComponent();
+        WindowResize.Enable(this, 420);
         Destination.Text = destination; DirectDestination.IsChecked = direct; initial = Chosen;
         this.hasLessons = hasLessons; ListOnly.IsEnabled = hasLessons; ListOnly.IsChecked = hasLessons && listOnly;
         ListOnly.Checked += (_, _) => EnableDestination(); ListOnly.Unchecked += (_, _) => EnableDestination(); EnableDestination();
@@ -47,7 +48,7 @@ public partial class CaptureWindow : Window
 
     private void FitHeader(object sender, SizeChangedEventArgs e)
     {
-        var grid = (FrameworkElement)Content;
+        var grid = WindowResize.Body(this);
         var limit = Math.Max(60, grid.ActualHeight - CaptureState.ActualHeight - CaptureFooter.ActualHeight - CaptureFooter.Margin.Top - WindowFit.MinimumLog);
         if (grid.ActualHeight > 0 && Math.Abs(HeaderScroll.MaxHeight - limit) > 0.5) HeaderScroll.MaxHeight = limit;
     }

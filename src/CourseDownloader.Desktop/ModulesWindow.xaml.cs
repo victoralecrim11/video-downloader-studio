@@ -21,6 +21,7 @@ public partial class ModulesWindow : Window
         this.lessons=lessons.OrderBy(a=>a.Ordem).ToList();
         draft=this.lessons.ToList();
         InitializeComponent();
+        WindowResize.Enable(this);
         if(forUnion)
         {
             Title="Módulos para o MP4 único";Intro.Text=VideoCompiler.ModulesPrompt;ApplyButton.Content="Continuar";

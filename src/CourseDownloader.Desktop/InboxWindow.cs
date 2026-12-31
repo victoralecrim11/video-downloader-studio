@@ -17,5 +17,6 @@ internal sealed class InboxWindow : Window
         Panel.Import = manifest => import(this, manifest);
         Panel.Imported += Close;
         Content = Panel;
+        WindowResize.Enable(this);
     }
 }

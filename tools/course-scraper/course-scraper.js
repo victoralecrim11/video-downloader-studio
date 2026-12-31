@@ -526,7 +526,7 @@ async function readIndex(page, opts, index) {
     const pages = await readPages(page, opts, opts.soEstaPagina ? modules.slice(0, 1) : modules);
     if (pages.length) return pages;
     // Os endereços eram das próprias aulas, em páginas sem lista: vale a lista da página do curso.
-    if (index.source === "links" && (index.aulas || []).length) return [{ url: courseUrl, modulo: "", listing: index }];
+    if ((index.aulas || []).some((a) => a.link)) return [{ url: courseUrl, modulo: "", listing: index }];
     return [];
   }
   // A lista pode mostrar uma seção por vez: volta para a primeira.
@@ -544,6 +544,8 @@ async function readIndex(page, opts, index) {
 async function readPages(page, opts, urls) {
   const pages = [];
   for (const url of urls) {
+    // Endereço de uma aula já lida: em várias plataformas a aula fica onde outras põem o módulo (/curso/x/aula/123).
+    if (isListedLesson(url, pages)) continue;
     await page.goto(url, { waitUntil: "domcontentloaded" });
     const listing = await waitForList(page, { ...opts, login: false }, 30);
     if (!(listing.aulas || []).length) {
@@ -551,21 +553,75 @@ async function readPages(page, opts, urls) {
       if (!pages.length && urls.indexOf(url) >= 1) break; // dois seguidos sem lista: não são módulos
       continue;
     }
-    if (!(await addPage(page, opts, pages))) break;
+    // A lista repetida mostra que os endereços são de aulas. Se já há uma aula para cada um, não falta nenhum módulo.
+    if (!(await addPage(page, opts, pages)) && pages.reduce((n, p) => n + p.listing.aulas.length, 0) >= urls.length) break;
   }
   return pages;
 }
 
-/** Junta a lista desta página. Devolve false se ela repete a primeira: os endereços são de aulas do mesmo módulo. */
+const pathOnly = (url) => String(url || "").split(/[?#]/)[0].replace(/\/$/, "");
+
+/** O endereço é de uma aula que já está nas listas lidas, e não de um módulo: nelas, cada aula tem o próprio endereço. */
+function isListedLesson(url, pages) {
+  const key = moduleKey(url)?.key;
+  return pages.some(({ listing }) => {
+    const links = [...new Set(listing.aulas.map((a) => a.link).filter(Boolean))];
+    if (links.includes(url)) return true;
+    const keys = links.map((l) => moduleKey(l)?.key).filter(Boolean);
+    // Módulo de verdade junta várias aulas na mesma chave (/curso/x/sala/m1/aula/1 e /aula/2).
+    return links.length >= 2 && !!key && keys.includes(key) && new Set(keys).size >= links.length * 0.8;
+  });
+}
+
+/** Identidade de cada aula, para comparar listas: o endereço dela ou, sem ele, módulo, título e duração. */
+function lessonIds(aulas) {
+  const linked = aulas.length > 0 && aulas.every((a) => a.link);
+  // O que vem depois de "?" só conta quando é o que diferencia as aulas (?id=1, ?id=2).
+  const short = linked && new Set(aulas.map((a) => pathOnly(a.link))).size === new Set(aulas.map((a) => a.link)).size;
+  return { linked, ids: aulas.map((a) => (linked ? (short ? pathOnly(a.link) : a.link) : [a.modulo, a.titulo, a.duracao].map(normalizeTitle).join("|"))) };
+}
+
+/** Quanto da menor lista está na outra, de 0 a 1. */
+function overlap(a, b) {
+  const [small, large] = [new Set(a), new Set(b)].sort((x, y) => x.size - y.size);
+  return small.size ? [...small].filter((id) => large.has(id)).length / small.size : 0;
+}
+
+/** Página de uma aula, e não de um módulo: o endereço ou o título na tela é o de uma aula da lista. */
+function isLessonPage(url, listing) {
+  const parts = String(listing.title || "").split(/\s+[|–—]\s+/).filter((p) => p.trim());
+  const name = normalizeTitle(listing.heading);
+  return listing.aulas.some((a) => a.link && pathOnly(a.link) === pathOnly(url)) && isListedLesson(url, [{ listing }])
+    || parts.length < 3 && !!name && listing.aulas.some((a) => normalizeTitle(a.titulo) === name);
+}
+
+/** Módulos diferentes das páginas lidas, na ordem. */
+function moduleNames(pages) {
+  return [...new Set(pages.flatMap((p) => p.listing.aulas.map((a) => (pages.length > 1 ? p.modulo || a.modulo : a.modulo)))
+    .filter((m) => m && !GENERIC_MODULE.test(m.trim())))];
+}
+
+/** Junta a lista desta página. Devolve false se ela só repete aulas já lidas: os endereços são de aulas, não de módulos. */
 async function addPage(page, opts, pages) {
   const full = await readPage(page, opts);
   const aulas = full.aulas || [];
   if (!aulas.length) return true;
-  const titles = (list) => list.map((a) => normalizeTitle(a.titulo)).join("|");
-  if (pages.length && aulas.length > 1 && titles(pages[0].listing.aulas) === titles(aulas)) return false;
-  pages.push({ url: page.url(), modulo: pageModule(full), listing: full });
-  log(`Página ${pages.length}: ${pageModule(full) || "(sem nome)"} - ${aulas.length} aulas`);
-  emit({ tipo: "modulo", nome: pageModule(full), aulas: aulas.length, pagina: pages.length });
+  const mine = lessonIds(aulas);
+  if (aulas.length > 1 || mine.linked) {
+    for (const old of [...pages]) {
+      const theirs = lessonIds(old.listing.aulas);
+      if (overlap(theirs.ids, mine.ids) < 0.8) continue;
+      if (aulas.length <= old.listing.aulas.length) return false;
+      pages.splice(pages.indexOf(old), 1); // esta página mostra a mesma lista, mais completa
+    }
+  }
+  // Na página de uma aula, o título é o da aula: o módulo de cada aula é o título de seção da lista.
+  const nome = isLessonPage(page.url(), full) ? "" : pageModule(full);
+  pages.push({ url: page.url(), modulo: nome, listing: full });
+  const names = moduleNames(pages), total = pages.reduce((n, p) => n + p.listing.aulas.length, 0);
+  log(`Página ${pages.length}: ${nome || "(sem nome)"} - ${aulas.length} aulas (${names.length} módulo(s) e ${total} aulas até agora)`);
+  emit({ tipo: "modulo", nome: nome || names[names.length - 1] || "", aulas: aulas.length, pagina: nome ? pages.length : Math.max(names.length, 1),
+    modulos: nome ? 1 : moduleNames([pages[pages.length - 1]]).length });
   return true;
 }
 
@@ -620,6 +676,9 @@ async function readPage(page, opts) {
       aulas.push({ ...a, secao: owner.label });
     }
   }
+  // Uma seção do meio já aberta apareceria antes das anteriores: vale a ordem das seções na página.
+  const position = new Map(sections.map((s, i) => [s.label, i]));
+  aulas.sort((a, b) => position.get(a.secao) - position.get(b.secao));
   return { ...base, aulas, source: "seções" };
 }
 
@@ -1638,8 +1697,9 @@ async function run(opts) {
     pages.forEach((p, pageIndex) => p.listing.aulas.forEach((lesson, rowIndex) => lessons.push({ ...lesson, pagina: pageIndex, linha: rowIndex,
       // Curso em várias páginas (níveis): o módulo é a página; numa página só, o título de seção da lista.
       modulo: pages.length > 1 ? p.modulo || lesson.modulo : lesson.modulo })));
-    log(`Curso: ${course} | ${lessons.length} aulas encontradas em ${pages.length} página(s) (${pages[0].listing.source})`);
-    emit({ tipo: "lista", curso: course, aulas: lessons.length, paginas: pages.length });
+    const modulos = moduleNames(pages).length;
+    log(`Curso: ${course} | ${lessons.length} aulas e ${modulos} módulo(s) encontrados em ${pages.length} página(s) (${pages[0].listing.source})`);
+    emit({ tipo: "lista", curso: course, aulas: lessons.length, paginas: pages.length, modulos });
     lessons.forEach((lesson, i) => { lesson.ordem = i + 1; });
     cleanModules(lessons, !opts.semModulos);
     const pad = (n) => String(n).padStart(3, "0");
@@ -2024,7 +2084,7 @@ async function main(argv = process.argv.slice(2)) {
 
 module.exports = {
   mediaKind, directKind, embedSource, sameMediaPath, isMasterPlaylist, hasDrm, pickHeaders, cookieHeader, tokenExpiry, normalizeTitle,
-  courseFromTitle, parseRange, buildManifest, cleanModules, safeFileName, parseCli, main, EVENT_PREFIX, pageModule, sameCourse, moduleKey, orderModules, menuOrder,
+  courseFromTitle, parseRange, buildManifest, cleanModules, isListedLesson, lessonIds, overlap, isLessonPage, moduleNames, safeFileName, parseCli, main, EVENT_PREFIX, pageModule, sameCourse, moduleKey, orderModules, menuOrder,
   trackName, filterCards, userDataDir, activePort, openBrowsers, sameSite, tabRank, claim, release, othersCapturing, freeProfile, courseModules, repeatedMedia, browserExecutable, defaultProfile, supportsOpenBrowser,
   playlistInfo, pickQuality, visibleMedia, parseChoice,
 };

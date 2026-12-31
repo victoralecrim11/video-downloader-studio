@@ -57,7 +57,7 @@ internal sealed class ModulesDialog : Window
         var header=new StackPanel{Spacing=10,Children={new TextBlock{Text=forUnion?VideoCompiler.ModulesPrompt:"Selecione aulas com Ctrl/Shift e atribua um módulo por vez. Ou use a distribuição automática por quantidade fixa.",TextWrapping=TextWrapping.Wrap},new WrapPanel{Children={manual,automatic}},fields,manualActions}};
         var footer=new StackPanel{Spacing=8,Children={message,move,new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right,Children={fetch,cancel,apply}}}};
         var grid=new Grid{Margin=new Thickness(20),RowDefinitions=new RowDefinitions("Auto,*,Auto"),RowSpacing=10};
-        Grid.SetRow(preview,1);Grid.SetRow(footer,2);grid.Children.Add(header);grid.Children.Add(preview);grid.Children.Add(footer);Content=grid;
+        Grid.SetRow(preview,1);Grid.SetRow(footer,2);grid.Children.Add(header);grid.Children.Add(preview);grid.Children.Add(footer);Content=grid;WindowResize.Enable(this);
         manual.IsCheckedChanged+=(_,_)=>Refresh();automatic.IsCheckedChanged+=(_,_)=>Refresh();
         prefix.TextChanged+=(_,_)=>Refresh();number.ValueChanged+=(_,_)=>Refresh();quantity.ValueChanged+=(_,_)=>Refresh();
         preview.SelectionChanged+=(_,_)=>assign.IsEnabled=preview.SelectedItems.Count>0;

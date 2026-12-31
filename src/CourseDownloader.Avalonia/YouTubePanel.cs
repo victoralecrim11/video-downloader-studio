@@ -301,12 +301,12 @@ public partial class YouTubePanel : UserControl
     private async Task<bool> Confirm(string message,string title,Window? parent=null,string yesLabel="Sim")
     {
         if((parent??TopLevel.GetTopLevel(this)) is not Window owner)return false;
-        var dialog=new Window{Title=title,Width=480,SizeToContent=SizeToContent.Height,CanResize=false,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var dialog=new Window{Title=title,Width=480,SizeToContent=SizeToContent.Height,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var yes=new Button{Content=yesLabel};var no=new Button{Content="Não",IsDefault=true,IsCancel=true};
         if(yesLabel!="Sim")yes.Classes.Add("red");
         yes.Click+=(_,_)=>dialog.Close(true);no.Click+=(_,_)=>dialog.Close(false);
         dialog.Content=new StackPanel{Margin=new Thickness(18),Spacing=12,Children={new TextBlock{Text=message,TextWrapping=Avalonia.Media.TextWrapping.Wrap},new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Spacing=8,Children={no,yes}}}};
-        return await dialog.ShowDialog<bool>(owner);
+        WindowResize.EnableNotice(dialog);return await dialog.ShowDialog<bool>(owner);
     }
     public YouTubePanel()
     {
@@ -673,10 +673,10 @@ public partial class YouTubePanel : UserControl
         Status.Text=reason.ReplaceLineEndings(" ");
         if(noticeProbe!=null){noticeProbe(reason);return;}
         if(TopLevel.GetTopLevel(this) is not Window owner)return;
-        var dialog=new Window{Title="YouTube Studio",Width=480,SizeToContent=SizeToContent.Height,CanResize=false,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var dialog=new Window{Title="YouTube Studio",Width=480,SizeToContent=SizeToContent.Height,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var ok=new Button{Content="OK",IsDefault=true,IsCancel=true,HorizontalAlignment=HorizontalAlignment.Right};ok.Click+=(_,_)=>dialog.Close();
         dialog.Content=new StackPanel{Margin=new Thickness(18),Spacing=12,Children={new TextBlock{Text=reason,TextWrapping=Avalonia.Media.TextWrapping.Wrap},ok}};
-        await dialog.ShowDialog(owner);
+        WindowResize.EnableNotice(dialog);await dialog.ShowDialog(owner);
     }
     private async Task<string?> AskFolder()
     {
@@ -1172,7 +1172,7 @@ public partial class YouTubePanel : UserControl
         var entries=new ObservableCollection<PlaylistEntry>();
         var picker=new PlaylistSearchBox{MinWidth=160,HorizontalAlignment=HorizontalAlignment.Stretch};
         var info=new TextBlock{TextWrapping=Avalonia.Media.TextWrapping.Wrap,Text="Escolha uma playlist do canal."};
-        var items=new ListBox{ItemsSource=entries,Height=320,ItemTemplate=new FuncDataTemplate<PlaylistEntry>((_,_)=>{
+        var items=new ListBox{ItemsSource=entries,ItemTemplate=new FuncDataTemplate<PlaylistEntry>((_,_)=>{
             var check=new CheckBox();check.Bind(ToggleButton.IsCheckedProperty,new Binding(nameof(PlaylistEntry.Marked)){Mode=BindingMode.TwoWay});
             check.Bind(ContentControl.ContentProperty,new Binding(nameof(PlaylistEntry.Label)));return check;})};
         var refresh=new Button{Content="Atualizar playlists",Margin=new Thickness(0),VerticalAlignment=VerticalAlignment.Stretch};refresh.Classes.Add("blue");
@@ -1180,13 +1180,15 @@ public partial class YouTubePanel : UserControl
         var remove=new Button{Content="Remover da playlist"};remove.Classes.Add("red");ToolTip.SetTip(remove,"Tira os vídeos marcados desta playlist. Os vídeos continuam no canal.");
         var delete=new Button{Content="Excluir playlist"};delete.Classes.Add("red");ToolTip.SetTip(delete,"Apaga a playlist inteira no YouTube. Os vídeos continuam no canal.");
         var close=new Button{Content="Fechar"};
-        var dialog=new Window{Title="Gerenciar playlists do canal",Width=720,SizeToContent=SizeToContent.Height,WindowStartupLocation=WindowStartupLocation.CenterOwner,
-            Content=new StackPanel{Margin=new Thickness(18),Spacing=10,Children={
+        var dialog=new Window{Title="Gerenciar playlists do canal",Width=720,Height=560,MinWidth=580,MinHeight=420,WindowStartupLocation=WindowStartupLocation.CenterOwner,
+            Content=new Grid{Margin=new Thickness(18),RowSpacing=10,RowDefinitions=new RowDefinitions("Auto,Auto,*,Auto,Auto"),Children={
                 new TextBlock{Text="Remova vídeos de uma playlist ou exclua a playlist. Nenhum vídeo é apagado do canal e nenhum MP4 local é alterado.",TextWrapping=Avalonia.Media.TextWrapping.Wrap},
                 new Grid{ColumnDefinitions=new ColumnDefinitions("*,Auto"),ColumnSpacing=10,Children={picker,refresh}},
                 items,info,
                 new WrapPanel{Children={all,remove,delete,close}}}}};
         Grid.SetColumn(refresh,1);
+        var rows=((Grid)dialog.Content!).Children;for(var i=0;i<rows.Count;i++)Grid.SetRow(rows[i],i);
+        WindowResize.Enable(dialog);
         foreach(var b in new[]{all,remove,delete,close})b.Margin=new Thickness(0,0,10,0);
         bool working=false;
         PlaylistChoice? Current()=>picker.SelectedItem as PlaylistChoice;

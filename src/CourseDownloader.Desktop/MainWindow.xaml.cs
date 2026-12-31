@@ -254,7 +254,7 @@ public partial class MainWindow : Window
     {
         var dialog=new Window { Title="Confirmar instalação de dependências", Owner=this,
             WindowStartupLocation=WindowStartupLocation.CenterOwner, SizeToContent=SizeToContent.Height,
-            Width=520, ResizeMode=ResizeMode.NoResize, ShowInTaskbar=false };
+            Width=520, ShowInTaskbar=false };
         dialog.SetResourceReference(Window.BackgroundProperty,"StudioBackground");
         dialog.SetResourceReference(Window.ForegroundProperty,"StudioText");
         var panel=new System.Windows.Controls.StackPanel{Margin=new Thickness(20)};
@@ -269,7 +269,7 @@ public partial class MainWindow : Window
         foreach(var b in new[]{cancel,install})b.Foreground=System.Windows.Media.Brushes.White;
         install.Click+=(_,_)=>dialog.DialogResult=true;
         buttons.Children.Add(cancel);buttons.Children.Add(install);panel.Children.Add(buttons);
-        dialog.Content=panel;
+        dialog.Content=panel;WindowResize.EnableNotice(dialog);
         return dialog.ShowDialog()==true;
     }
     private async void InstallDependenciesClick(object sender,RoutedEventArgs e)
@@ -300,6 +300,7 @@ public partial class MainWindow : Window
     {
         this.primary=primary;windowNumber=number;
         InitializeComponent();
+        WindowResize.Enable(this);
         HeaderVersion.Text="Versão "+InstalledVersion.ToString(3)+" • "+HeaderVersion.Text;
         SettingsVersion.Text="Versão instalada: "+InstalledVersion.ToString(3);
         RefreshDependencyButton();
@@ -920,6 +921,7 @@ public partial class MainWindow : Window
                             }
                             finally{File.Delete(fixture);}
                         }
+                        WindowsUiRegression.VerifyResize(dialog);
                         var labelName = dialog is TitlesWindow ? "CountLabel" : "Message";
                         if (dialog.FindName(labelName) is not System.Windows.Controls.TextBlock label ||
                             label.Foreground.ToString().ToLowerInvariant() != expectedText)
@@ -932,10 +934,10 @@ public partial class MainWindow : Window
                     finally { dialog.Close(); }
                 }
                 var capture = new CaptureWindow(InstalledVersion, RemoveDuplicates, Destination.Text, Direct) { Owner = this, ShowInTaskbar = false };
-                try { capture.Show(); WindowsUiRegression.VerifyCapture(capture, dark); }
+                try { capture.Show(); WindowsUiRegression.VerifyResize(capture); WindowsUiRegression.VerifyCapture(capture, dark); }
                 finally { capture.Close(); }
                 var detect = new DetectWindow(InstalledVersion) { Owner = this, ShowInTaskbar = false };
-                try { detect.Show(); WindowsUiRegression.VerifyDetect(detect, dark); }
+                try { detect.Show(); WindowsUiRegression.VerifyResize(detect); WindowsUiRegression.VerifyDetect(detect, dark); }
                 finally { detect.Close(); }
             }
             VerifyDetected();
@@ -1130,7 +1132,7 @@ public partial class MainWindow : Window
                 var closed = false; window.Closed += (_, _) => closed = true;
                 try
                 {
-                    window.Show(); window.Panel.UpdateInbox(received, true);
+                    window.Show(); WindowsUiRegression.VerifyResize(window); window.Panel.UpdateInbox(received, true);
                     WindowsUiRegression.ReceivedLists(window, window.Panel, dark);
                     // A mensagem de teste é apagada pelo próprio Importar no segundo tema; no primeiro só confere a tela.
                     if (dark) continue;
@@ -1582,7 +1584,7 @@ public partial class MainWindow : Window
         try
         {
             Destination.Text=Path.Combine(folder,"Curso A");DirectDestination.IsChecked=true;
-            var second=OpenExtraWindow(this);second.ShowInTaskbar=false;second.Show();second.UpdateLayout();
+            var second=OpenExtraWindow(this);second.ShowInTaskbar=false;second.Show();second.UpdateLayout();WindowsUiRegression.VerifyResize(second);
             var third=second.Main.OpenExtraWindow(second);third.ShowInTaskbar=false;third.Show();
             if(second.windowNumber!=2||third.windowNumber!=3||third.primary!=this||extraWindows.Count!=2)throw new InvalidOperationException("Extra window numbering failed.");
             if(second.Destination.Text!=folder||second.Direct||second.rows.Count!=0||second.StudioTabs.Items.Count!=3||!second.StudioTabs.Items.Contains(second.PublicationTab)||!second.ThemeToggle.IsVisible||!second.UpdatesHeader.IsVisible||!second.NewWindowButton.IsVisible||Title!=savedTitle)

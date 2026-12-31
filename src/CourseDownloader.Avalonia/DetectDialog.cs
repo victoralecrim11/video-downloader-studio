@@ -97,7 +97,7 @@ internal sealed class DetectDialog : Window
         // Em tela baixa os campos rolam; a lista e os botões continuam à vista.
         var scroll=new ScrollViewer{Content=header,HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled};
         var layout=new Grid{Margin=new Thickness(20),RowDefinitions=new RowDefinitions("Auto,*,Auto"),RowSpacing=10,Children={scroll,grid,footer}};
-        Avalonia.Controls.Grid.SetRow(grid,1);Avalonia.Controls.Grid.SetRow(footer,2);Content=layout;
+        Avalonia.Controls.Grid.SetRow(grid,1);Avalonia.Controls.Grid.SetRow(footer,2);Content=layout;WindowResize.Enable(this,420);
         layout.SizeChanged+=(_,e)=>scroll.MaxHeight=Math.Max(60,e.NewSize.Height-MediaDetection.MinimumList-60);
 
         list.Changed+=EnableAdd;EnableAdd();

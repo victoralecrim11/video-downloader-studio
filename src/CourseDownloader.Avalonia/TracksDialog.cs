@@ -107,7 +107,7 @@ internal sealed class TracksDialog : Window
         Avalonia.Controls.Grid.SetRow(message,1);Avalonia.Controls.Grid.SetColumnSpan(message,line.Length);
         var footer=new Grid{ColumnDefinitions=new ColumnDefinitions("Auto,*,Auto,Auto"),RowDefinitions=new RowDefinitions("Auto,Auto"),ColumnSpacing=10,RowSpacing=8,Children={nameLabel,listName,cancel,build,message}};
         var layout=new Grid{Margin=new Thickness(20),RowDefinitions=new RowDefinitions("Auto,*,Auto"),RowSpacing=10,Children={header,body,footer}};
-        Avalonia.Controls.Grid.SetRow(body,1);Avalonia.Controls.Grid.SetRow(footer,2);Content=layout;
+        Avalonia.Controls.Grid.SetRow(body,1);Avalonia.Controls.Grid.SetRow(footer,2);Content=layout;WindowResize.Enable(this);
 
         read.Click+=async(_,_)=>await ReadSite();
         search.TextChanged+=(_,_)=>Filtered();showAll.IsCheckedChanged+=(_,_)=>Filtered();

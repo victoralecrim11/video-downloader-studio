@@ -1105,6 +1105,7 @@ public partial class YouTubePanel : UserControl
         root.Children.Add(intro);root.Children.Add(top);root.Children.Add(buttons);root.Children.Add(info);
         root.Children.Add(new ScrollViewer{Content=list,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Margin=new Thickness(0,10,0,0),MinHeight=220});
         var dialog=new Window{Title="Gerenciar playlists do canal",Width=760,Height=560,MinWidth=580,MinHeight=420,Owner=owner,WindowStartupLocation=WindowStartupLocation.CenterOwner,Content=root};
+        WindowResize.Enable(dialog);
         dialog.SetResourceReference(BackgroundProperty,"StudioBackground");dialog.SetResourceReference(ForegroundProperty,"StudioText");
         bool working=false;
         PlaylistChoice? Current()=>picker.SelectedItem as PlaylistChoice;
