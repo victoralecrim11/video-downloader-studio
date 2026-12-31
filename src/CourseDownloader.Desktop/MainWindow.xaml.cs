@@ -1264,6 +1264,7 @@ public partial class MainWindow : Window
             {
                 ApplyTheme(dark);
                 WindowsUiRegression.VerifyCellText(this, LessonGrid, SpeedColumn, dark ? "progresso-escuro" : "progresso-claro");
+                WindowsUiRegression.VerifyBlockedGrid(this, LessonGrid, dark ? "tabela-bloqueada-escuro" : "tabela-bloqueada-claro", () => ApplyTheme(!dark));
             }
         }
         finally { ApplyTheme(themeBefore); LessonGrid.UnselectAllCells(); ShowDetails.IsChecked = telemetryShown; rows[0].Status = rows[1].Status = "Na fila"; UpdateLayout(); }

@@ -64,6 +64,7 @@ SCREENS = [
     ("Janela de trilhas desalinhada", "Tracks controls misaligned", "misaligned controls"),
     ("Progresso sem acompanhar o download", "Progress binding did not update.", "Progress column does not follow the download."),
     ("Texto fora do centro na tabela", "is not centered", "Text not centered in the table"),
+    ("Tabela branca com a janela bloqueada", "Table without the theme colors", "Table without the theme colors while busy"),
     ("Aviso de versão nova", "Newer version did not show the notice.", "update notice for a version published while open"),
     ("Atalhos de aba", "TabShortcuts(", "browser-style tab shortcuts"),
     ("Curso em subpastas", "folder not offered", "Subfolder course not offered."),

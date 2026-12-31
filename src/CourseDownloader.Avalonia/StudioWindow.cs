@@ -1796,6 +1796,18 @@ public sealed partial class StudioWindow : Window
             }
             foreach(var expected in new[]{"42%","0%",rows[0].Speed,"00:00:10"})
                 if(!texts.Any(t=>t.Text.Text==expected))throw new InvalidOperationException("Download figure not shown in the table: "+expected);
+            // Desativada, a tabela recebe um véu claro do tema padrão: durante uma operação ela só pode ficar com os botões bloqueados em volta.
+            var appTheme=Application.Current!.RequestedThemeVariant;
+            try
+            {
+                foreach(var variant in new[]{ThemeVariant.Light,ThemeVariant.Dark})
+                {
+                    Application.Current.RequestedThemeVariant=variant;Busy(true);UpdateLayout();Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                    var surface=Avalonia.Media.Color.Parse(variant==ThemeVariant.Dark?"#1E293B":"#F2F4F7");
+                    if(!list.IsEffectivelyEnabled||(list.Background as Avalonia.Media.ISolidColorBrush)?.Color!=surface)throw new InvalidOperationException($"Table without the theme colors while busy: {list.Background}");
+                }
+            }
+            finally{Busy(false);Application.Current.RequestedThemeVariant=appTheme;}
             rows[0].Update("Concluído",100);
             if(rows[0].Speed!="—"||rows[0].Remaining!="—"||rows[0].PercentText!="100%")throw new InvalidOperationException("Speed kept after the download ended.");
         }
