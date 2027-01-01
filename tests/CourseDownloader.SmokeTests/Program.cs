@@ -478,6 +478,7 @@ finally{Directory.Delete(textListRoot,true);}
 CourseCaptureTests.Run(Check);
 CourseTracksTests.Run(Check);
 SavedTableTests.Run(Check);
+OverallProgressTests.Run(Check);
 DroppedFilesTests.Run(Check);
 TabShortcutsTests.Run(Check);
 await UpdateInstallerTests.RunAsync(Check);
