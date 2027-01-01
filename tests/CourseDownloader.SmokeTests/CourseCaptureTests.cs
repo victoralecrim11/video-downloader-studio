@@ -134,6 +134,12 @@ internal static class CourseCaptureTests
         course.Clear(); check(course.ModulesNote == "" && course.CourseModules.Count == 0, "A new detection forgets the modules");
         var added = MediaDetection.NewLessons([new(4, "Antiga", "https://s/a")], [new(1, "A", "https://s/a"), new(2, "B", "https://s/b"), new(3, "C", "https://s/c")]);
         check(added.Select(a => (a.Ordem, a.Titulo)).SequenceEqual([(5, "B"), (6, "C")]), "Detected videos go to the end of the table without repeated links");
+        Lesson[] table = [new(1, "Local", ""), new(3, "A", "https://youtu.be/abcdefghij1")];
+        CourseManifest playlist = new("Playlist", "Rock", [new(1, "A", "https://www.youtube.com/watch?v=abcdefghij1&list=x"), new(2, "B", "https://www.youtube.com/watch?v=abcdefghij2"),
+            new(5, "B de novo", "https://www.youtube.com/watch?v=abcdefghij2"), new(6, "Sem link", ""), new(7, "C", "https://s/c", Modulo: "Pop")]);
+        check(ListImport.ToAdd(table, playlist).Select(a => (a.Ordem, a.Titulo, a.Modulo)).SequenceEqual([(4, "B", "Rock"), (5, "Sem link", "Rock"), (6, "C", "Pop")]), "Added list keeps the table and drops repeated links");
+        check(ListImport.WithoutRepeated(playlist) is { UrlsRepetidasRemovidas: 1, Aulas.Count: 4 }, "Replacing list drops its own repeated links");
+        check(ListImport.Prompt(20, 11, 8).Contains("3 links repetidos serão descartados ao adicionar") && ListImport.Prompt(1, 1, 0).Contains("já está na lista") && !ListImport.Prompt(5, 2, 2).Contains("repetido"), "Import prompt counts repeated links");
         check(MediaDetection.Summary(2, 1, null, 1) == "2 vídeos adicionados à tabela. 1 já estava nela. 1 vai na melhor qualidade, porque o site não permite baixar só a escolhida.", "Detection summary");
     }
 
