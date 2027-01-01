@@ -22,7 +22,7 @@ public sealed class DownloadFailedException(string message, int? status, bool pe
 /// </summary>
 public sealed class DownloadFailures
 {
-    private enum Cause { None, Http, YouTubeLogin, YouTubeUnavailable, Connection, UnsupportedPage, Drm }
+    private enum Cause { None, Http, YouTubeLogin, YouTubeLimit, YouTubeUnavailable, Connection, UnsupportedPage, Drm }
 
     // FFmpeg: "Server returned 403 Forbidden (access denied)", "HTTP error 410 Gone", "Server returned 5XX Server Error reply".
     // yt-dlp: "HTTP Error 403: Forbidden". N_m3u8DL-RE (.NET): "Response status code does not indicate success: 403 (Forbidden)."
@@ -30,7 +30,9 @@ public sealed class DownloadFailures
         @"(?:HTTP\s+Error|Server\s+returned|does\s+not\s+indicate\s+success:?|Status\s*Code\s*[:=]?)\s*(\d{3}|[45]XX)\b",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
     private static readonly string[] YouTubeLogin =
-        ["Sign in to confirm", "confirm your age", "age-restricted", "members-only", "Join this channel", "requires authentication", "login required"];
+        ["confirm your age", "age-restricted", "members-only", "Join this channel", "requires authentication", "login required"];
+    // A recusa vale para a rede, não para o vídeo: "Sign in to confirm you’re not a bot" e "rate-limited by YouTube for up to an hour".
+    private static readonly string[] YouTubeLimited = ["not a bot", "rate-limited by YouTube", "requiring a captcha challenge"];
     private static readonly string[] YouTubeUnavailable = ["Private video", "Video unavailable", "This video is unavailable", "has been removed"];
     private static readonly string[] Connection =
         ["Connection refused", "Connection timed out", "timed out", "No such host is known", "Name or service not known",
@@ -51,10 +53,11 @@ public sealed class DownloadFailures
             tail.Enqueue(text.Length > 200 ? text[..200] : text);
             while (tail.Count > 6) tail.Dequeue();
             // Login/indisponível do YouTube explica melhor que o HTTP que vem junto; não é sobrescrito.
-            if (cause is Cause.YouTubeLogin or Cause.YouTubeUnavailable or Cause.Drm) return;
+            if (cause is Cause.YouTubeLogin or Cause.YouTubeLimit or Cause.YouTubeUnavailable or Cause.Drm) return;
             // yt-dlp: "ERROR: Unsupported URL: ..." e "This video is DRM protected" (páginas de outros sites).
             if (text.Contains("DRM protected", StringComparison.OrdinalIgnoreCase)) { cause = Cause.Drm; return; }
             if (text.Contains("Unsupported URL", StringComparison.OrdinalIgnoreCase)) { cause = Cause.UnsupportedPage; return; }
+            if (Contains(text, YouTubeLimited)) { cause = Cause.YouTubeLimit; return; }
             if (Contains(text, YouTubeLogin)) { cause = Cause.YouTubeLogin; return; }
             if (Contains(text, YouTubeUnavailable)) { cause = Cause.YouTubeUnavailable; return; }
             var match = HttpStatus.Match(text);
@@ -81,7 +84,8 @@ public sealed class DownloadFailures
         lock (tail) return cause switch
         {
             Cause.Http => ForStatus(status!.Value, statusText!, sentHeaders),
-            Cause.YouTubeLogin => new("O YouTube exige login para este vídeo. Ele é restrito por idade, só para membros ou caiu na verificação anti-robô, e não pode ser baixado sem sessão.", null, true),
+            Cause.YouTubeLogin => new("O YouTube exige login para este vídeo. Ele é restrito por idade ou só para membros e não pode ser baixado sem sessão.", null, true),
+            Cause.YouTubeLimit => YouTubeLimit(),
             Cause.YouTubeUnavailable => new("Vídeo do YouTube privado ou indisponível. O dono pode ter mudado o acesso ou removido o vídeo.", null, true),
             Cause.UnsupportedPage => new("A página não tem vídeo reconhecido. O yt-dlp não encontrou vídeo no link. Se for uma aula de curso, use Capturar curso pelo navegador, na Biblioteca.", null, true),
             Cause.Drm => new("Vídeo protegido por DRM. Ele não pode ser baixado.", null, true),
@@ -89,6 +93,12 @@ public sealed class DownloadFailures
             _ => null
         };
     }
+
+    /// <summary>O YouTube recusou a rede por excesso de pedidos (verificação anti-robô ou HTTP 429), e não este vídeo.</summary>
+    public bool IsYouTubeLimit { get { lock (tail) return cause == Cause.YouTubeLimit || cause == Cause.Http && status == 429; } }
+
+    public static DownloadFailedException YouTubeLimit() =>
+        new("O YouTube limitou os downloads desta rede. Foram muitos pedidos seguidos, e ele pediu para confirmar que não é um robô; o vídeo em si não exige login. Aguarde algumas horas e clique em Baixar: só os que faltam serão baixados.", null, true);
 
     /// <summary>
     /// Motivo curto de uma gravação ao vivo que o motor encerrou sozinho (o N_m3u8DL-RE tenta 5 vezes
@@ -134,7 +144,7 @@ public sealed class DownloadFailures
     public static IEnumerable<string> KnownStatuses()
     {
         foreach (var code in new[] { 400, 401, 403, 404, 410, 429, 500, 503 }) yield return FailureReport.Status(ForStatus(code, false));
-        foreach (var line in new[] { YouTubeLogin[0], YouTubeUnavailable[0], Connection[0], "Unsupported URL", "DRM protected" })
+        foreach (var line in new[] { YouTubeLogin[0], YouTubeLimited[0], YouTubeUnavailable[0], Connection[0], "Unsupported URL", "DRM protected" })
         {
             var failures = new DownloadFailures();
             failures.Observe(line);

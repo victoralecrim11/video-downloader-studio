@@ -166,7 +166,7 @@ internal static class LiveStreamTests
             var fake = Path.Combine(dir, "yt-dlp");
             File.WriteAllText(fake, $$"""
                 #!/bin/sh
-                for a in "$@"; do [ "$a" = "--print" ] && { echo is_live; exit 0; }; done
+                for a in "$@"; do [ "$a" = "--print" ] && { echo is_live; exit 0; }; [ "$a" = "--match-filters" ] && exit 0; done
                 out=""; prev=""
                 for a in "$@"; do [ "$prev" = "-o" ] && out="$a"; prev="$a"; done
                 exec '{{ffmpeg}}' -nostdin -hide_banner -loglevel error -re -f lavfi -i testsrc=size=160x120:rate=25 -f lavfi -i sine=frequency=440:sample_rate=44100 -c:v libx264 -preset ultrafast -c:a aac -f mpegts "$out"

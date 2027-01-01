@@ -2010,6 +2010,7 @@ public partial class MainWindow : Window
             string? ytDlp=null;
             if(kinds.Overlaps([MediaKind.YouTube,MediaKind.Page]))ytDlp=EnginePaths.ResolveTool("yt-dlp.exe","COURSE_STUDIO_YTDLP");
             else if(kinds.Contains(MediaKind.Unknown))try{ytDlp=EnginePaths.ResolveTool("yt-dlp.exe","COURSE_STUDIO_YTDLP");}catch(FileNotFoundException){}
+            YouTubePace.Shared.Restart();
             var engine = new DownloadEngine(downloaderPath,EnginePaths.ResolveFFmpeg(),ytDlp);
             var selected = rows.ToDictionary(r => r.Ordem);
             var limit = DownloadLimit();
@@ -2060,9 +2061,10 @@ public partial class MainWindow : Window
                             if(FollowDownload.IsChecked==true&&LessonGrid.IsVisible)LessonGrid.ScrollIntoView(row);
                             var progress = new Progress<DownloadTelemetry>(sample =>
                             {
-                                if (currentGeneration == generation && !attempt.IsCancellationRequested && (row.Status == "Baixando..." || LiveStreams.IsRecordingStatus(row.Status)))
+                                if (currentGeneration == generation && !attempt.IsCancellationRequested && (row.Status == "Baixando..." || YouTubePace.IsPauseStatus(row.Status) || LiveStreams.IsRecordingStatus(row.Status)))
                                 {
                                     if (sample.Live) row.Status = LiveStreams.RecordingStatus(sample);
+                                    else row.Status = sample.Pause ?? "Baixando...";
                                     row.UpdateTelemetry(sample); RefreshMetrics();
                                 }
                             });
@@ -2145,7 +2147,9 @@ public partial class MainWindow : Window
         var before = rows[1].Status;
         LessonGrid.ScrollIntoView(rows[1], StatusColumn); Idle();
         if (Math.Abs(StatusColumn.ActualWidth - FailureReport.ColumnWidth) > 1) throw new InvalidOperationException($"Status column wide without failures: {StatusColumn.ActualWidth}.");
-        foreach (var failure in DownloadFailures.KnownStatuses())
+        // A pausa do YouTube cabe na coluna estreita.
+        var pause = YouTubePace.PauseStatus(new DateTime(2027, 1, 1, 20, 48, 0));
+        foreach (var failure in DownloadFailures.KnownStatuses().Prepend(pause))
         {
             rows[1].Status = failure; RefreshMetrics(); LessonGrid.ScrollIntoView(rows[1], StatusColumn); Idle();
             var label = StatusColumn.GetCellContent(rows[1]) as System.Windows.Controls.TextBlock ?? throw new InvalidOperationException("Status cell was not rendered.");
@@ -2153,7 +2157,7 @@ public partial class MainWindow : Window
             full.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
             // A célula menos a margem do texto: com reticências, a largura do próprio texto já viria reduzida.
             var room = StatusColumn.ActualWidth - 2 * label.TranslatePoint(new Point(0, 0), (UIElement)FindCell(label)).X;
-            if (label.Text != FailureReport.Short(failure) || full.DesiredSize.Width > room + 0.5) throw new InvalidOperationException($"Failure reason cut in the table: {label.Text} needs {full.DesiredSize.Width:0} of {room:0}.");
+            if (label.Text != FailureReport.Short(failure) || full.DesiredSize.Width > room + 0.5) throw new InvalidOperationException((failure == pause ? "YouTube pause cut in the table: " : "Failure reason cut in the table: ") + $"{label.Text} needs {full.DesiredSize.Width:0} of {room:0}.");
             var tip = label.ToolTip as System.Windows.Controls.ToolTip ?? throw new InvalidOperationException("Failure details missing under the cursor.");
             tip.PlacementTarget = label; tip.IsOpen = true; Idle();
             var details = (tip.Content as System.Windows.Controls.TextBlock)?.Text; tip.IsOpen = false;
@@ -2205,7 +2209,7 @@ public partial class MainWindow : Window
     private void PauseClick(object sender, RoutedEventArgs e)
     {
         if (FocusedRow() is LessonRow row && gates.TryGetValue(row.Ordem, out var gate) &&
-            (row.Status == "Baixando..." || row.Status == "Na fila" || row.Status.StartsWith("Nova tentativa")))
+            (row.Status == "Baixando..." || row.Status == "Na fila" || YouTubePace.IsPauseStatus(row.Status) || row.Status.StartsWith("Nova tentativa")))
         { gate.Pause(); row.Status = "Pausado"; row.ResetTelemetry(); RefreshMetrics(); }
     }
     private void StopLiveClick(object sender, RoutedEventArgs e)

@@ -41,7 +41,7 @@ internal sealed class LessonRow(Lesson lesson, string? path = null) : INotifyPro
         if(p.BytesPerSecond is double b)Speed=$"{b/1048576:0.00} MiB/s";
         if(p.Eta is TimeSpan t)Remaining=t.ToString(@"hh\:mm\:ss");
         if(p.Live){Update(LiveStreams.RecordingStatus(p));return;}
-        Update("Baixando",p.Percent);
+        Update(p.Pause??"Baixando",p.Percent);
     }
     public event PropertyChangedEventHandler? PropertyChanged;
     private void Notify() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
@@ -1375,6 +1375,7 @@ public sealed partial class StudioWindow : Window
         string? ytDlp=null;
         if(kinds.Overlaps([MediaKind.YouTube,MediaKind.Page]))ytDlp=ToolPaths.Resolve(null,"yt-dlp");
         else if(kinds.Contains(MediaKind.Unknown))try{ytDlp=ToolPaths.Resolve(null,"yt-dlp");}catch(IOException){}
+        YouTubePace.Shared.Restart();
         var engine=new DownloadEngine(downloaderPath,ToolPaths.Resolve(ffmpeg.Text,"ffmpeg"),ytDlp);
         var height=CompilationHeight;var format=DownloadFormat;
         OutputFormats.EnsureCompatible(format,mode,manifest.Aulas.Select(a=>a.Url));
@@ -1417,7 +1418,7 @@ public sealed partial class StudioWindow : Window
                             row.LocalPath=null;row.Update("Baixando",0);Refresh();
                             if(followDownload.IsChecked==true&&list.IsVisible&&libraryTableArea?.IsVisible==true)list.ScrollIntoView(row,null);
                             var progress=new Progress<DownloadTelemetry>(p=>{
-                                if(currentGeneration!=generation||attempt.IsCancellationRequested||!(row.State.StartsWith("Baixando",StringComparison.Ordinal)||LiveStreams.IsRecordingStatus(row.State)))return;
+                                if(currentGeneration!=generation||attempt.IsCancellationRequested||!(row.State.StartsWith("Baixando",StringComparison.Ordinal)||YouTubePace.IsPauseStatus(row.State)||LiveStreams.IsRecordingStatus(row.State)))return;
                                 row.Telemetry(p);Refresh();
                             });
                             var folder=UnitedDownloads.Destination(manifest,destination,row.Lesson,isDirect,temporary);
@@ -1841,13 +1842,17 @@ public sealed partial class StudioWindow : Window
             var known=DownloadFailures.KnownStatuses().ToArray();
             SetManifest(new("Falhas",null,[new(1,"Aula A","https://example.com/a.mp4")]));Pump();
             if(statusColumn!.ActualWidth!=FailureReport.ColumnWidth)throw new InvalidOperationException($"Status column wide without failures: {statusColumn.ActualWidth}.");
-            foreach(var failure in known)
+            // A pausa do YouTube chega pela telemetria e cabe na coluna estreita.
+            var pause=YouTubePace.PauseStatus(new DateTime(2027,1,1,20,48,0));
+            rows[0].Telemetry(DownloadTelemetry.Paused(pause));
+            if(rows[0].State!=pause||statusColumn.ActualWidth!=FailureReport.ColumnWidth)throw new InvalidOperationException("YouTube pause not shown in the table.");
+            foreach(var failure in known.Prepend(pause))
             {
                 rows[0].Update(failure);Refresh();Pump();
                 var cell=list.GetVisualDescendants().OfType<Border>().Single(b=>b.IsEffectivelyVisible&&b.DataContext==rows[0]&&ToolTip.GetTip(b) is TextBlock{MaxWidth:480});
                 var label=(TextBlock)cell.Child!;
                 var full=new TextBlock{Text=label.Text,FontFamily=label.FontFamily,FontSize=label.FontSize};full.Measure(Size.Infinity);
-                if(label.Text!=FailureReport.Short(failure)||full.DesiredSize.Width>label.Bounds.Width+0.5)throw new InvalidOperationException($"Failure reason cut in the table: {label.Text} needs {full.DesiredSize.Width:0} of {label.Bounds.Width:0}.");
+                if(label.Text!=FailureReport.Short(failure)||full.DesiredSize.Width>label.Bounds.Width+0.5)throw new InvalidOperationException((failure==pause?"YouTube pause cut in the table: ":"Failure reason cut in the table: ")+$"{label.Text} needs {full.DesiredSize.Width:0} of {label.Bounds.Width:0}.");
                 if(((TextBlock)ToolTip.GetTip(cell)!).Text!=failure)throw new InvalidOperationException("Failure details missing under the cursor.");
             }
             if(Environment.GetEnvironmentVariable("COURSE_STUDIO_TEST_SCREENSHOTS") is {Length:>0} shots)

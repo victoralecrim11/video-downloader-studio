@@ -132,6 +132,7 @@ Downloads e união:
 - Não use `--concurrent-download` no N_m3u8DL-RE: na 0.5.1 ele perdeu faixas de áudio ou vídeo e terminou sem erro.
 - O N_m3u8DL-RE pode sair com código 0 mesmo com a gravação interrompida. Confira o resultado, não só o código.
 - Com a saída redirecionada, o N_m3u8DL-RE 0.6.0 não quebra linhas. A leitura fica em `EngineOutput.cs`.
+- O YouTube recusa a rede por excesso de pedidos ("not a bot"). Não aumente o número de consultas por vídeo nem tire o intervalo e a pausa de `YouTubePace`.
 - FFmpeg, N_m3u8DL-RE e yt-dlp não vão dentro do pacote, por causa das licenças.
 - Aulas compatíveis são unidas por cópia, sem recodificar. Não volte a converter o curso todo por causa de uma aula diferente.
 - Operação nova que grave na pasta do curso deve reservar a pasta com `DestinationClaims`, porque outra janela pode estar usando.

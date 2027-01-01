@@ -4,8 +4,13 @@ using System.Text.RegularExpressions;
 namespace CourseDownloader.Core;
 
 public sealed record DownloadTelemetry(double? Percent, double? BytesPerSecond, TimeSpan? Eta,
-    bool Live = false, long? RecordedBytes = null, TimeSpan? Elapsed = null)
+    bool Live = false, long? RecordedBytes = null, TimeSpan? Elapsed = null, string? Pause = null)
 {
+    /// <summary>A aula espera o YouTube voltar a aceitar downloads; o texto é a Situação.</summary>
+    public static DownloadTelemetry Paused(string status) => new(0, null, null, Pause: status);
+    /// <summary>A espera acabou e o download vai começar.</summary>
+    public static DownloadTelemetry Starting { get; } = new(0, null, null);
+
     /// <summary>Amostra de gravação ao vivo: sem porcentagem nem tempo restante.</summary>
     public static DownloadTelemetry Recording(long bytes, double? bytesPerSecond, TimeSpan elapsed) =>
         new(null, bytesPerSecond, null, true, bytes, elapsed);
