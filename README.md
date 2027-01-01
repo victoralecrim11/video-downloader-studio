@@ -42,7 +42,7 @@ A edição Linux tem as mesmas abas. As capturas das duas interfaces são gerada
 
 ## Instalação rápida
 
-A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.114 em 01/01/2027<!-- versao:fim -->). Cada release traz:
+A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.115 em 01/01/2027<!-- versao:fim -->). Cada release traz:
 
 | Asset | Para quem |
 | --- | --- |
@@ -66,6 +66,12 @@ Os motores externos FFmpeg e N_m3u8DL-RE (e o yt-dlp para YouTube e outros sites
 As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGELOG.md).
 
 <!-- novidades:inicio -->
+### 1.1.115 - 01/01/2027
+
+- Corrige a fila do YouTube, que marcava todos os vídeos como falha quando o YouTube limitava os pedidos: agora ela pausa, mostra o horário de volta e continua sozinha ([#133](https://github.com/victoralecrim11/video-downloader-studio/pull/133))
+- Corrige o motivo mostrado nesse caso, que dizia que o vídeo exigia login ([#133](https://github.com/victoralecrim11/video-downloader-studio/pull/133))
+- Melhora o ritmo dos downloads do YouTube, com intervalo entre os vídeos e metade das consultas ([#133](https://github.com/victoralecrim11/video-downloader-studio/pull/133))
+
 ### 1.1.114 - 01/01/2027
 
 - Melhora o botão Baixar: o Studio baixa só os vídeos que faltam e ignora os que já estão na pasta, mesmo com outro número ou nome ([#132](https://github.com/victoralecrim11/video-downloader-studio/pull/132))
@@ -86,13 +92,6 @@ As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGE
 
 - Quando a captura falha, a janela mostra o motivo em português. ([#128](https://github.com/victoralecrim11/video-downloader-studio/pull/128))
 - Página que demora a terminar de carregar não interrompe mais a captura. ([#128](https://github.com/victoralecrim11/video-downloader-studio/pull/128))
-
-### 1.1.109 - 31/12/2026
-
-- Corrige a publicação automática de versões, que parava quando o GitHub não listava um build já aprovado ([#127](https://github.com/victoralecrim11/video-downloader-studio/pull/127))
-- Adiciona um filtro pela situação do arquivo (em dúvida, sem arquivo, com arquivo) em Montar JSON com vídeos já baixados. ([#126](https://github.com/victoralecrim11/video-downloader-studio/pull/126))
-- Corrige o texto cortado da quantidade de dúvidas de cada módulo. ([#126](https://github.com/victoralecrim11/video-downloader-studio/pull/126))
-- Detectar vídeos de uma página lê antes os módulos do curso, mostra quantas aulas cada um tem, atribui cada vídeo por essa lista e avisa quando a página não informa os módulos ([#125](https://github.com/victoralecrim11/video-downloader-studio/pull/125))
 <!-- novidades:fim -->
 
 ## Visualização das tabelas

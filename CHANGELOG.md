@@ -2,6 +2,12 @@
 
 Versões publicadas do Video Downloader Studio, da mais nova para a mais antiga. Depois de cada release, o workflow **Changelog e README** acrescenta a versão aqui e atualiza o README. Números que faltam na sequência não tiveram release própria: as mudanças saíram na versão seguinte.
 
+## 1.1.115 - 01/01/2027
+
+- Corrige a fila do YouTube, que marcava todos os vídeos como falha quando o YouTube limitava os pedidos: agora ela pausa, mostra o horário de volta e continua sozinha ([#133](https://github.com/victoralecrim11/video-downloader-studio/pull/133))
+- Corrige o motivo mostrado nesse caso, que dizia que o vídeo exigia login ([#133](https://github.com/victoralecrim11/video-downloader-studio/pull/133))
+- Melhora o ritmo dos downloads do YouTube, com intervalo entre os vídeos e metade das consultas ([#133](https://github.com/victoralecrim11/video-downloader-studio/pull/133))
+
 ## 1.1.114 - 01/01/2027
 
 - Melhora o botão Baixar: o Studio baixa só os vídeos que faltam e ignora os que já estão na pasta, mesmo com outro número ou nome ([#132](https://github.com/victoralecrim11/video-downloader-studio/pull/132))
