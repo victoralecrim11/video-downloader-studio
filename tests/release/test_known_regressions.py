@@ -49,6 +49,8 @@ SHARED = [
     ("Janela maior que a tela", "nem a altura mínima passa da tela"),
     ("Atalho de aba fechava o Studio", "Missing tabs are ignored"),
     ("a falha da captura mostrava o rastro interno em vez do motivo", "Capture failure shows the reason, never the internal trace"),
+    ("Limite de pedidos do YouTube aparecia como login do vídeo", "Verificação anti-robô não é mostrada como login do vídeo"),
+    ("Fila inteira falhava quando o YouTube recusava os pedidos", "Fila do YouTube espera depois da recusa"),
 ]
 
 # (erro, verificação na tela do Windows, verificação na tela do Linux)
@@ -93,6 +95,7 @@ SCREENS = [
     ("Falhas sem motivo no total", "Failure notice missing in the download totals.", "Failure notice missing in the download totals."),
     ("Módulos do curso sem aviso na detecção", "missing modules warning", "missing modules warning"),
     ("Motivo da falha cortado na tabela", "Failure reason cut in the table", "Failure reason cut in the table"),
+    ("Pausa do YouTube sem horário na tabela", "YouTube pause cut in the table", "YouTube pause cut in the table"),
     ("Falhas voltavam para Aguardando ao verificar a pasta", "failure reason lost after checking the folder", "failure reason lost after checking the folder"),
     ("Aviso de possíveis correspondências por ter só o mesmo número", "only the missing video should be downloaded", "only the missing video should be downloaded"),
     ("Baixar sem autorização não avisava no Linux", "Confirme as autorizações antes de iniciar.", "download without authorization not explained"),

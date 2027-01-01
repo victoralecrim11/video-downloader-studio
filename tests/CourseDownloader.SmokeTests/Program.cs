@@ -495,6 +495,7 @@ await UnitedDownloadsTests.RunAsync(Check);
 await LiveStreamTests.RunAsync(Check);
 await HeaderProbeTests.RunAsync(Check);
 DownloadFailureTests.Run(Check);
+await YouTubePaceTests.RunAsync(Check);
 FailureReportTests.Run(Check);
 LinuxInputMethodTests.Run(Check);
 SearchAndPackageTests.Run(Check);

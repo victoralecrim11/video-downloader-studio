@@ -7,7 +7,7 @@ O Studio grava transmissões ao vivo pela mesma fila de downloads, no Windows (W
 1. Ao iniciar a aula, o motor consulta a fonte:
    - **HLS (.m3u8)**: baixa a playlist (e a primeira variante, se for master). Sem `#EXT-X-ENDLIST` e sem `#EXT-X-PLAYLIST-TYPE:VOD`, é ao vivo.
    - **DASH (.mpd)**: baixa o manifesto com os cabeçalhos capturados. `<MPD type="dynamic">` é ao vivo; `type="static"` (ou sem `type`) segue pelo download normal com FFmpeg.
-   - **YouTube**: `yt-dlp --print live_status`; `is_live` é ao vivo. Lives em andamento entram na importação também dentro de playlists; só as agendadas (`is_upcoming`) ficam de fora.
+   - **YouTube**: o próprio download usa `--match-filters "!is_live"`. Se o yt-dlp pular o vídeo, o Studio confirma com `--print live_status` e grava; assim um vídeo comum é consultado uma vez só. Lives em andamento entram na importação também dentro de playlists; só as agendadas (`is_upcoming`) ficam de fora.
    - **Outros sites**: páginas suportadas pelo yt-dlp (por exemplo, Twitch) passam pela mesma consulta e são gravadas pelo yt-dlp.
    - Se a consulta falhar, a aula segue pelo download normal.
 2. A gravação começa do momento atual (não volta ao início da live):

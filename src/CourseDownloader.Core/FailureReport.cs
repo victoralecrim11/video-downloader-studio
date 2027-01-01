@@ -38,11 +38,11 @@ public static class FailureReport
     public const double ColumnWidth = 190, FailureColumnWidth = 410;
 
     /// <summary>
-    /// O que a coluna Situação mostra: numa falha, só a primeira frase, que é o motivo. O texto completo, com o que fazer, fica no aviso sob o cursor.
+    /// O que a coluna Situação mostra: numa falha ou pausa do YouTube, só a primeira frase, que é o motivo. O texto completo, com o que fazer, fica no aviso sob o cursor.
     /// </summary>
     public static string Short(string status)
     {
-        if (!IsFailure(status)) return status;
+        if (!IsFailure(status) && !YouTubePace.IsPauseStatus(status)) return status;
         var end = status.IndexOf(". ", StringComparison.Ordinal);
         return (end < 0 ? status : status[..end]).TrimEnd('.');
     }

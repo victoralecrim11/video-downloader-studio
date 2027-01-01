@@ -3,8 +3,10 @@ using System.Globalization;
 
 namespace CourseDownloader.Core;
 
-public sealed class DownloadEngine(string executable, string ffmpeg, string? ytDlp = null)
+public sealed class DownloadEngine(string executable, string ffmpeg, string? ytDlp = null, YouTubePace? youTubePace = null)
 {
+    private readonly YouTubePace pace = youTubePace ?? YouTubePace.Shared;
+
     public async Task<string> DownloadAsync(Lesson lesson, string directory, CancellationToken token,
         IProgress<DownloadTelemetry>? progress = null, string? maxSpeed = null, OutputFormat format = OutputFormat.Mp4,
         LiveRecordingControl? live = null, int connections = DownloadConnections.Safe)
@@ -35,7 +37,8 @@ public sealed class DownloadEngine(string executable, string ffmpeg, string? ytD
         if (ExistingVideos.IsUsable(target)) return "Já existe (ignorado)";
         if (File.Exists(target)) throw new IOException("O arquivo de destino está vazio. Remova-o manualmente antes de tentar novamente.");
         var work = DownloadWorkspace.Create(directory, lesson);
-        if (live != null && kind is MediaKind.Hls or MediaKind.YouTube or MediaKind.Dash or MediaKind.Page &&
+        // YouTube: o próprio download pula as lives (--match-filters), sem gastar uma consulta a mais em cada vídeo.
+        if (live != null && kind is MediaKind.Hls or MediaKind.Dash or MediaKind.Page &&
             await LiveStreams.IsLiveAsync(kind, lesson.Url, ytDlp, token, headers).ConfigureAwait(false))
         {
             // DASH VOD usa FFmpeg; a live DASH (MPD dinâmico) é gravada pelo N_m3u8DL-RE, como a HLS.
@@ -68,6 +71,7 @@ public sealed class DownloadEngine(string executable, string ffmpeg, string? ytD
                 "--thread-count",parallel.ToString(CultureInfo.InvariantCulture)],
             MediaKind.YouTube=>["--ignore-config","--no-plugin-dirs","--no-playlist","--no-cache-dir",
                 "--no-overwrites","--ffmpeg-location",ffmpeg,"--newline",.. DownloadConnections.YtDlpArguments,.. RequestHeaders.YtDlpArguments(headers),
+                "--sleep-requests","0.75",.. live!=null?new[]{"--match-filters","!is_live"}:[],
                 .. youtubeAudio ? new[]{"-f","ba[ext=m4a]/ba[acodec^=mp4a]"} :
                     ["-f","bv[ext=mp4][vcodec^=avc1]+ba[ext=m4a]/b[ext=mp4][vcodec^=avc1]","--merge-output-format","mp4"],
                 "-o",output.Replace("%","%%"),"--",MediaSources.YouTubeUrl(lesson.Url,false)],
@@ -110,7 +114,29 @@ public sealed class DownloadEngine(string executable, string ffmpeg, string? ytD
             token.ThrowIfCancellationRequested();
             return (process.ExitCode, failures, received);
         }
-        var (exitCode, failures, received) = await RunAsync(connections).ConfigureAwait(false);
+        int exitCode; DownloadFailures failures; bool received;
+        while (true)
+        {
+            var waited = false;
+            using var turn = kind != MediaKind.YouTube ? null : await pace.EnterAsync(until =>
+            {
+                waited = true;
+                progress?.Report(DownloadTelemetry.Paused(YouTubePace.PauseStatus(until)));
+            }, token).ConfigureAwait(false);
+            if (waited) progress?.Report(DownloadTelemetry.Starting);
+            (exitCode, failures, received) = await RunAsync(connections).ConfigureAwait(false);
+            if (turn == null) break;
+            if (Produced(exitCode, output)) { turn.Accepted(); break; }
+            if (live != null && exitCode == 0 && await LiveStreams.IsLiveAsync(kind, lesson.Url, ytDlp, token, headers).ConfigureAwait(false))
+            {
+                // A gravação pode durar horas: os outros vídeos não esperam por ela.
+                turn.Accepted(); turn.Dispose();
+                return await RecordLiveAsync(kind, motor, lesson, directory, work, stem, target, format, live, token, progress, headers).ConfigureAwait(false);
+            }
+            if (!failures.IsYouTubeLimit) break;
+            // A recusa é da rede, não do vídeo: ele volta para a espera e a fila inteira aguarda junto.
+            turn.Refused();
+        }
         // Servidor que recusou tantas conexões no meio do download: continua de onde parou com o número antigo.
         if (kind == MediaKind.Hls && connections > DownloadConnections.Safe && received && !Produced(exitCode, output)
             && failures.Explain(headers != null)?.Status is not (404 or 410))

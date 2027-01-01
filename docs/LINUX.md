@@ -121,6 +121,10 @@ O seletor oferece 1, 2, 3, 4, 6, 8, 16, Ilimitado e Personalizado (qualquer inte
 
 Cada aula HLS usa até 16 conexões ao mesmo tempo com 1 ou 2 downloads simultâneos, e menos conforme o número sobe (mínimo 4, cerca de 32 no total por janela). Se o servidor recusar tantas conexões no meio da aula, o Studio continua com 4 a partir do que já baixou.
 
+### Pausa do YouTube
+
+Muitos pedidos seguidos fazem o YouTube recusar a rede inteira por um tempo, com o pedido de confirmar que não é um robô. Para evitar isso, os vídeos do YouTube começam com 6 segundos de intervalo, somando todas as janelas. Se a recusa acontecer, as aulas mostram **Pausado até HH:mm** e a fila continua sozinha depois de 15, 30 e 60 minutos, testando um vídeo por vez. Se o YouTube recusar depois das três esperas, os vídeos que faltam falham com o motivo; clique em Baixar mais tarde para baixar só eles. O Studio não usa cookies nem a sua conta nesses downloads.
+
 ### Várias pastas ao mesmo tempo
 
 Clique em **Nova janela**, no cabeçalho, para baixar outro curso em outra pasta enquanto a janela atual continua baixando. Cada janela tem lista, pasta de destino, fila, pausa e cancelamento próprios, e o título mostra a pasta escolhida. O limite de downloads simultâneos vale para cada janela: duas janelas com limite 2 baixam até 4 aulas ao mesmo tempo.
