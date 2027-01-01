@@ -591,8 +591,7 @@ public sealed partial class StudioWindow : Window
         bottom.SizeChanged+=(_,_)=>ResizeLibrarySettings();
         var youtubeImport=youtubeImportPanel=new YouTubeImportPanel(this,async manifest=>{
             if(operation!=null){status.Text="Finalize a operação atual antes de importar.";return false;}
-            if(rows.Count>0&&!await ConfirmYouTubeImport())return false;
-            SetManifest(manifest);mainTabs!.SelectedIndex=0;return true;
+            return ImportList(manifest,await AskListImport(manifest));
         },youtube.DownloadPlaylistCatalog,()=>youtube.DownloadCatalogChannel,youtube.InspectOwnedPlaylist);
         var tabs = new TabControl { Margin=new Thickness(14,0,14,0), ItemsSource = primary!=null ? new[] {
             new TabItem { Header = "Biblioteca e Downloads", Content = library },
@@ -913,13 +912,16 @@ public sealed partial class StudioWindow : Window
         var found=result.Manifest.Aulas;
         var lessons=MediaDetection.NewLessons(rows.Select(r=>r.Lesson).ToList(),found,result.NumberModules,result.CourseModules);
         if(rows.Count==0)SetManifest(NewList(result.Manifest with{Aulas=lessons}));
-        else if(lessons.Count>0)
-        {
-            localLibraryLoaded=false; // a tabela agora tem o que baixar: trocar de pasta não pode esvaziá-la
-            foreach(var lesson in lessons)rows.Add(new(lesson));
-            Refresh();if(!Program.VerifyUi)ScanDestination();
-        }
+        else AppendLessons(lessons);
         status.Text=MediaDetection.Summary(lessons.Count,found.Count-lessons.Count,result.Expires,result.BestOnly);
+    }
+    /// <summary>Entram no fim da tabela; o que já estava nela continua.</summary>
+    private void AppendLessons(List<Lesson> lessons)
+    {
+        if(lessons.Count==0)return;
+        localLibraryLoaded=false; // a tabela agora tem o que baixar: trocar de pasta não pode esvaziá-la
+        foreach(var lesson in lessons)rows.Add(new(lesson,lesson.ArquivoLocal));
+        Refresh();if(!Program.VerifyUi)ScanDestination();
     }
     private async Task BuildFromTracks()
     {
@@ -1210,8 +1212,7 @@ public sealed partial class StudioWindow : Window
     private async Task ImportInbox()
     {
         var manifest=inboxPending;var item=inboxMessage;if(manifest==null)return;
-        if(rows.Count>0&&!await ConfirmYouTubeImport())return;
-        SetManifest(manifest);mainTabs!.SelectedIndex=0;
+        if(!ImportList(manifest,await AskListImport(manifest)))return;
         if(item!=null)NativeInbox.Remove(item);
         ShowInbox(null,null);inboxWindow?.Close();
     }
@@ -1288,17 +1289,23 @@ public sealed partial class StudioWindow : Window
         if(inboxRemove!=null)inboxRemove.IsEnabled=!value&&inboxMessage!=null;
         cancel.IsEnabled=value;pause.IsEnabled=value&&gates.Count>0;resume.IsEnabled=value&&gates.Count>0;stopLive.IsEnabled=value&&gates.Count>0;
     }
-    private Task<bool> ConfirmYouTubeImport()
+    private async Task<ListImportChoice> AskListImport(CourseManifest manifest)
     {
-        var yes=new Button{Content="Substituir lista",MinWidth=120};
-        var no=new Button{Content="Cancelar",IsDefault=true,IsCancel=true};
-        var dialog=new Window{Title="Importar vídeos",Width=440,SizeToContent=SizeToContent.Height,
-            WindowStartupLocation=WindowStartupLocation.CenterOwner,
-            Content=new StackPanel{Margin=new Thickness(20),Spacing=12,Children={
-                new TextBlock{Text="Substituir a lista atual da biblioteca? Os arquivos locais não serão removidos.",TextWrapping=Avalonia.Media.TextWrapping.Wrap},
-                new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Spacing=10,Children={no,yes}}}}};
-        yes.Click+=(_,_)=>dialog.Close(true);no.Click+=(_,_)=>dialog.Close(false);
-        WindowResize.EnableNotice(dialog);return dialog.ShowDialog<bool>(inboxWindow??this);
+        if(rows.Count==0)return ListImportChoice.Replace;
+        var dialog=new ListImportDialog(rows.Count,manifest.Aulas.Count,ListImport.ToAdd(rows.Select(r=>r.Lesson).ToList(),manifest).Count);
+        await dialog.ShowDialog(inboxWindow??this);return dialog.Choice;
+    }
+    private bool ImportList(CourseManifest manifest,ListImportChoice choice)
+    {
+        if(choice==ListImportChoice.Cancel)return false;
+        if(choice==ListImportChoice.Replace)SetManifest(ListImport.WithoutRepeated(manifest));
+        else
+        {
+            var lessons=ListImport.ToAdd(rows.Select(r=>r.Lesson).ToList(),manifest);
+            AppendLessons(lessons);
+            status.Text=MediaDetection.Summary(lessons.Count,manifest.Aulas.Count-lessons.Count,null);
+        }
+        mainTabs!.SelectedIndex=0;return true;
     }
     private int? DownloadLimit() => concurrency.SelectedItem is string value
         ? value == "Ilimitado" ? null : value=="Personalizado" ? decimal.ToInt32(customConcurrency.Value??2) : int.Parse(value,System.Globalization.CultureInfo.InvariantCulture)
@@ -1621,6 +1628,15 @@ public sealed partial class StudioWindow : Window
             AddDetected(Found("b","c"));
             Require(rows.Select(r=>(r.Order,r.Title)).SequenceEqual([(1,"a"),(2,"b"),(3,"c")])&&!localLibraryLoaded,"appended");
             Require(status.Text=="1 vídeo adicionado à tabela. 1 já estava nela.","summary: "+status.Text);
+            CourseManifest Playlist(params string[] ids)=>new("Playlist",null,ids.Select((id,i)=>new Lesson(i+1,"v"+id,$"https://www.youtube.com/watch?v=abcdefghij{id}")).ToList());
+            localLibraryLoaded=true;course.Text="Minha lista";var tab=mainTabs!.SelectedIndex;
+            Require(!ImportList(Playlist("1"),ListImportChoice.Cancel)&&rows.Count==3,"canceled import changed the table");
+            Require(ImportList(Playlist("1","2"),ListImportChoice.Add)&&ImportList(Playlist("2","3","3"),ListImportChoice.Add),"playlist refused");
+            Require(rows.Select(r=>(r.Order,r.Title)).SequenceEqual([(1,"a"),(2,"b"),(3,"c"),(4,"v1"),(5,"v2"),(6,"v3")])&&!localLibraryLoaded&&course.Text=="Minha lista","playlist replaced the table");
+            Require(status.Text=="1 vídeo adicionado à tabela. 2 já estavam nela.","playlist summary: "+status.Text);
+            Require(ImportList(Playlist("4","4"),ListImportChoice.Replace)&&rows.Count==1&&course.Text=="Playlist","playlist did not replace the table");
+            Require(mainTabs.SelectedIndex==0,"library not shown after importing");mainTabs.SelectedIndex=tab;
+            ListImportDialog.Verify(this);
             _=DetectVideos();var dialog=detectDialog;_=DetectVideos();_=CaptureCourse();
             Require(dialog!=null&&detectDialog==dialog&&captureDialog==null,"a second window opened");
             dialog!.Close();Avalonia.Threading.Dispatcher.UIThread.RunJobs();

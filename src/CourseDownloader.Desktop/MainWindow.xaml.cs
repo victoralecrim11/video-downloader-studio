@@ -366,8 +366,36 @@ public partial class MainWindow : Window
     private bool ImportReceived(Window owner, CourseManifest manifest)
     {
         if (cancellation != null) { MessageBox.Show(owner, "Aguarde o término dos downloads."); return false; }
-        if (rows.Count > 0 && MessageBox.Show(owner, $"Substituir a lista atual por {manifest.Aulas.Count} aulas de {manifest.Curso}? Nenhum vídeo será excluído.", "Importar lista", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return false;
-        LoadManifest(manifest); StudioTabs.SelectedIndex = 0; return true;
+        var choice = ListImportChoice.Replace;
+        if (rows.Count > 0)
+        {
+            CommitTable();
+            var dialog = new ListImportWindow(rows.Count, manifest.Aulas.Count, ListImport.ToAdd(rows.Select(r => r.ToLesson()).ToList(), manifest).Count) { Owner = owner };
+            dialog.ShowDialog(); choice = dialog.Choice;
+        }
+        return ImportList(manifest, choice);
+    }
+    private bool ImportList(CourseManifest manifest, ListImportChoice choice)
+    {
+        if (choice == ListImportChoice.Cancel) return false;
+        if (choice == ListImportChoice.Replace) LoadManifest(ListImport.WithoutRepeated(manifest));
+        else
+        {
+            CommitTable();
+            var lessons = ListImport.ToAdd(rows.Select(r => r.ToLesson()).ToList(), manifest);
+            AppendLessons(lessons);
+            Summary.Text = MediaDetection.Summary(lessons.Count, manifest.Aulas.Count - lessons.Count, null);
+        }
+        StudioTabs.SelectedIndex = 0; return true;
+    }
+    private void CommitTable() { LessonGrid.CommitEdit(System.Windows.Controls.DataGridEditingUnit.Cell, true); LessonGrid.CommitEdit(System.Windows.Controls.DataGridEditingUnit.Row, true); }
+    /// <summary>Entram no fim da tabela; o que já estava nela continua.</summary>
+    private void AppendLessons(List<Lesson> lessons)
+    {
+        if (lessons.Count == 0) return;
+        localLibraryLoaded = false; // a tabela agora tem o que baixar: trocar de pasta não pode esvaziá-la
+        foreach (var lesson in lessons) rows.Add(new(lesson) { LocalPath = lesson.ArquivoLocal });
+        FitColumns(); ScanExisting();
     }
     private void SetUpExtraWindow(MainWindow source)
     {
@@ -763,16 +791,11 @@ public partial class MainWindow : Window
     private void AddDetected(CaptureResult result)
     {
         if (cancellation != null) { Summary.Text = "Vídeos descartados: há downloads em andamento. Detecte de novo quando terminarem."; return; }
-        LessonGrid.CommitEdit(System.Windows.Controls.DataGridEditingUnit.Cell, true); LessonGrid.CommitEdit(System.Windows.Controls.DataGridEditingUnit.Row, true);
+        CommitTable();
         var found = result.Manifest.Aulas;
         var lessons = MediaDetection.NewLessons(rows.Select(r => r.ToLesson()).ToList(), found, result.NumberModules, result.CourseModules);
         if (rows.Count == 0) LoadManifest(NewList(result.Manifest with { Aulas = lessons }));
-        else if (lessons.Count > 0)
-        {
-            localLibraryLoaded = false; // a tabela agora tem o que baixar: trocar de pasta não pode esvaziá-la
-            foreach (var lesson in lessons) rows.Add(new(lesson));
-            FitColumns(); ScanExisting();
-        }
+        else AppendLessons(lessons);
         Summary.Text = MediaDetection.Summary(lessons.Count, found.Count - lessons.Count, result.Expires, result.BestOnly);
     }
     private void TracksClick(object sender, RoutedEventArgs e) => Try(() =>
@@ -962,6 +985,15 @@ public partial class MainWindow : Window
             AddDetected(Found("b", "c"));
             Require(rows.Select(r => (r.Ordem, r.Titulo)).SequenceEqual([(1, "a"), (2, "b"), (3, "c")]) && !localLibraryLoaded, "appended");
             Require(Summary.Text == "1 vídeo adicionado à tabela. 1 já estava nela.", "summary: " + Summary.Text);
+            CourseManifest Playlist(params string[] ids) => new("Playlist", null, ids.Select((id, i) => new Lesson(i + 1, "v" + id, $"https://www.youtube.com/watch?v=abcdefghij{id}")).ToList());
+            localLibraryLoaded = true; CourseName.Text = "Minha lista"; var tab = StudioTabs.SelectedIndex;
+            Require(!ImportList(Playlist("1"), ListImportChoice.Cancel) && rows.Count == 3, "canceled import changed the table");
+            Require(ImportList(Playlist("1", "2"), ListImportChoice.Add) && ImportList(Playlist("2", "3", "3"), ListImportChoice.Add), "playlist refused");
+            Require(rows.Select(r => (r.Ordem, r.Titulo)).SequenceEqual([(1, "a"), (2, "b"), (3, "c"), (4, "v1"), (5, "v2"), (6, "v3")]) && !localLibraryLoaded && CourseName.Text == "Minha lista", "playlist replaced the table");
+            Require(Summary.Text == "1 vídeo adicionado à tabela. 2 já estavam nela.", "playlist summary: " + Summary.Text);
+            Require(ImportList(Playlist("4", "4"), ListImportChoice.Replace) && rows.Count == 1 && CourseName.Text == "Playlist", "playlist did not replace the table");
+            Require(StudioTabs.SelectedIndex == 0, "library not shown after importing"); StudioTabs.SelectedIndex = tab;
+            ListImportWindow.Verify(this);
             DetectClick(this, new RoutedEventArgs()); var open = detectWindow;
             DetectClick(this, new RoutedEventArgs()); CaptureClick(this, new RoutedEventArgs());
             Require(open != null && detectWindow == open && captureWindow == null, "a second window opened");
