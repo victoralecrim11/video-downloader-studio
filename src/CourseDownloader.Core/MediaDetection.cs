@@ -194,9 +194,7 @@ public static class MediaDetection
     /// <param name="courseModules">Módulos do curso, na ordem: o número de cada um é a posição dele, mesmo que você só adicione algumas aulas.</param>
     public static List<Lesson> NewLessons(IReadOnlyList<Lesson> table, IReadOnlyList<Lesson> found, bool numberModules = false, IReadOnlyList<string>? courseModules = null)
     {
-        var known = table.Select(a => a.Url).ToHashSet(StringComparer.Ordinal);
-        var next = table.Count == 0 ? 1 : table.Max(a => a.Ordem) + 1;
-        var lessons = found.Where(a => known.Add(a.Url)).Select((a, i) => a with { Ordem = next + i }).ToList();
+        var lessons = ListImport.NewLessons(table, found);
         return numberModules ? CourseManifest.NumberModules(lessons, table, courseModules) : lessons;
     }
 

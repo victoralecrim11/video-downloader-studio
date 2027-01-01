@@ -74,6 +74,7 @@ SCREENS = [
     ("Pasta renomeada sem explicação", "missing folder not explained", "missing folder not explained"),
     ("Tabela perdida ao renomear a pasta", "table lost when the folder was renamed", "table lost when the folder was renamed"),
     ("Nome do curso anterior ao limpar a tabela", "cleared table kept the course name", "cleared table kept the course name"),
+    ("Playlist consultada só podia substituir a lista", "playlist replaced the table", "playlist replaced the table"),
     ("Nome do curso sem acentos", "Course name lost accents", "Course name lost accents"),
     ("Nome do curso anterior em lista nova", "previous course name used for a new list", "previous course name used for a new list"),
     ("Fila do YouTube com vídeos da pasta anterior", "old videos stayed", "old videos stayed"),
