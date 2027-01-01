@@ -1033,6 +1033,8 @@ public sealed partial class StudioWindow : Window
                     if(match?.Exact==true)row.LocalPath=match.Path;else if(row.LocalPath!=null&&!ExistingVideos.IsUsable(row.LocalPath))row.LocalPath=null;
                     var local=match?.Exact==true;
                     if(!local&&united.ContainsKey(row.Order)){row.Update(UnitedDownloads.UnitedStatus,100);continue;}
+                    // Como no Windows: sem arquivo, o motivo de uma falha continua na tabela até a próxima tentativa.
+                    if(match==null&&(FailureReport.IsFailure(row.State)||row.State=="Cancelado"))continue;
                     row.Update(local?"Local":match!=null?"Possível existente":"Aguardando",local?100:0);
                 }
                 status.Text=$"{rows.Count} aulas na lista; {rows.Count(r=>r.State=="Local")} MP4 correspondentes. Lista importada preservada.";
@@ -1320,6 +1322,15 @@ public sealed partial class StudioWindow : Window
         WindowResize.EnableNotice(dialog);return dialog.ShowDialog<bool>(this);
     }
 
+    private const string AuthorizationMissing="Nenhum vídeo começou a baixar. Se você tem autorização para baixar este conteúdo, marque a caixa \"Tenho autorização para baixar este conteúdo\", abaixo da tabela, e clique em Baixar de novo.";
+    private Func<string,string,Task>? showNotice; // nas verificações, responde no lugar da janela
+    private Task ShowNotice(string title,string message)
+    {
+        var ok=new Button{Content="Entendi",IsDefault=true,IsCancel=true,MinWidth=110,HorizontalAlignment=HorizontalAlignment.Right};
+        var notice=new Window{Title=title,Width=470,SizeToContent=SizeToContent.Height,WindowStartupLocation=WindowStartupLocation.CenterOwner,
+            Content=new StackPanel{Margin=new Thickness(20),Spacing=16,Children={Help(message),ok}}};
+        ok.Click+=(_,_)=>notice.Close();WindowResize.EnableNotice(notice);return notice.ShowDialog(this);
+    }
     private async Task StartDownloads()
     {
         if(rows.Count>0&&rows.All(r=>Available(r,Root())&&!UnitedDownloads.IsTemporary(r.LocalPath)))
@@ -1327,7 +1338,7 @@ public sealed partial class StudioWindow : Window
             if(OutputMode!=CompilationMode.Separate){await CompileLocal();return;}
             status.Text="Todos os vídeos já estão disponíveis localmente.";return;
         }
-        if(authorized.IsChecked!=true){status.Text="Confirme a autorização antes de baixar.";return;}
+        if(authorized.IsChecked!=true){status.Text="Confirme a autorização antes de baixar.";await (showNotice??ShowNotice)("Download não iniciado",AuthorizationMissing);authorized.Focus();return;}
         if(rows.Any(r=>string.IsNullOrWhiteSpace(r.Lesson.Url))){status.Text="Use uma lista de links para baixar; MP4 locais podem ser compilados separadamente.";return;}
         var limit=DownloadLimit();
         if((limit is null||limit>8)&&!await ConfirmHighConcurrency())return;
@@ -1973,6 +1984,14 @@ public sealed partial class StudioWindow : Window
         Go("Em módulos");Require(rows.Count==0&&direct.IsChecked==false,"subfolders loaded without asking");
         Import("Um","Dois","Três");Go("Vazia");
         Require(rows.Count==3&&course.Text=="Curso A"&&direct.IsChecked==true&&authorized.IsChecked==false,"list with a pending lesson must follow the new folder");
+        // Verificar a pasta (sair de um campo já faz isso) não pode esconder por que o download não andou.
+        Import("Um","Dois","Três");rows[2].Update(FailureReport.Status(new IOException("Motivo sintético.")),40);ScanDestination();
+        Require(FailureReport.IsFailure(rows[2].State)&&rows[0].State=="Local","failure reason lost after checking the folder");
+        Video("Curso A/003 - Três.mp4");ScanDestination();Require(rows[2].State=="Local","downloaded file still shown as a failure");
+        File.Delete(Path.Combine(folder,"Curso A","003 - Três.mp4"));ScanDestination();
+        string? notice=null;showNotice=(_,message)=>{notice=message;return Task.CompletedTask;};
+        try{authorized.IsChecked=false;Require(StartDownloads().IsCompleted&&notice==AuthorizationMissing&&operation==null&&rows[2].State=="Aguardando","download without authorization not explained");}
+        finally{showNotice=null;}
         // Pasta renomeada fora do Studio: o aviso pede a nova, e a tabela continua com links e módulos.
         Import("Um","Dois");foreach(var row in rows)row.Edit(row.Lesson with{Modulo="Módulo 1"});
         var renamed=Path.Combine(folder,"Curso renomeado");Directory.Move(Path.Combine(folder,"Curso A"),renamed);

@@ -91,6 +91,8 @@ SCREENS = [
     ("Falhas sem motivo no total", "Failure notice missing in the download totals.", "Failure notice missing in the download totals."),
     ("Módulos do curso sem aviso na detecção", "missing modules warning", "missing modules warning"),
     ("Motivo da falha cortado na tabela", "Failure reason cut in the table", "Failure reason cut in the table"),
+    ("Falhas voltavam para Aguardando ao verificar a pasta", "failure reason lost after checking the folder", "failure reason lost after checking the folder"),
+    ("Baixar sem autorização não avisava no Linux", "Confirme as autorizações antes de iniciar.", "download without authorization not explained"),
 ]
 
 CAPTURE = [
