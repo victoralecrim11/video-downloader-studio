@@ -42,6 +42,11 @@ public static class LocalLibrary
             foreach (var found in Folders(child, module ?? Path.GetFileName(child), depth - 1)) yield return found;
     }
 
+    /// <summary>Arquivos prontos da pasta do curso e das subpastas, sem as pastas de trabalho.</summary>
+    internal static List<string> Files(string folder, string extension) => !Directory.Exists(folder) ? [] : Folders(folder, null, MaxDepth)
+        .SelectMany(dir => Entries(dir.Path, dir.Path == folder, Directory.EnumerateFiles))
+        .Where(p => string.Equals(Path.GetExtension(p), extension, StringComparison.OrdinalIgnoreCase) && ExistingVideos.IsUsable(p)).ToList();
+
     /// <summary>Sem ocultos, pastas de trabalho (".aulas", ".compilados") nem links. Só a pasta escolhida acusa falta de permissão; uma subpasta bloqueada é pulada.</summary>
     private static IEnumerable<string> Entries(string folder, bool root, Func<string, string, EnumerationOptions, IEnumerable<string>> list) =>
         list(folder, "*", new EnumerationOptions { IgnoreInaccessible = !root, AttributesToSkip = FileAttributes.ReparsePoint | FileAttributes.Hidden })

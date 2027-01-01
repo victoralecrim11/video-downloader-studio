@@ -49,6 +49,57 @@ public static class ExistingVideos
         return string.Equals(Path.GetFileName(candidate), CourseManifest.FileStem(lesson with { Titulo = title }) + extension, StringComparison.OrdinalIgnoreCase) ? new(candidate, false, title) : null;
     }
 
+    /// <summary>Vídeos da lista que já foram baixados com outro número ou nome, para não baixar de novo. Devolve o arquivo de cada aula de
+    /// <paramref name="missing"/>, na mesma ordem, ou null para a que falta baixar.
+    /// Vale o link com que o Studio baixou o arquivo, em qualquer subpasta do curso; sem essa prova, só o mesmo título completo na pasta da
+    /// aula. Número igual com outro título é outro vídeo: várias playlists na mesma pasta começam todas do 001.</summary>
+    /// <param name="missing">Aulas sem arquivo com o nome esperado (<see cref="Find"/> exato).</param>
+    /// <param name="savedLink">Link guardado de um arquivo baixado pelo Studio, ou null.</param>
+    public static string?[] FindDownloaded(string root, CourseManifest manifest, IReadOnlyList<Lesson> missing, Func<string, string?> savedLink,
+        bool direct = false, string extension = ".mp4", IReadOnlySet<string>? owned = null)
+    {
+        var found = new string?[missing.Count];
+        if (missing.Count == 0) return found;
+        var taken = new HashSet<string>(owned ?? new HashSet<string>(), PathComparer);
+        var waiting = missing.Select(a => a.Ordem).ToHashSet();
+        // O arquivo com o nome exato de outra aula da tabela é dela.
+        foreach (var lesson in manifest.Aulas.Where(a => !waiting.Contains(a.Ordem))) taken.Add(Locate(root, manifest, lesson, direct, extension));
+        var files = LocalLibrary.Files(manifest.CourseDirectory(root, direct), extension).Where(p => !taken.Contains(p))
+            .Select(p => (Path: p, Link: LinkKey(savedLink(p)))).ToList();
+        if (files.Count == 0) return found;
+
+        var links = files.Where(f => f.Link != null).GroupBy(f => f.Link!, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First().Path, StringComparer.Ordinal);
+        for (var i = 0; i < missing.Count; i++)
+            if (LinkKey(missing[i].Url) is { } link && links.Remove(link, out var path)) { found[i] = path; taken.Add(path); }
+
+        var repeated = manifest.Aulas.GroupBy(a => TitleKey(a.Titulo)).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet(StringComparer.Ordinal);
+        var titles = files.Where(f => !taken.Contains(f.Path))
+            .ToLookup(f => TitleKey(Regex.Replace(Path.GetFileNameWithoutExtension(f.Path), @"^\d+\s*-\s*", "")), StringComparer.Ordinal);
+        for (var i = 0; i < missing.Count; i++)
+        {
+            var title = TitleKey(missing[i].Titulo);
+            if (found[i] != null || !IsDistinctive(missing[i].Titulo) || repeated.Contains(title)) continue;
+            var folder = manifest.Destination(root, missing[i], direct);
+            var same = titles[title].Where(f => PathComparer.Equals(Path.GetDirectoryName(f.Path), Path.TrimEndingDirectorySeparator(folder))).ToList();
+            // No YouTube o ID não muda: link guardado diferente é outro vídeo com o mesmo título. Nos outros sites o link costuma ser temporário.
+            if (same.Count == 1 && !(same[0].Link is { } saved && MediaSources.IsYouTube(saved) && MediaSources.IsYouTube(missing[i].Url ?? ""))) found[i] = same[0].Path;
+        }
+        return found;
+    }
+
+    /// <summary>Aviso do fim da fila: quantos vídeos da lista não foram baixados de novo.</summary>
+    public static string SkippedNotice(int count) => count switch
+    {
+        <= 0 => "",
+        1 => "1 vídeo que você já tinha foi ignorado.",
+        _ => $"{count} vídeos que você já tinha foram ignorados."
+    };
+
+    private static string? LinkKey(string? url) => string.IsNullOrWhiteSpace(url) ? null : ListImport.Key(new Lesson(1, "", url));
+    private static string TitleKey(string title) => string.Concat(CourseManifest.SafeName(title).Normalize().Where(char.IsLetterOrDigit)).ToLowerInvariant();
+    /// <summary>"Aula 003" ou "Introdução" se repetem entre cursos; sem o link, não provam que é o mesmo vídeo.</summary>
+    private static bool IsDistinctive(string title) => Regex.Matches(title, @"\p{L}{2,}").Count >= 2 && TitleKey(title).Length >= 8;
+
     public static List<string> Candidates(string folder, int order, string extension = ".mp4")
     {
         if (!Directory.Exists(folder)) return [];

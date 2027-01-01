@@ -1031,27 +1031,35 @@ public sealed partial class StudioWindow : Window
             {
                 var manifest=Snapshot(true);
                 var united=UnitedDownloads.FindAny(manifest,selected,direct.IsChecked==true);
-                var owned=OwnedFiles();
+                // Arquivo em outra pasta continua ligado à aula: ao voltar para ela, o número no nome pode já não ser o mesmo.
+                foreach(var row in rows)if(row.LocalPath!=null&&!ExistingVideos.IsUsable(row.LocalPath))row.LocalPath=null;
+                LinkDownloaded(manifest,selected,direct.IsChecked==true);
                 foreach(var row in rows)
                 {
-                    if(Available(row,selected)){row.Update("Local",100);continue;}
-                    var match=ExistingVideos.Find(selected,manifest,row.Lesson,direct.IsChecked==true,DownloadExtension,owned);
-                    // Arquivo em outra pasta continua ligado à aula: ao voltar para ela, o número no nome pode já não ser o mesmo.
-                    if(match?.Exact==true)row.LocalPath=match.Path;else if(row.LocalPath!=null&&!ExistingVideos.IsUsable(row.LocalPath))row.LocalPath=null;
-                    var local=match?.Exact==true;
+                    var local=Available(row,selected);
                     if(!local&&united.ContainsKey(row.Order)){row.Update(UnitedDownloads.UnitedStatus,100);continue;}
                     // Como no Windows: sem arquivo, o motivo de uma falha continua na tabela até a próxima tentativa.
-                    if(match==null&&(FailureReport.IsFailure(row.State)||row.State=="Cancelado"))continue;
-                    row.Update(local?"Local":match!=null?"Possível existente":"Aguardando",local?100:0);
+                    if(!local&&(FailureReport.IsFailure(row.State)||row.State=="Cancelado"))continue;
+                    row.Update(local?"Local":"Aguardando",local?100:0);
                 }
                 status.Text=$"{rows.Count} aulas na lista; {rows.Count(r=>r.State=="Local")} MP4 correspondentes. Lista importada preservada.";
             }
-            existingSummary.Text=$"MP4 encontrados: {discovery.Videos.Count} | Correspondências exatas: {rows.Count(r=>r.State=="Local")} | Por ordem (confirmar): {rows.Count(r=>r.State=="Possível existente")}";
+            existingSummary.Text=$"MP4 encontrados: {discovery.Videos.Count} | Já baixados da lista: {rows.Count(r=>r.State=="Local")}";
             Refresh();SaveDestination();ScheduleTableSave();
         }
         catch(Exception ex) when(ex is IOException or FormatException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {status.Text="Não foi possível verificar a pasta: "+ex.Message;}
         finally{scanningDestination=false;}
+    }
+    /// <summary>Liga cada aula ao arquivo que ela já tem na pasta, mesmo com outro número ou nome, para não baixar de novo.</summary>
+    private void LinkDownloaded(CourseManifest manifest,string destination,bool isDirect)
+    {
+        var owned=OwnedFiles();
+        foreach(var row in rows.Where(r=>!Available(r,destination)))
+            if(ExistingVideos.Find(destination,manifest,row.Lesson,isDirect,DownloadExtension,owned) is {Exact:true} match)row.LocalPath=match.Path;
+        var missing=rows.Where(r=>!Available(r,destination)).ToList();
+        var found=ExistingVideos.FindDownloaded(destination,manifest,missing.Select(r=>r.Lesson).ToList(),history.Read,isDirect,DownloadExtension,OwnedFiles());
+        for(var i=0;i<found.Length;i++)if(found[i]!=null)missing[i].LocalPath=found[i];
     }
     private Func<string,Task<string?>>? askMovedFolder; // nas verificações, responde no lugar das janelas
     /// <summary>Pasta de destino que não existe mais: avisa e pede a nova. Falso quando a pessoa não escolhe.</summary>
@@ -1345,6 +1353,7 @@ public sealed partial class StudioWindow : Window
     }
     private async Task StartDownloads()
     {
+        if(rows.Count>0){LinkDownloaded(Snapshot(true),Root(),direct.IsChecked==true);foreach(var row in rows.Where(r=>Available(r,Root())))row.Update("Local",100);Refresh();}
         if(rows.Count>0&&rows.All(r=>Available(r,Root())&&!UnitedDownloads.IsTemporary(r.LocalPath)))
         {
             if(OutputMode!=CompilationMode.Separate){await CompileLocal();return;}
@@ -1381,12 +1390,11 @@ public sealed partial class StudioWindow : Window
         if(!temporary)ReleaseLessons(manifest,destination,isDirect);
         var united=temporary?UnitedDownloads.Find(manifest,destination,isDirect,mode):[];
         var retryCount=Math.Max(0,retries.SelectedIndex);
-        var owned=OwnedFiles();var linked=rows.Where(r=>Available(r,destination)).Select(r=>r.Order).ToHashSet();
-        var ambiguous=manifest.Aulas.Count(a=>!united.ContainsKey(a.Ordem)&&!linked.Contains(a.Ordem)&&ExistingVideos.Find(destination,manifest,a,isDirect,OutputFormats.Extension(format),owned) is {Exact:false});
-        if(ambiguous>0&&!await ConfirmAction("Vídeos existentes",$"{ambiguous} aula(s) têm possíveis correspondências. Deseja baixar mesmo assim?"))return;
+        var owned=OwnedFiles();
         var pending=rows.Where(r=>!united.ContainsKey(r.Order)&&!Available(r,destination)).ToArray();
         foreach(var row in pending)ExistingVideos.EnsureNotOwned(UnitedDownloads.Destination(manifest,destination,row.Lesson,isDirect,temporary),row.Lesson,owned,OutputFormats.Extension(format));
         foreach(var row in pending)gates[row]=new DownloadJobGate();
+        var skipped=ExistingVideos.SkippedNotice(rows.Count-pending.Length);
         int historyFailures=0;var connections=DownloadConnections.PerDownload(limit,pending.Length);
         operation=new();Busy(true);var token=operation.Token;
         try
@@ -1436,6 +1444,7 @@ public sealed partial class StudioWindow : Window
             if(!token.IsCancellationRequested&&mode!=CompilationMode.Separate)
                 result=rows.All(r=>united.ContainsKey(r.Order)||Available(r,destination))?await Compile(manifest,destination,isDirect,mode,height,token):UnitedDownloads.PendingNotice;
             status.Text=token.IsCancellationRequested?"Operação cancelada.":result;
+            if(mode==CompilationMode.Separate&&pending.Length>0&&skipped!="")status.Text+=" "+skipped;
             if(historyFailures>0)status.Text+=$" Histórico protegido indisponível para {historyFailures} aula(s).";
         }
         finally{foreach(var gate in gates.Values)gate.Dispose();gates.Clear();operation.Dispose();operation=null;Busy(false);Refresh();ScheduleTableSave();}
@@ -1976,6 +1985,12 @@ public sealed partial class StudioWindow : Window
             compilation.SelectedIndex=2;keepLessons.IsChecked=true;
             Wait(StartDownloads);
             Require(File.Exists(fixture.United("Curso - Curso completo"))&&Enumerable.Range(1,3).All(i=>File.Exists(fixture.Lesson(i))),"lessons should stay when asked: "+status.Text);
+            // Outra lista na mesma pasta: número igual não é o mesmo vídeo, e o link já baixado com outro nome não baixa de novo.
+            compilation.SelectedIndex=0;Directory.Delete(Path.GetDirectoryName(fixture.United("x"))!,true);
+            SetManifest(fixture.Manifest with{Aulas=[new(1,"Vídeo novo",fixture.Manifest.Aulas[0].Url+"?novo"),new(2,"Outro título",fixture.Manifest.Aulas[2].Url)]});ScanDestination();authorized.IsChecked=true;
+            Require(rows[0].State=="Aguardando"&&rows[1].State=="Local"&&rows[1].LocalPath==fixture.Lesson(3),"downloaded link not recognized: "+string.Join(" | ",rows.Select(r=>r.State)));
+            Wait(StartDownloads);
+            Require(File.Exists(Path.Combine(fixture.Course,"001 - Vídeo novo.mp4"))&&!File.Exists(Path.Combine(fixture.Course,"002 - Outro título.mp4"))&&status.Text!.Contains(ExistingVideos.SkippedNotice(1)),"only the missing video should be downloaded: "+status.Text);
         }
         finally
         {

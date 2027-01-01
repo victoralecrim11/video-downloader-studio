@@ -488,6 +488,7 @@ await EngineOutputTests.RunAsync(Check);
 await OutputFormatTests.RunAsync(Check);
 await SpeedTests.RunAsync(Check);
 await UploadTransferTests.RunAsync(Check);
+ExistingVideosTests.Run(Check);
 LessonOrderTests.Run(Check);
 WindowFitTests.Run(Check);
 await UnitedDownloadsTests.RunAsync(Check);
