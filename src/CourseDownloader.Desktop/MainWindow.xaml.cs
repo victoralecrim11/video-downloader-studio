@@ -1518,6 +1518,9 @@ public partial class MainWindow : Window
         Go("Em módulos"); Require(rows.Count == 0 && !Direct, "subfolders loaded without asking");
         Import("Um", "Dois", "Três"); Go("Vazia");
         Require(rows.Count == 3 && CourseName.Text == "Curso A" && Direct && Authorized.IsChecked == false, "list with a pending lesson must follow the new folder");
+        // Verificar a pasta não pode esconder por que o download não andou.
+        Import("Um", "Dois", "Três"); rows[2].Status = FailureReport.Status(new IOException("Motivo sintético.")); ScanExisting();
+        Require(FailureReport.IsFailure(rows[2].Status) && rows[0].PercentValue == 100, "failure reason lost after checking the folder");
         // Pasta renomeada fora do Studio: o aviso pede a nova, e a tabela continua com links e módulos.
         Import("Um", "Dois"); foreach (var row in rows) row.Modulo = "Módulo 1";
         var renamed = Path.Combine(folder, "Curso renomeado"); Directory.Move(Path.Combine(folder, "Curso A"), renamed);
