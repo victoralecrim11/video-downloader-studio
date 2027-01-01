@@ -94,6 +94,7 @@ SCREENS = [
     ("Módulos do curso sem aviso na detecção", "missing modules warning", "missing modules warning"),
     ("Motivo da falha cortado na tabela", "Failure reason cut in the table", "Failure reason cut in the table"),
     ("Falhas voltavam para Aguardando ao verificar a pasta", "failure reason lost after checking the folder", "failure reason lost after checking the folder"),
+    ("Aviso de possíveis correspondências por ter só o mesmo número", "only the missing video should be downloaded", "only the missing video should be downloaded"),
     ("Baixar sem autorização não avisava no Linux", "Confirme as autorizações antes de iniciar.", "download without authorization not explained"),
 ]
 

@@ -575,9 +575,10 @@ public partial class MainWindow : Window
                 folders.Add(manifest.Destination(root, null, Direct));
                 foreach (var lesson in manifest.Aulas) folders.Add(Path.GetDirectoryName(ExistingVideos.Locate(root, manifest, lesson, Direct, DownloadExtension))!);
             }
+            if (!string.IsNullOrWhiteSpace(manifest.Curso)) LinkDownloaded(manifest, root, Direct, DownloadExtension);
             var owned = OwnedFiles();
             var united = string.IsNullOrWhiteSpace(manifest.Curso) ? [] : UnitedDownloads.FindAny(manifest, root, Direct);
-            int files = folders.Sum(ExistingVideos.Count), exact = 0, possible = 0;
+            int files = folders.Sum(ExistingVideos.Count), exact = 0;
             foreach (var row in rows)
             {
                 if (row.LocalPath != null)
@@ -596,19 +597,13 @@ public partial class MainWindow : Window
                     row.ResetTelemetry(completed: true);
                 }
                 else if (united.ContainsKey(row.Ordem)) { row.Status = UnitedDownloads.UnitedStatus; row.ResetTelemetry(completed: true); }
-                else if (match != null)
-                {
-                    possible++;
-                    row.Status = "Possível existente";
-                    row.ResetTelemetry();
-                }
-                else if (DownloadStatus.IsCompleted(row.Status) || row.Status.StartsWith("Já existe") || row.Status == "Possível existente")
+                else if (DownloadStatus.IsCompleted(row.Status) || row.Status.StartsWith("Já existe"))
                 {
                     row.Status = "Na fila"; row.ResetTelemetry();
                 }
             }
             files = Math.Max(files, rows.Count(r => r.LocalPath != null && LocalLibrary.IsInside(root, r.LocalPath) && ExistingVideos.IsUsable(r.LocalPath)));
-            ExistingSummary.Text = $"MP4 encontrados: {files} | Correspondências exatas: {exact} | Por ordem (confirmar): {possible}";
+            ExistingSummary.Text = $"MP4 encontrados: {files} | Já baixados da lista: {exact}";
             if (rows.Count > 0) RefreshMetrics();
             UpdateSelectionLabel();
             SaveDestination();ScheduleTableSave();
@@ -618,6 +613,14 @@ public partial class MainWindow : Window
         finally{scanningDestination=false;}
     }
 
+    /// <summary>Liga cada aula ao arquivo que ela já tem na pasta com outro número ou nome, para não baixar de novo.</summary>
+    private void LinkDownloaded(CourseManifest manifest, string root, bool direct, string extension)
+    {
+        var owned = OwnedFiles();
+        var missing = rows.Where(r => !HasFile(r, root) && ExistingVideos.Find(root, manifest, r.ToLesson(), direct, extension, owned)?.Exact != true).ToList();
+        var found = ExistingVideos.FindDownloaded(root, manifest, missing.Select(r => r.ToLesson()).ToList(), history.Read, direct, extension, owned);
+        for (var i = 0; i < found.Length; i++) if (found[i] != null) missing[i].LocalPath = found[i];
+    }
     /// <summary>Outra pasta com o curso anterior já baixado na tabela: tira as aulas, o nome e a opção de pasta dele. Os arquivos ficam onde estão.</summary>
     private bool LeaveCourse(string root)
     {
@@ -1581,6 +1584,12 @@ public partial class MainWindow : Window
         OutputMode.SelectedIndex = 2; KeepLessons.IsChecked = true;
         Start();
         Require(File.Exists(fixture.United("Curso - Curso completo")) && Enumerable.Range(1, 3).All(i => File.Exists(fixture.Lesson(i))), "lessons should stay when asked.");
+        // Outra lista na mesma pasta: número igual não é o mesmo vídeo, e o link já baixado com outro nome não baixa de novo.
+        OutputMode.SelectedIndex = 0; Directory.Delete(Path.GetDirectoryName(fixture.United("x"))!, true);
+        LoadManifest(fixture.Manifest with { Aulas = [new(1, "Vídeo novo", fixture.Manifest.Aulas[0].Url + "?novo"), new(2, "Outro título", fixture.Manifest.Aulas[2].Url)] }); Authorized.IsChecked = true;
+        Require(rows[0].Status == "Na fila" && rows[1].PercentValue == 100 && rows[1].LocalPath == fixture.Lesson(3), "downloaded link not recognized.");
+        Start();
+        Require(File.Exists(Path.Combine(fixture.Course, "001 - Vídeo novo.mp4")) && !File.Exists(Path.Combine(fixture.Course, "002 - Outro título.mp4")) && Summary.Text.Contains(ExistingVideos.SkippedNotice(1)), "only the missing video should be downloaded.");
         OutputMode.SelectedIndex = 0; KeepLessons.IsChecked = false; rows.Clear();
     }
     // Fechar e reabrir (é o que a atualização faz) precisa trazer de volta aulas pendentes, edições e links.
@@ -1972,15 +1981,14 @@ public partial class MainWindow : Window
             var temporary = mode != CompilationMode.Separate && KeepLessons.IsChecked != true;
             if (!temporary) ReleaseLessons(manifest, root, direct);
             var united = temporary ? UnitedDownloads.Find(manifest, root, direct, mode) : [];
+            LinkDownloaded(manifest, root, direct, OutputFormats.Extension(format));
             var owned = OwnedFiles();
             // Depois de mudar a ordem, o arquivo da aula continua com o número antigo no nome: vale o caminho guardado.
             var linked = rows.Where(r => HasFile(r, root) && string.Equals(Path.GetExtension(r.LocalPath), OutputFormats.Extension(format), StringComparison.OrdinalIgnoreCase)).ToDictionary(r => r.Ordem, r => r.LocalPath!);
             var existing = manifest.Aulas.ToDictionary(a => a.Ordem, a => linked.TryGetValue(a.Ordem, out var path) ? new VideoMatch(path, true, a.Titulo)
                 : ExistingVideos.Find(root, manifest, a, direct, OutputFormats.Extension(format), owned));
             bool Done(int order) => existing[order]?.Exact == true || united.ContainsKey(order);
-            var ambiguous = existing.Count(m => m.Value is { Exact: false } && !united.ContainsKey(m.Key));
-            if (ambiguous > 0 && MessageBox.Show(this, $"{ambiguous} aulas têm um possível vídeo existente com nome diferente. Deseja baixar mesmo assim? Escolha Não para associar por ordem ou conferir os arquivos.",
-                "Vídeos existentes", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) { ScanExisting(); return; }
+            var skipped = ExistingVideos.SkippedNotice(existing.Keys.Count(Done));
             if (existing.Keys.All(Done))
             {
                 var remaining = PruneWorkspaces(manifest, root, direct); ScanExisting();
@@ -2098,6 +2106,7 @@ public partial class MainWindow : Window
             var remainingWorkspaces = PruneWorkspaces(manifest, root, direct);
             RefreshMetrics();
             AddSummary(WorkspaceNotice(remainingWorkspaces));
+            if (mode == CompilationMode.Separate && skipped != "") AddSummary(" | " + skipped);
             if (historyFailures > 0) AddSummary($" | {historyFailures} links não puderam ser salvos no histórico.");
             if (mode != CompilationMode.Separate && !token.IsCancellationRequested)
             {
