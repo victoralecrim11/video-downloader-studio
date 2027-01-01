@@ -42,7 +42,7 @@ A edição Linux tem as mesmas abas. As capturas das duas interfaces são gerada
 
 ## Instalação rápida
 
-A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.111 em 01/01/2027<!-- versao:fim -->). Cada release traz:
+A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.113 em 01/01/2027<!-- versao:fim -->). Cada release traz:
 
 | Asset | Para quem |
 | --- | --- |
@@ -66,6 +66,13 @@ Os motores externos FFmpeg e N_m3u8DL-RE (e o yt-dlp para YouTube e outros sites
 As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGELOG.md).
 
 <!-- novidades:inicio -->
+### 1.1.113 - 01/01/2027
+
+- Adiciona a porcentagem e o número de aulas concluídas na barra geral da biblioteca, no Windows e no Linux ([#131](https://github.com/victoralecrim11/video-downloader-studio/pull/131))
+- Melhora a barra geral no Windows, que agora avança durante cada download e não conta falhas como andamento ([#131](https://github.com/victoralecrim11/video-downloader-studio/pull/131))
+- Corrige o botão Baixar no Linux, que não deixava claro que faltava marcar a caixa de autorização ([#130](https://github.com/victoralecrim11/video-downloader-studio/pull/130))
+- Corrige as falhas de download que voltavam para "Aguardando" no Linux, escondendo o motivo ([#130](https://github.com/victoralecrim11/video-downloader-studio/pull/130))
+
 ### 1.1.111 - 01/01/2027
 
 - Adiciona a escolha entre adicionar à lista atual ou substituí-la ao enviar vídeos consultados para a biblioteca, descartando os links repetidos ([#129](https://github.com/victoralecrim11/video-downloader-studio/pull/129))
@@ -86,10 +93,6 @@ As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGE
 
 - Corrige a coluna Vídeo da janela Detectar vídeos de uma página, que podia encolher até esconder o nome da aula ([#124](https://github.com/victoralecrim11/video-downloader-studio/pull/124))
 - Corrige as outras tabelas do Studio, que agora mantêm uma largura mínima legível em cada coluna ([#124](https://github.com/victoralecrim11/video-downloader-studio/pull/124))
-
-### 1.1.105 - 31/12/2026
-
-- Corrige a tabela de aulas, que ficava branca e ilegível no Windows enquanto a janela "Montar JSON com vídeos baixados" estava aberta ([#123](https://github.com/victoralecrim11/video-downloader-studio/pull/123))
 <!-- novidades:fim -->
 
 ## Visualização das tabelas

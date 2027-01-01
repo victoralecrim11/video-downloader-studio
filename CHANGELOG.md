@@ -2,6 +2,13 @@
 
 Versões publicadas do Video Downloader Studio, da mais nova para a mais antiga. Depois de cada release, o workflow **Changelog e README** acrescenta a versão aqui e atualiza o README. Números que faltam na sequência não tiveram release própria: as mudanças saíram na versão seguinte.
 
+## 1.1.113 - 01/01/2027
+
+- Adiciona a porcentagem e o número de aulas concluídas na barra geral da biblioteca, no Windows e no Linux ([#131](https://github.com/victoralecrim11/video-downloader-studio/pull/131))
+- Melhora a barra geral no Windows, que agora avança durante cada download e não conta falhas como andamento ([#131](https://github.com/victoralecrim11/video-downloader-studio/pull/131))
+- Corrige o botão Baixar no Linux, que não deixava claro que faltava marcar a caixa de autorização ([#130](https://github.com/victoralecrim11/video-downloader-studio/pull/130))
+- Corrige as falhas de download que voltavam para "Aguardando" no Linux, escondendo o motivo ([#130](https://github.com/victoralecrim11/video-downloader-studio/pull/130))
+
 ## 1.1.111 - 01/01/2027
 
 - Adiciona a escolha entre adicionar à lista atual ou substituí-la ao enviar vídeos consultados para a biblioteca, descartando os links repetidos ([#129](https://github.com/victoralecrim11/video-downloader-studio/pull/129))
