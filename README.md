@@ -42,7 +42,7 @@ A edição Linux tem as mesmas abas. As capturas das duas interfaces são gerada
 
 ## Instalação rápida
 
-A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.113 em 01/01/2027<!-- versao:fim -->). Cada release traz:
+A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.114 em 01/01/2027<!-- versao:fim -->). Cada release traz:
 
 | Asset | Para quem |
 | --- | --- |
@@ -66,6 +66,11 @@ Os motores externos FFmpeg e N_m3u8DL-RE (e o yt-dlp para YouTube e outros sites
 As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGELOG.md).
 
 <!-- novidades:inicio -->
+### 1.1.114 - 01/01/2027
+
+- Melhora o botão Baixar: o Studio baixa só os vídeos que faltam e ignora os que já estão na pasta, mesmo com outro número ou nome ([#132](https://github.com/victoralecrim11/video-downloader-studio/pull/132))
+- Corrige o aviso de possíveis correspondências, que aparecia só porque outro vídeo da pasta tinha o mesmo número ([#132](https://github.com/victoralecrim11/video-downloader-studio/pull/132))
+
 ### 1.1.113 - 01/01/2027
 
 - Adiciona a porcentagem e o número de aulas concluídas na barra geral da biblioteca, no Windows e no Linux ([#131](https://github.com/victoralecrim11/video-downloader-studio/pull/131))
@@ -88,11 +93,6 @@ As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGE
 - Adiciona um filtro pela situação do arquivo (em dúvida, sem arquivo, com arquivo) em Montar JSON com vídeos já baixados. ([#126](https://github.com/victoralecrim11/video-downloader-studio/pull/126))
 - Corrige o texto cortado da quantidade de dúvidas de cada módulo. ([#126](https://github.com/victoralecrim11/video-downloader-studio/pull/126))
 - Detectar vídeos de uma página lê antes os módulos do curso, mostra quantas aulas cada um tem, atribui cada vídeo por essa lista e avisa quando a página não informa os módulos ([#125](https://github.com/victoralecrim11/video-downloader-studio/pull/125))
-
-### 1.1.106 - 31/12/2026
-
-- Corrige a coluna Vídeo da janela Detectar vídeos de uma página, que podia encolher até esconder o nome da aula ([#124](https://github.com/victoralecrim11/video-downloader-studio/pull/124))
-- Corrige as outras tabelas do Studio, que agora mantêm uma largura mínima legível em cada coluna ([#124](https://github.com/victoralecrim11/video-downloader-studio/pull/124))
 <!-- novidades:fim -->
 
 ## Visualização das tabelas
