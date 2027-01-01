@@ -12,7 +12,7 @@ internal static class ExistingVideosTests
             var links = new Dictionary<string, string>();
             string Video(string name, string? url = null)
             {
-                var path = Path.Combine(root, name);
+                var path = Path.Combine(root, name.Replace('/', Path.DirectorySeparatorChar));
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
                 File.WriteAllText(path, "vídeo");
                 if (url != null) links[path] = url;
