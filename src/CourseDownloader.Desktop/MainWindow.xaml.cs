@@ -448,7 +448,6 @@ public partial class MainWindow : Window
         foreach (var lesson in manifest.Aulas) rows.Add(new(lesson) { LocalPath = lesson.ArquivoLocal });
         FitColumns();
         Summary.Text = $"{rows.Count} aula(s) importada(s){CourseManifestText.DuplicatesRemoved(manifest)}. Confira títulos e ordem.";
-        Progress.Value = 0;
         ScanExisting();
     }
     private void FitColumns()
@@ -610,7 +609,7 @@ public partial class MainWindow : Window
             }
             files = Math.Max(files, rows.Count(r => r.LocalPath != null && LocalLibrary.IsInside(root, r.LocalPath) && ExistingVideos.IsUsable(r.LocalPath)));
             ExistingSummary.Text = $"MP4 encontrados: {files} | Correspondências exatas: {exact} | Por ordem (confirmar): {possible}";
-            if (rows.Count > 0) { Progress.Maximum = rows.Count; RefreshMetrics(); }
+            if (rows.Count > 0) RefreshMetrics();
             UpdateSelectionLabel();
             SaveDestination();ScheduleTableSave();
         }
@@ -653,7 +652,6 @@ public partial class MainWindow : Window
         tableNames = (CourseName.Text, ModuleName.Text);
         if (discovery.Direct)
             DirectDestination.IsChecked = true;
-        Progress.Maximum = rows.Count;
         LessonGrid.Items.Refresh();
         Summary.Text = $"{LocalLibrary.Summary(rows.Select(r => r.ToLesson()))}: lista local carregada. Confira a ordem antes de organizar.";
         ShowCounters();
@@ -1304,6 +1302,9 @@ public partial class MainWindow : Window
         rows[0].UpdateTelemetry(new DownloadTelemetry(42, 1048576, TimeSpan.FromSeconds(10)));
         Dispatcher.Invoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, new Action(() => { }));
         if (!bar.IsVisible) throw new InvalidOperationException("Progress bar hidden with a percentage.");
+        RefreshMetrics(); UpdateLayout();
+        if (Progress.Value != 21 || ProgressText.Text != "21% · 0 de 2 aulas concluídas" || ProgressText.ActualHeight <= 0 || ProgressBox.ActualHeight > Progress.ActualHeight)
+            throw new InvalidOperationException($"Overall progress without its figures: {ProgressText.Text} {ProgressBox.ActualHeight}/{Progress.ActualHeight}");
         if (FailureTip() != null) throw new InvalidOperationException("Failure notice shown without failures.");
         rows[1].Status = FailureReport.Status(DownloadFailures.ForStatus(403, false)); RefreshMetrics(); AddSummary(" | aviso"); UpdateLayout();
         var chips = Counters.Children.OfType<System.Windows.Controls.Border>().ToArray();
@@ -1885,8 +1886,8 @@ public partial class MainWindow : Window
         PauseButton.IsEnabled = ResumeButton.IsEnabled = StopLiveButton.IsEnabled = false;
         var clean = wholeList && KeepLessons.IsChecked != true;
         int removed = 0, left = 0, unverified = 0;
-        var (maximum, value, compiling) = (Progress.Maximum, Progress.Value, true);
-        Progress.IsIndeterminate = true;
+        var compiling = true;
+        ShowTotal(OverallProgress.Joining(null)); Progress.IsIndeterminate = true;
         try
         {
             for (int i = 0; i < jobs.Count; i++)
@@ -1898,7 +1899,7 @@ public partial class MainWindow : Window
                     Summary.Text = prefix + s.Message;
                     ShowCounters(s.Metrics);
                     Progress.IsIndeterminate = s.Percent == null;
-                    if (s.Percent is { } percent) { Progress.Maximum = 100; Progress.Value = percent; }
+                    ShowTotal(OverallProgress.Joining(s.Percent));
                 });
                 await VideoCompiler.CompileAsync(ffmpeg,jobs[i],height,token,progress);
                 if (!clean) continue;
@@ -1921,7 +1922,7 @@ public partial class MainWindow : Window
         finally
         {
             compiling = false;
-            Progress.IsIndeterminate = false; Progress.Maximum = maximum; Progress.Value = value;
+            Progress.IsIndeterminate = false;
             ShowCounters();
         }
     }
@@ -2021,8 +2022,6 @@ public partial class MainWindow : Window
             foreach (var lesson in manifest.Aulas) gates.Add(lesson.Ordem, new());
             SetBusy(true);
             ShowDetails.IsChecked = true;
-            Progress.Maximum = manifest.Aulas.Count;
-            Progress.Value = 0;
             foreach (var row in rows) { var found = Done(row.Ordem); row.Status = !found ? "Na fila" : existing[row.Ordem]?.Exact == true ? "Já existe (ignorado)" : UnitedDownloads.UnitedStatus; row.ResetTelemetry(completed: found); }
             RefreshMetrics();
             await DownloadQueue.RunAsync(manifest.Aulas.Where(a => !Done(a.Ordem)), limit.HasValue ? Math.Min(limit.Value, manifest.Aulas.Count) : null, async (lesson, slots, global) =>
@@ -2126,7 +2125,6 @@ public partial class MainWindow : Window
     private string? FailureTip() => FailureReport.Downloads(rows.Select(r => (r.Ordem, r.Titulo, r.Status)));
     private void RefreshMetrics()
     {
-        Progress.Value = rows.Count(r => DownloadStatus.IsCompleted(r.Status) || r.Status.StartsWith("Já existe") || FailureReport.IsFailure(r.Status) || r.Status == "Cancelado");
         Summary.Text = "";
         ShowCounters();
         FitStatusColumn();
@@ -2174,9 +2172,15 @@ public partial class MainWindow : Window
     /// Etiquetas dos totais, com o mesmo visual das do envio ao YouTube. Passar o cursor nelas mostra quais vídeos falharam e por quê.
     /// Durante a união, <paramref name="metrics"/> traz a velocidade e o restante da conversão.
     /// </summary>
+    private void ShowTotal(OverallProgress total)
+    {
+        Progress.Value = total.Percent; ProgressText.Text = total.Text;
+        ProgressBox.Visibility = total.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
     private void ShowCounters(string? metrics = null)
     {
         if (Counters == null) return;
+        if (metrics == null) ShowTotal(OverallProgress.Of(rows.Select(r => (r.PercentValue, r.Status))));
         int done = rows.Count(r => DownloadStatus.IsCompleted(r.Status));
         int skipped = rows.Count(r => r.Status.StartsWith("Já existe"));
         int failed = rows.Count(r => FailureReport.IsFailure(r.Status));

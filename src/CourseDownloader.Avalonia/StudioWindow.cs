@@ -83,7 +83,10 @@ public sealed partial class StudioWindow : Window
     private string DownloadExtension=>OutputFormats.Extension(DownloadFormat);
     private readonly TextBlock status = new() { Text = "Importe uma lista autorizada ou carregue seus MP4 locais.", TextWrapping = Avalonia.Media.TextWrapping.Wrap };
     private readonly WrapPanel counters = new();
-    private readonly ProgressBar totalProgress = new() { Minimum = 0, Maximum = 100, Height = 8 };
+    private readonly ProgressBar totalProgress = new() { Minimum = 0, Maximum = 100, Height = 20 };
+    private readonly TextBlock totalProgressText = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, FontSize = 12, FontWeight = Avalonia.Media.FontWeight.SemiBold };
+    // Caixa atrás do texto, como no Windows: sobre a parte azul da barra, a letra sozinha fica difícil de ler.
+    private readonly Border totalProgressBox = new() { CornerRadius = new CornerRadius(3), Padding = new Thickness(6,0), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     private readonly DataGrid list = new()
     {
         AutoGenerateColumns=false,IsReadOnly=true,SelectionMode=DataGridSelectionMode.Extended,
@@ -570,8 +573,9 @@ public sealed partial class StudioWindow : Window
         compilation.Margin=compilationQuality.Margin=downloadFormat.Margin=new Thickness(0,0,10,8);
         ToolTip.SetTip(downloadFormat,"Formato do arquivo baixado por aula. MP4 é o padrão da biblioteca; MKV e WebM mantêm vídeo; MP3, M4A e Opus salvam só o áudio.");
         var tools=new StackPanel{Spacing=4,Margin=new Thickness(0,12,0,8),Children={new StackPanel{Spacing=2,Children={compileRow,actionRow}},tableOptions}};
+        totalProgressBox.Child=totalProgressText;totalProgressBox.Bind(Border.BackgroundProperty,new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("StudioSurface"));
         var bottom = new StackPanel { Spacing = 8, Children = {
-            authorized,totalProgress,counters,status,
+            authorized,new Grid{Children={totalProgress,totalProgressBox}},counters,status,
             new WrapPanel { Children = { ActionButton("Baixar / tentar novamente", StartDownloads), pause,resume,stopLive,cancel,ActionButton("Abrir pasta de destino",OpenDestination) } }
         }};
         locked.AddRange([course,module,root,downloader,ffmpeg,direct,moduleFolders,paste,editTitle,editModule,authorized,concurrency,customConcurrency,compilation,compilationQuality,downloadFormat,speedLimit,retries,batchTitles,groupPrefix,groupStart,groupSize,renameLocal,selectedOnly]);
@@ -806,9 +810,10 @@ public sealed partial class StudioWindow : Window
     {
         StudioCounters.Render(counters,$"Aulas: {rows.Count} | Selecionadas: {list.SelectedItems.Count} | Ativas: {rows.Count(r=>r.State=="Baixando"||LiveStreams.IsRecordingStatus(r.State))} | Concluídas/locais: {rows.Count(r => r.Percent == 100)} | Falhas: {rows.Count(r => FailureReport.IsFailure(r.State))} | Pausadas: {rows.Count(r=>r.State=="Pausado")}",
             part=>part.StartsWith("Falhas")?FailureReport.Downloads(rows.Select(r=>(r.Order,r.Title,r.State))):null);
-        totalProgress.Value = rows.Count == 0 ? 0 : rows.Average(r => r.Percent);
+        ShowTotal(OverallProgress.Of(rows.Select(r=>(r.Percent,r.State))));
         FitTextColumns();FitStatusColumn();
     }
+    private void ShowTotal(OverallProgress total){totalProgress.Value=total.Percent;totalProgressText.Text=total.Text;totalProgressBox.IsVisible=total.Text.Length>0;}
     private string Root() => ExistingVideos.NormalizeRoot(root.Text ?? "");
     private string CourseName() => string.IsNullOrWhiteSpace(course.Text) ? "Curso" : course.Text.Trim();
     private CourseManifest Snapshot(bool organize = false) => CourseManifest.Validate(new(CourseName(),module.Text,rows.Select(r=>r.Lesson).ToList()){Formato=OutputFormats.Id(DownloadFormat),SemSubpastas=moduleFolders.IsChecked!=true},organizeOnly:organize);
@@ -1502,7 +1507,7 @@ public sealed partial class StudioWindow : Window
         var progress=new Progress<CompilationProgress>(s=>
         {
             if(!compiling||token.IsCancellationRequested)return;
-            status.Text=s.Message;StudioCounters.Render(counters,s.Metrics);totalProgress.Value=s.Percent??0;
+            status.Text=s.Message;StudioCounters.Render(counters,s.Metrics);ShowTotal(OverallProgress.Joining(s.Percent));
         });
         try
         {
@@ -1869,6 +1874,11 @@ public sealed partial class StudioWindow : Window
             var cells=list.GetVisualDescendants().OfType<DataGridCell>().Where(c=>c.IsEffectivelyVisible&&c.DataContext is LessonRow).ToList();
             var bars=cells.SelectMany(c=>c.GetVisualDescendants().OfType<ProgressBar>()).OrderBy(b=>b.Value).ToList();
             if(bars.Count!=2||bars[0].Value!=0||bars[1].Value!=42)throw new InvalidOperationException("Progress column does not follow the download.");
+            Refresh();SetLibraryView("normal");UpdateLayout();
+            var (area,label)=(totalProgress.Bounds,totalProgressBox.Bounds);
+            if(totalProgress.Value!=21||totalProgressText.Text!="21% · 0 de 2 aulas concluídas"||label.Height<=0||label.Height>area.Height||Math.Abs(label.Center.X-area.Center.X)>1||Math.Abs(label.Center.Y-area.Center.Y)>1)
+                throw new InvalidOperationException($"Overall progress without its figures: {totalProgressText.Text} {label} {area}");
+            SetLibraryView("expanded");UpdateLayout();
             var texts=cells.SelectMany(c=>c.GetVisualDescendants().OfType<TextBlock>().Where(t=>t.IsEffectivelyVisible&&t.Bounds.Height>0&&!string.IsNullOrEmpty(t.Text)&&t.FindAncestorOfType<ProgressBar>()==null).Select(t=>(Cell:c,Text:t))).ToList();
             foreach(var (cell,text) in texts)
             {
@@ -2187,7 +2197,7 @@ public sealed partial class StudioWindow : Window
         SetManifest(new CourseManifest(savedCourse??"Curso",string.IsNullOrWhiteSpace(savedModule)?null:savedModule,savedRows));
         Console.WriteLine("PASS: download format selector, imported list format and audio compilation guard");
         rows[0].Update("Concluído",100);Refresh();
-        if(totalProgress.Value!=50)throw new InvalidOperationException("Progresso geral incorreto.");
+        if(totalProgress.Value!=50||totalProgressText.Text!="50% · 1 de 2 aulas concluídas")throw new InvalidOperationException("Progresso geral incorreto.");
         if(Application.Current is { } app)app.RequestedThemeVariant=ThemeVariant.Light;
         var folder=Path.Combine(Path.GetTempPath(),"studio-native-"+Guid.NewGuid());
         try{using var input=new MemoryStream();using var output=new MemoryStream();var bytes=JsonSerializer.SerializeToUtf8Bytes(new{type="import",manifest=Snapshot()});input.Write(BitConverter.GetBytes(bytes.Length));input.Write(bytes);input.Position=0;NativeInbox.Run(input,output,folder);if(NativeInbox.Read(folder).Count!=1||NativeInbox.Count(folder)!=1)throw new InvalidOperationException("Native inbox failed.");}finally{if(Directory.Exists(folder))Directory.Delete(folder,true);}

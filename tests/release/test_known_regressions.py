@@ -64,6 +64,7 @@ SCREENS = [
     ("Janela de captura maior que a tela", "Capture control outside a low screen", "Dialog larger than a low screen"),
     ("Janela de trilhas desalinhada", "Tracks controls misaligned", "misaligned controls"),
     ("Progresso sem acompanhar o download", "Progress binding did not update.", "Progress column does not follow the download."),
+    ("Barra geral sem porcentagem", "Overall progress without its figures", "Overall progress without its figures"),
     ("Texto fora do centro na tabela", "is not centered", "Text not centered in the table"),
     ("Tabela branca com a janela bloqueada", "Table without the theme colors", "Table without the theme colors while busy"),
     ("Aviso de versão nova", "Newer version did not show the notice.", "update notice for a version published while open"),
