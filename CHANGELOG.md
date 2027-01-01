@@ -2,6 +2,10 @@
 
 Versões publicadas do Video Downloader Studio, da mais nova para a mais antiga. Depois de cada release, o workflow **Changelog e README** acrescenta a versão aqui e atualiza o README. Números que faltam na sequência não tiveram release própria: as mudanças saíram na versão seguinte.
 
+## 1.1.111 - 01/01/2027
+
+- Adiciona a escolha entre adicionar à lista atual ou substituí-la ao enviar vídeos consultados para a biblioteca, descartando os links repetidos ([#129](https://github.com/victoralecrim11/video-downloader-studio/pull/129))
+
 ## 1.1.110 - 31/12/2026
 
 - Quando a captura falha, a janela mostra o motivo em português. ([#128](https://github.com/victoralecrim11/video-downloader-studio/pull/128))
