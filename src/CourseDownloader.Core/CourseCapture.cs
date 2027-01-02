@@ -108,7 +108,7 @@ public sealed record CaptureResult(CourseManifest Manifest, int Captured, int To
 }
 
 /// <summary>
-/// "Capturar curso pelo navegador": roda o tools/course-scraper (Node + playwright-core, navegador selecionado)
+/// "Capturar vídeos pelo navegador": roda o tools/course-scraper (Node + playwright-core, navegador selecionado)
 /// e devolve as aulas no formato do Studio. O Studio não embute o scraper nem o playwright-core: na primeira vez
 /// baixa os arquivos do scraper da tag desta versão no GitHub (ou da main, em builds de desenvolvimento) e o
 /// playwright-core do registro do npm, conferindo o SHA-512 do package-lock. Precisa do Node.js instalado.

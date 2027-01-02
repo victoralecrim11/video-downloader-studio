@@ -11,8 +11,8 @@ dotnet run --project tests/CourseDownloader.SmokeTests
 ```
 O executável fica em src/CourseDownloader.Desktop/bin/Debug/net10.0-windows/CourseDownloaderStudio.exe. Configure os motores externos conforme [PORTABLE.md](PORTABLE.md).
 
-## Capturar curso pelo navegador
-Botão **Capturar curso pelo navegador** (Biblioteca, Windows e Linux). Cole o endereço da página do curso (a que mostra os módulos, por exemplo `.../jornada/<curso>/conteudos`) ou de uma aula e clique em **Capturar**:
+## Capturar vídeos pelo navegador
+Botão **Capturar vídeos pelo navegador** (Biblioteca, Windows e Linux). Cole o endereço da página do curso (a que mostra os módulos, por exemplo `.../jornada/<curso>/conteudos`) ou de uma aula e clique em **Capturar**:
 
 1. Com **Usar o Chrome ou o Edge já aberto, com o meu login** marcado (padrão), o Studio procura um dos dois aberto com a depuração remota ativada e captura na aba do curso que já estiver aberta, com a sua sessão. Sem ela, usa outra aba da mesma plataforma; sem nenhuma, abre uma aba nova. O navegador pede sua permissão a cada captura: clique em **Allow**. Para ativar, uma vez em cada navegador (Chrome 144 ou mais novo), abra `chrome://inspect/#remote-debugging` (ou `edge://inspect/#remote-debugging`) e marque **Allow remote debugging for this browser instance**. No fim, ou ao clicar em **Parar**, a sua aba volta para a página em que estava; se a captura abriu uma aba nova, só ela fecha. Não use essa aba durante a captura. O Studio captura três aulas ao mesmo tempo: além dessa, abre duas abas em segundo plano, que fecham sozinhas, e não baixa os vídeos nessa etapa. Detalhes e cuidados em [Course Scraper](../tools/course-scraper/README.md#usar-o-navegador-já-aberto-e-logado).
    Se não encontrar um navegador assim, ou se você negar, o Studio abre uma janela com um perfil próprio, que fica em `~/.video-downloader-scraper/perfil` para Chrome e `perfil-<navegador>` para os demais (`%USERPROFILE%\.video-downloader-scraper` no Windows). Na primeira vez, faça login; a captura volta para o endereço do curso e começa sozinha (espera até 15 min). Nas próximas vezes o login já está salvo.
@@ -26,7 +26,7 @@ A **Pasta de destino** e a opção **Pasta escolhida já é a pasta do curso** t
 
 O módulo de cada aula vem sempre, na coluna **Módulo do vídeo** e no JSON do curso (campo `modulo`), quando a plataforma mostra a divisão. Na hora de baixar você escolhe na Biblioteca: por padrão as aulas ficam soltas na pasta do curso; marque **Separar os downloads em subpastas por módulo** para ter uma pasta por módulo. Mudar essa opção não move nem baixa de novo o que já existe. Em **MP4 único por módulo**, os vídeos unidos ficam soltos em `.compilados`, um por módulo e com o nome dele.
 
-Para um curso já baixado sem módulos, deixe as aulas na tabela, abra **Capturar curso pelo navegador**, cole o endereço da página do curso e marque **Só buscar os módulos dos vídeos que já estão na tabela**. O Studio só lê a lista do site, preenche os módulos e atualiza o JSON da pasta, sem capturar links nem baixar. O mesmo atalho aparece como **Buscar no site do curso** quando você pede um MP4 por módulo e a lista não tem módulos.
+Para um curso já baixado sem módulos, deixe as aulas na tabela, abra **Capturar vídeos pelo navegador**, cole o endereço da página do curso e marque **Só buscar os módulos dos vídeos que já estão na tabela**. O Studio só lê a lista do site, preenche os módulos e atualiza o JSON da pasta, sem capturar links nem baixar. O mesmo atalho aparece como **Buscar no site do curso** quando você pede um MP4 por módulo e a lista não tem módulos.
 
 A pasta do curso segue a opção **Pasta escolhida já é a pasta do curso**. Os links expiram em algumas horas: baixe logo depois de capturar (o resumo mostra o horário).
 
@@ -43,7 +43,7 @@ Botão **Detectar vídeos de uma página** (Biblioteca, Windows e Linux). Serve 
 
 **Captura** escolhe quem dá o play:
 - **Manual** (padrão): você abre as páginas e reproduz, como nos passos acima.
-- **Automática**: o Studio abre as aulas da página uma por uma, em até três abas, como em **Capturar curso pelo navegador**. Os vídeos entram na lista já marcados, com o módulo. Você pode clicar em **Adicionar à tabela** antes do fim; isso encerra a leitura. Precisa de uma página com lista de aulas.
+- **Automática**: o Studio abre as aulas da página uma por uma, em até três abas, como em **Capturar vídeos pelo navegador**. Os vídeos entram na lista já marcados, com o módulo. Você pode clicar em **Adicionar à tabela** antes do fim; isso encerra a leitura. Precisa de uma página com lista de aulas.
 
 **Módulo**: a coluna vem preenchida quando a página mostra a lista de aulas dividida em módulos, na captura manual ou automática, em qualquer plataforma. O Studio abre os módulos recolhidos e reconhece o título que se repete antes de cada grupo de aulas. Se a página não mostrar essa divisão, a coluna fica vazia e a janela avisa. Você também pode escrever em cada linha, ou digitar o nome no campo **Módulo** e clicar em **Aplicar aos marcados**. Com **Numerar os módulos** ligado, eles entram como "01 - ", "02 - " e continuam a numeração da tabela. Para baixar em subpastas, marque a opção na Biblioteca.
 

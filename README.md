@@ -28,7 +28,7 @@ A edição Linux tem as mesmas abas. As capturas das duas interfaces são gerada
 | Área | Recursos |
 | --- | --- |
 | Biblioteca | Importação TXT, CSV e JSON (no Windows, também arrastando o arquivo), com remoção de links repetidos; edição em lote de títulos e módulos; organização e renomeação de MP4 locais. A tabela é preservada ao fechar e atualizar o Studio. |
-| Captura de cursos | **Capturar curso pelo navegador** lê a lista de aulas e os módulos no Chrome ou Edge já aberto com o seu login (ou numa janela própria em Chrome, Edge, Firefox do Playwright, Opera, Brave, Vivaldi e Chromium) e traz os links prontos para baixar. Requer Node.js 20 ou mais novo, sem instalação de extensão. No Firefox, o perfil persistente do Playwright é separado do Firefox instalado. |
+| Captura de cursos | **Capturar vídeos pelo navegador** lê a lista de aulas e os módulos no Chrome ou Edge já aberto com o seu login (ou numa janela própria em Chrome, Edge, Firefox do Playwright, Opera, Brave, Vivaldi e Chromium) e traz os links prontos para baixar. Requer Node.js 20 ou mais novo, sem instalação de extensão. No Firefox, o perfil persistente do Playwright é separado do Firefox instalado. |
 | Downloads | Fila simultânea configurável, progresso, velocidade, tempo restante, pausa, cancelamento e limpeza de temporários concluídos. HLS com até 16 conexões por aula. Subpastas por módulo são opcionais. |
 | Várias pastas ao mesmo tempo | O botão **Nova janela** abre outra janela com lista, pasta de destino, downloads, captura de curso e fila do YouTube próprios, enquanto as outras continuam trabalhando. Duas janelas não gravam na mesma pasta ao mesmo tempo. |
 | Ao vivo | Detecta playlists HLS ao vivo (sem `#EXT-X-ENDLIST`), manifestos DASH ao vivo (`.mpd` com `type="dynamic"`) e lives do YouTube em andamento; grava em tempo real com N_m3u8DL-RE ou yt-dlp e salva com **Parar e salvar** ou quando a live termina. Veja [docs/LIVE-RECORDING.md](docs/LIVE-RECORDING.md). |
@@ -103,7 +103,7 @@ Nas abas Biblioteca e Downloads e YouTube Studio, em Windows e Linux, use **Expa
 1. Na aba **Biblioteca e Downloads**, importe uma lista autorizada (no Windows, também arrastando o TXT, CSV ou JSON do Explorador para a janela) ou escolha a pasta dos MP4 para detectá-los. O último destino é salvo por usuário e restaurado entre releases e builds portáteis.
 2. Defina o curso, os módulos, a pasta de destino e o formato de saída.
 3. Confirme a autorização e inicie os downloads; para arquivos locais, utilize **Unir vídeos existentes**.
-4. Para cursos, use **Capturar curso pelo navegador**; para vídeos do YouTube, cole o link na aba **YouTube e sites**. Opcionalmente, use a aba **YouTube Studio** para enviar vídeos cuja publicação você esteja autorizado a realizar.
+4. Para cursos, use **Capturar vídeos pelo navegador**; para vídeos do YouTube, cole o link na aba **YouTube e sites**. Opcionalmente, use a aba **YouTube Studio** para enviar vídeos cuja publicação você esteja autorizado a realizar.
 
 Exemplo de lista TXT (URLs ilustrativas):
 
@@ -182,7 +182,7 @@ video-downloader-studio/
 | [Changelog](CHANGELOG.md) | O que mudou em cada versão. |
 | [Studio](docs/COURSE-STUDIO.md) | Importação, downloads, módulos, edição e compilação. |
 | [Extensão](docs/BROWSER-EXTENSION.md) | Instalação, permissões, Native Messaging e diagnóstico. |
-| [Course Scraper (Node)](tools/course-scraper/README.md) | Usado pelo botão **Capturar curso pelo navegador** e também pelo terminal: Playwright lê a lista de aulas e captura a playlist de cada aula, gerando o JSON de importação. |
+| [Course Scraper (Node)](tools/course-scraper/README.md) | Usado pelo botão **Capturar vídeos pelo navegador** e também pelo terminal: Playwright lê a lista de aulas e captura a playlist de cada aula, gerando o JSON de importação. |
 | [Configurar o login Google](docs/GOOGLE-OAUTH.md) | Primeiro uso: criar o cliente OAuth, baixar o JSON e conectar as contas. |
 | [YouTube Studio](docs/YOUTUBE-INTEGRATION.md) | OAuth, fila persistente, playlists, limites e recuperação. |
 | [Linux / CachyOS](docs/LINUX.md) | Edição Avalonia, dependências e limitações. |

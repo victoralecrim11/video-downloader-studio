@@ -7,7 +7,7 @@ using Microsoft.Win32;
 
 namespace CourseDownloader.Desktop;
 
-/// <summary>"Capturar curso pelo navegador": cola a URL de uma aula, o Studio usa o navegador selecionado e captura o curso.</summary>
+/// <summary>"Capturar vídeos pelo navegador": cola a URL de uma aula, o Studio usa o navegador selecionado e captura o curso.</summary>
 public partial class CaptureWindow : Window
 {
     private readonly Version version;
