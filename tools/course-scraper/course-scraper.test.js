@@ -1405,6 +1405,24 @@ test("ponta a ponta: detecção manual lê os módulos do curso antes de atribui
   assert.deepEqual(JSON.parse(fs.readFileSync(known.out, "utf8")).aulas.map((a) => a.modulo), ["Ritmo", "Repertório"]);
 });
 
+test("playlist que demora a responder ou some do navegador ainda mostra as qualidades", async () => {
+  const response = { status: () => 200, text: async () => MASTER }, late = { url: "https://cdn.test/a/master.m3u8", kind: "hls", response: null, seen: 0 };
+  setTimeout(() => { late.response = response; }, 3000);
+  assert.ok(await cs.waitForMedia({}, { fresh: () => [late] }, { tempo: 20 }, []));
+  assert.equal(await cs.readBody(late), MASTER);
+
+  const asked = [], lost = (status, kind = "hls") => ({ url: "https://cdn.test/b/master.m3u8", kind,
+    response: { status: () => 200, text: async () => { throw new Error("No resource with given identifier found"); } },
+    request: { allHeaders: async () => ({ referer: "https://curso.test/", ":path": "/b" }),
+      frame: () => ({ page: () => ({ context: () => ({ request: { get: async (url, o) => { asked.push([url, o.headers]); return { status: () => status, text: async () => MASTER }; } } }) }) }) } });
+  const found = lost(200);
+  assert.deepEqual([await cs.readBody(found), await cs.readBody(found)], [MASTER, MASTER]);
+  assert.deepEqual(asked, [["https://cdn.test/b/master.m3u8", { Referer: "https://curso.test/" }]]);
+  assert.equal(await cs.readBody(lost(403)), null);
+  assert.equal(await cs.readBody(lost(200, "mp4")), null);
+  assert.equal(asked.length, 2); // o arquivo de vídeo inteiro nunca é pedido de novo
+});
+
 test("ponta a ponta: detecção automática percorre as aulas e grava só as escolhidas", { skip: !hasPlaywright() && "playwright-core não instalado" }, async (t) => {
   const names = ["Abertura", "Prática", "Leitura", "Revisão", "Encerramento"];
   const site = await listen((req, res) => {

@@ -375,10 +375,18 @@ async function readBody(candidate) {
   if (!candidate.response) return null; // ainda não respondeu: tenta de novo na próxima consulta
   candidate.body = null;
   try {
-    const text = candidate.response.status() === 200 && (await Promise.race([candidate.response.text(), sleep(3000)]));
+    const text = candidate.response.status() === 200 && (await Promise.race([bodyText(candidate), sleep(6000)]));
     if (text) candidate.body = text.slice(0, 2_000_000);
   } catch { /* corpo indisponível (iframe fechado etc.) */ }
   return candidate.body;
+}
+
+/** Com o computador ocupado, o navegador às vezes descarta a resposta antes da leitura: a playlist é pedida mais uma vez. */
+async function bodyText(candidate) {
+  try { return await candidate.response.text(); } catch (error) { if (!isPlaylist(candidate)) throw error; }
+  const { request } = candidate;
+  const again = await request.frame().page().context().request.get(candidate.url, { headers: pickHeaders(await request.allHeaders()), timeout: 3000 });
+  return again.status() === 200 ? again.text() : null;
 }
 
 const isPlaylist = (c) => c.kind === "hls" || c.kind === "dash";
@@ -985,7 +993,9 @@ async function waitForMedia(page, capture, opts, taken) {
     if (!fresh.length && found.some((c) => now() - c.seen > PLAYLIST_GRACE) && (await choose(page, found))) return true;
     if (firstSeen !== null) {
       // Espera um pouco depois da 1ª playlist para a mestre (se vier depois) entrar também.
-      if (now() - firstSeen > 2) return true;
+      // Sem resposta ainda, a playlist não tem qualidades nem aviso de proteção para ler: espera mais, até 6 s.
+      const waited = now() - firstSeen;
+      if (waited > 6 || (waited > 2 && fresh.every((c) => c.response))) return true;
       for (const c of fresh) if (isMasterPlaylist(await readBody(c))) return true;
     }
     // Aula bloqueada, sem player nenhum: não adianta esperar o tempo todo.
@@ -2393,7 +2403,7 @@ module.exports = {
   mediaKind, directKind, embedSource, sameMediaPath, isMasterPlaylist, hasDrm, pickHeaders, cookieHeader, tokenExpiry, normalizeTitle,
   courseFromTitle, parseRange, buildManifest, cleanModules, isListedLesson, lessonIds, overlap, isLessonPage, moduleNames, moduleSummary, moduleOfLesson, safeFileName, parseCli, main, EVENT_PREFIX, pageModule, sameCourse, moduleKey, orderModules, menuOrder,
   trackName, filterCards, userDataDir, userDataDirs, flatpakBrowser, launchFlatpak, activePort, openBrowsers, sameSite, tabRank, claim, release, othersCapturing, freeProfile, courseModules, repeatedMedia, browserExecutable, defaultProfile, supportsOpenBrowser,
-  playlistInfo, pickQuality, visibleMedia, parseChoice, failureReason, failureDetail, visit, evaluateList, readPage, loadPlaywright,
+  playlistInfo, pickQuality, visibleMedia, parseChoice, failureReason, failureDetail, visit, evaluateList, readPage, readBody, waitForMedia, loadPlaywright,
 };
 
 if (require.main === module) {
