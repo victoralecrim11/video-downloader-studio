@@ -43,7 +43,7 @@ A edição Linux tem as mesmas abas. As capturas das duas interfaces são gerada
 
 ## Instalação rápida
 
-A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.127 em 02/01/2027<!-- versao:fim -->). Cada release traz:
+A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.128 em 02/01/2027<!-- versao:fim -->). Cada release traz:
 
 | Asset | Para quem |
 | --- | --- |
@@ -67,6 +67,10 @@ Os motores externos FFmpeg e N_m3u8DL-RE (e o yt-dlp para YouTube e outros sites
 As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGELOG.md).
 
 <!-- novidades:inicio -->
+### 1.1.128 - 02/01/2027
+
+- Corrige vídeos que apareciam sem as qualidades na detecção quando o computador ou o site estava lento. ([#146](https://github.com/victoralecrim11/video-downloader-studio/pull/146))
+
 ### 1.1.127 - 02/01/2027
 
 - Adiciona o segundo plano: fechar a janela durante uma captura, uma detecção, um download ou um envio não interrompe o trabalho, e um ícone perto do relógio reabre ou encerra o Studio ([#144](https://github.com/victoralecrim11/video-downloader-studio/pull/144))
@@ -91,14 +95,6 @@ As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGE
 ### 1.1.121 - 02/01/2027
 
 - Renomeia os botões para "Pausar download" e "Retomar download" ([#139](https://github.com/victoralecrim11/video-downloader-studio/pull/139))
-
-### 1.1.120 - 01/01/2027
-
-- Adiciona em "Distribuir módulos" a divisão de todos os vídeos pelo número de módulos do curso ([#138](https://github.com/victoralecrim11/video-downloader-studio/pull/138))
-- Corrige o botão "Cancelar" desalinhado na janela "Distribuir módulos" no Linux ([#138](https://github.com/victoralecrim11/video-downloader-studio/pull/138))
-- A detecção de vídeos identifica os módulos do curso em qualquer formato de página, inclusive os que só aparecem ao clicar. ([#137](https://github.com/victoralecrim11/video-downloader-studio/pull/137))
-- A quantidade de aulas não aparece mais colada ao nome do módulo. ([#137](https://github.com/victoralecrim11/video-downloader-studio/pull/137))
-- Troca "aula" por "vídeo" nos textos do Studio, no Windows e no Linux ([#136](https://github.com/victoralecrim11/video-downloader-studio/pull/136))
 <!-- novidades:fim -->
 
 ## Visualização das tabelas

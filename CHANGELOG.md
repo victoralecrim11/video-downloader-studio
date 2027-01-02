@@ -2,6 +2,10 @@
 
 Versões publicadas do Video Downloader Studio, da mais nova para a mais antiga. Depois de cada release, o workflow **Changelog e README** acrescenta a versão aqui e atualiza o README. Números que faltam na sequência não tiveram release própria: as mudanças saíram na versão seguinte.
 
+## 1.1.128 - 02/01/2027
+
+- Corrige vídeos que apareciam sem as qualidades na detecção quando o computador ou o site estava lento. ([#146](https://github.com/victoralecrim11/video-downloader-studio/pull/146))
+
 ## 1.1.127 - 02/01/2027
 
 - Adiciona o segundo plano: fechar a janela durante uma captura, uma detecção, um download ou um envio não interrompe o trabalho, e um ícone perto do relógio reabre ou encerra o Studio ([#144](https://github.com/victoralecrim11/video-downloader-studio/pull/144))
