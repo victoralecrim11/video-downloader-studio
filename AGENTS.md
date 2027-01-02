@@ -151,6 +151,7 @@ Captura de cursos:
 - O formato do endereço não diz se ele é de um módulo ou de uma aula. Confira com a lista da página (`isListedLesson` e `addPage`, no `course-scraper.js`).
 - Não use os cliques do Playwright (`locator.click`, `page.mouse`): eles trazem o navegador para a frente do programa em uso. Clique por dentro da página (`press`, no `course-scraper.js`).
 - Na detecção automática, a aula em dúvida é conferida na hora (`settle`), e não numa segunda passada, e nenhuma aula anterior é reaberta. `parar` encerra a procura, mas o capturador continua vivo com os links até a escolha.
+- Quando o site para de entregar os vídeos (429, recusa, erro na página, login), a detecção automática espera, tenta a mesma aula com uma aba só e, se não der, para com o motivo (`siteTrouble` e `rest`). Não troque isso por insistência, mais abas ou disfarce da automação.
 - Vídeo com DRM só recebe um aviso. Não procure alternativa sem proteção.
 
 ## Ao terminar

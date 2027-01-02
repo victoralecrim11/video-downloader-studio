@@ -1459,7 +1459,7 @@ test("ponta a ponta: detecção automática percorre as aulas e grava só as esc
 
   await wait(() => all.events.some((e) => e.tipo === "pronto"));
   assert.deepEqual(all.items().map((m) => [m.id, m.titulo, m.formato, m.alturas, m.duracao]), [1, 2, 4, 5].map((n) => [n, names[n - 1], "hls", [720, 360], `00:0${n}:00`]));
-  assert.deepEqual(all.events.find((e) => e.tipo === "pronto"), { tipo: "pronto", ok: 4, total: 4 });
+  assert.deepEqual(all.events.find((e) => e.tipo === "pronto"), { tipo: "pronto", ok: 4, total: 4, faltam: 0 });
   assert.ok(!JSON.stringify(all.events).includes("expires="));
   assert.deepEqual(all.items().map((m) => m.modulo), ["Começo", "Começo", "Final", "Final"]);
   const listed = all.events.findIndex((e) => e.tipo === "lista"); // os módulos vêm antes do primeiro vídeo
@@ -1584,6 +1584,139 @@ test("ponta a ponta: a detecção automática nunca reabre as aulas anteriores e
   assert.ok(visits.pagina.length <= 5, `a página abriu ${visits.pagina.length} vezes`);
   const list = grande.at(-1);
   assert.deepEqual([list.aulas, list.modulos, list.detalhe.length, list.detalhe[0]], [426, 25, 25, { nome: "01. (Comece por aqui) Boas Vindas", aulas: 2 }]);
+});
+
+test("retryAfter: segundos ou data", () => {
+  const at = Date.parse("2027-01-02T12:00:00Z");
+  assert.deepEqual([cs.retryAfter("90", at), cs.retryAfter("Sat, 02 Jan 2027 12:02:00 GMT", at), cs.retryAfter("Sat, 02 Jan 2027 11:00:00 GMT", at), cs.retryAfter("x", at), cs.retryAfter(undefined, at)], [90, 120, 0, 0, 0]);
+  assert.deepEqual(cs.parseCli(["u", "--esperas", "1,2"]).esperas, [1, 2]);
+  assert.throws(() => cs.parseCli(["u", "--esperas", "1,x"]));
+});
+
+/**
+ * Site de teste que pode parar de entregar os vídeos: a página abre, mas o player mostra o erro dele. state(curso, aula) diz o que fazer
+ * com cada pedido de vídeo: "ok", "erro" (só a mensagem, sem código), "limite" (429) ou "login" (a página pede a senha).
+ */
+async function unreliableSite(t, count, state) {
+  const visits = [], site = await listen((req, res) => {
+    const [, course, kind, number] = new URL(req.url, "http://x").pathname.split("/"), n = parseInt(number, 10);
+    if (kind === "video") { res.setHeader("Content-Type", "video/mp4"); return res.end("video"); }
+    if (kind === "dados") {
+      const now = state(course, n);
+      res.statusCode = now === "limite" ? 429 : 200;
+      res.setHeader("Content-Type", "application/json");
+      return res.end(JSON.stringify(now === "ok" ? { url: `/${course}/video/${n}.mp4` } : { erro: true }));
+    }
+    if (kind !== "aula") { res.statusCode = 404; return res.end(); }
+    visits.push(`${course}${n}`);
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    if (state(course, n, true) === "login") return res.end('<!doctype html><title>Entrar</title><form><input type="email"><input type="password"></form>');
+    return res.end(`<!doctype html><title>Aula ${n} | Violão | Escola</title><main><h1>Aula ${n}</h1><div id="player"></div><p>${"Descrição da aula, com bastante texto. ".repeat(8)}</p></main>
+      <aside>${Array.from({ length: count }, (_, i) => `<a href="/${course}/aula/${i + 1}"><span>Aula ${i + 1}</span><span>00:0${i % 9 + 1}:00</span></a>`).join("")}</aside>
+      <script>fetch("/${course}/dados/${n}").then((r) => r.json()).then((d) => { document.querySelector("#player").innerHTML = d.url ? '<video width="640" height="360" src="' + d.url + '"></video>'
+        : '<div><span>Não foi possível carregar o vídeo. Tente recarregar.</span> <button>Tentar novamente</button></div>'; });</script>`);
+  });
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "instavel-")), children = [];
+  t.after(async () => { for (const c of children) c.kill(); site.closeAllConnections(); site.close(); await new Promise((r) => setTimeout(r, 300)); fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 }); });
+  const start = (course, ...more) => {
+    const out = path.join(tmp, course + ".json"), events = [];
+    const args = [path.join(__dirname, "course-scraper.js"), `http://127.0.0.1:${site.address().port}/${course}/aula/1`, "--detectar", "--automatico", "--headless", "--eventos", "--parar-pela-entrada", "--saida", out, "--perfil", path.join(tmp, course), ...more];
+    if (chromium) args.push("--navegador", "chromium", "--executavel", chromium);
+    const child = spawn(process.execPath, args);
+    children.push(child);
+    let text = "";
+    child.stdout.setEncoding("utf8").on("data", (d) => {
+      const lines = (text += d).split("\n"); text = lines.pop();
+      for (const l of lines) if (l.startsWith(cs.EVENT_PREFIX)) events.push({ ...JSON.parse(l.slice(cs.EVENT_PREFIX.length)), em: Date.now() });
+    });
+    const of = (kind) => events.filter((e) => e.tipo === kind);
+    const until = async (kind, times = 1) => { for (let i = 0; i < 450 && of(kind).length < times; i++) await new Promise((r) => setTimeout(r, 200)); assert.ok(of(kind).length >= times, `sem "${kind}": ${JSON.stringify(events.slice(-4))}`); return of(kind)[times - 1]; };
+    return { child, events, of, until, send: (line) => child.stdin.write(line + "\n"), ids: () => (of("midias").at(-1)?.itens || []).map((m) => m.id),
+      exit: new Promise((r) => child.on("exit", r)), urls: () => JSON.parse(fs.readFileSync(out, "utf8")).aulas.map((a) => new URL(a.url).pathname) };
+  };
+  return { start, visits };
+}
+const MESSAGE = "Não foi possível carregar o vídeo. Tente recarregar.";
+
+test("ponta a ponta: quando a página para de carregar os vídeos, a detecção espera e continua da mesma aula", { skip: !hasPlaywright() && "playwright-core não instalado" }, async (t) => {
+  // O site entrega cinco vídeos e recusa até ficar 10 s sem pedidos. No outro curso, só a aula 3 está quebrada: não é motivo para esperar.
+  let served = 0, last = 0, fixed = false;
+  const { start, visits } = await unreliableSite(t, 10, (course, n, page) => {
+    if (page) return "ok";
+    if (course === "quebrada") return n === 3 && !fixed ? "erro" : "ok";
+    if (served >= 5 && Date.now() - last > 10000) served = -100;
+    last = Date.now();
+    return served++ < 5 ? "ok" : "erro";
+  });
+  const all = Array.from({ length: 10 }, (_, i) => i + 1);
+  const pausing = start("pausa", "--esperas", "11,11,11"), broken = start("quebrada", "--aulas", "1-6", "--abas", "1");
+
+  const pause = await pausing.until("pausa");
+  assert.deepEqual([pause.motivo, pause.codigo, pause.mensagem, pause.segundos], ["pagina", 0, MESSAGE, 11]);
+  await pausing.until("retomada");
+  const ready = await pausing.until("pronto");
+  assert.deepEqual([ready.ok, ready.total, ready.faltam], [10, 10, 0]);
+  assert.deepEqual(pausing.ids(), all);
+  assert.deepEqual(pausing.of("aula").map((e) => e.atual), all); // cada vídeo é contado uma vez, mesmo tentado de novo
+  assert.ok(pausing.of("aula").every((e) => e.ok));
+  pausing.send("usar " + all.join(","));
+  assert.equal(await pausing.exit, 0);
+  assert.deepEqual(pausing.urls(), all.map((n) => `/pausa/video/${n}.mp4`));
+
+  const end = await broken.until("pronto");
+  assert.deepEqual([end.ok, end.total, end.faltam, broken.of("pausa").length], [5, 6, 1, 0]);
+  const failed = broken.of("aula").find((e) => !e.ok);
+  assert.equal(failed.ordem, 3);
+  assert.match(failed.erro, /a página não carregou o vídeo: "Não foi possível/); // e não "item sem vídeo, ignorado"
+  // Depois de três arquivos diretos seguidos, não espera mais 4 s por uma playlist que não vem.
+  const times = broken.of("aula"), gap = times.at(-1).em - times.at(-2).em;
+  assert.ok(gap < 4000, `a última aula levou ${gap} ms`);
+  // Continuar lê só a que falta, com o navegador já fechado.
+  fixed = true;
+  broken.send("continuar");
+  const again = await broken.until("pronto", 2);
+  assert.deepEqual([again.ok, again.faltam, broken.of("aula").at(-1).atual], [6, 0, 6]);
+  assert.equal(visits.filter((v) => v === "quebrada2").length, 1);
+  broken.send("usar 3,1");
+  assert.equal(await broken.exit, 0);
+  assert.deepEqual(broken.urls(), ["/quebrada/video/1.mp4", "/quebrada/video/3.mp4"]);
+});
+
+test("ponta a ponta: a detecção que o site interrompe guarda a lista e continua de onde parou", { skip: !hasPlaywright() && "playwright-core não instalado" }, async (t) => {
+  let freed = false;
+  const { start, visits } = await unreliableSite(t, 6, (course, n, page) => {
+    if (freed || n <= 2) return "ok";
+    return course === "sessao" && page ? "login" : course === "preso" && !page ? "limite" : course === "lento" && !page ? "erro" : "ok";
+  });
+  const stuck = start("preso", "--abas", "1", "--esperas", "2"), session = start("sessao", "--abas", "1"), slow = start("lento", "--abas", "1", "--esperas", "600");
+
+  // 429: espera na primeira recusa; recusando de novo, para e avisa.
+  const pause = await stuck.until("pausa");
+  assert.deepEqual([pause.motivo, pause.codigo, pause.faltam], ["limite", 429, 4]);
+  const cut = await stuck.until("interrompido");
+  assert.deepEqual([cut.motivo, cut.ok, cut.faltam, stuck.ids()], ["limite", 2, 4, [1, 2]]);
+  assert.equal(visits.filter((v) => v === "preso4").length, 0); // não insiste com as outras aulas
+
+  // Sessão encerrada: esperar não resolve, avisa na hora.
+  const out = await session.until("interrompido");
+  assert.deepEqual([out.motivo, out.ok, session.of("pausa").length], ["login", 2, 0]);
+
+  // Parar durante uma espera longa mantém a lista; continuar volta a ler.
+  await slow.until("pausa");
+  slow.send("parar");
+  const stopped = await slow.until("parado");
+  assert.deepEqual([stopped.ok, stopped.faltam], [2, 4]);
+
+  freed = true;
+  for (const run of [stuck, session, slow]) run.send("continuar");
+  for (const [name, run] of Object.entries({ preso: stuck, sessao: session, lento: slow })) {
+    const ready = await run.until("pronto");
+    assert.deepEqual([name, ready.ok, ready.faltam, run.ids()], [name, 6, 0, [1, 2, 3, 4, 5, 6]]);
+    assert.equal(visits.filter((v) => v === name + "2").length, 1); // as que já estavam na lista não abrem de novo
+    run.send("usar 6");
+    assert.equal(await run.exit, 0);
+    assert.deepEqual(run.urls(), [`/${name}/video/6.mp4`]);
+  }
 });
 
 // No fim do arquivo: a lista já tem todos os testes com navegador.

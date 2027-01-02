@@ -52,6 +52,8 @@ SHARED = [
     ("Limite de pedidos do YouTube aparecia como login do vídeo", "Verificação anti-robô não é mostrada como login do vídeo"),
     ("Parar a captura perdia as aulas já capturadas", "Stopping a capture returns the lessons already captured"),
     ("Parar a detecção esvaziava a lista", "Stopping a detection keeps the videos ready to be added"),
+    ("Detecção parada só recomeçava do zero", "A stopped detection continues from where it was"),
+    ("Site que parava de entregar os vídeos não era explicado", "A paused detection says why and until when"),
     ("Abrir o Studio de novo não mostrava o que já estava aberto", "Opening the program again shows the running Studio"),
     ("Fila inteira falhava quando o YouTube recusava os pedidos", "Fila do YouTube espera depois da recusa"),
 ]
@@ -71,6 +73,8 @@ SCREENS = [
     ("Lista da detecção perdida ao parar", "videos lost when the detection ends", "videos lost when the detection ends"),
     ("Clique duplo em Parar fechava a detecção", "double click on stop discarded the videos", "double click on stop discarded the videos"),
     ("Detecção terminada parecia em andamento e recomeçava", "detection can restart by accident", "detection can restart by accident"),
+    ("Detecção interrompida pelo site sem aviso", "interrupted detection not explained", "interrupted detection not explained"),
+    ("Detecção interrompida não continuava de onde parou", "interrupted detection did not continue from where it was", "interrupted detection did not continue from where it was"),
     ("Progresso sem acompanhar o download", "Progress binding did not update.", "Progress column does not follow the download."),
     ("Barra geral sem porcentagem", "Overall progress without its figures", "Overall progress without its figures"),
     ("Texto fora do centro na tabela", "is not centered", "Text not centered in the table"),
@@ -123,6 +127,8 @@ CAPTURE = [
     "parar no meio grava as aulas já capturadas, sem a que pode estar com o vídeo de outra",
     "playlist que demora a responder ou some do navegador ainda mostra as qualidades",
     "a detecção automática não recomeça no fim, dá play sem o mouse e, parada, mantém o que achou",
+    "quando a página para de carregar os vídeos, a detecção espera e continua da mesma aula",
+    "a detecção que o site interrompe guarda a lista e continua de onde parou",
     "a detecção automática nunca reabre as aulas anteriores e conta o módulo de boas-vindas",
     "Flatpak: acha o navegador instalado e a pasta de dados dele", "Flatpak: abre a janela própria, guarda o login e fecha o navegador",
 ]

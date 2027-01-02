@@ -42,8 +42,12 @@ O Studio usa este scraper no botão **Capturar vídeos pelo navegador**: roda `n
 | `trilha` | `atual`, `total`, `nome`, `aulas`, `erro` |
 | `detectando` | Página aberta, à espera de vídeos (com `--detectar`) |
 | `midias` | `itens`: a lista completa a cada mudança, com `id`, `titulo`, `formato`, `site`, `alturas`, `duracao`, `aoVivo`, `drm`, `bytes`, `modulo` |
-| `pronto` | `ok`, `total`: a leitura automática terminou e espera a escolha (com `--detectar --automatico`) |
-| `parado` | `ok`: a procura foi encerrada por `parar` e os vídeos já listados esperam a escolha (com `--detectar`) |
+| `pronto` | `ok`, `total`, `faltam`: a leitura automática terminou e espera a escolha (com `--detectar --automatico`) |
+| `parado` | `ok`, `faltam`: a procura foi encerrada por `parar` e os vídeos já listados esperam a escolha (com `--detectar`) |
+| `pausa` | `motivo` (`limite`, `login`, `recusa`, `rede` ou `pagina`), `codigo` (HTTP), `mensagem` (o que a página mostrou), `faltam`, `segundos`: o site parou de entregar os vídeos e a leitura espera (com `--automatico`) |
+| `retomada` | `faltam`: a leitura continua de onde parou |
+| `interrompido` | Os campos de `pausa`, sem `segundos`, e `ok`: as esperas não resolveram ou é preciso entrar de novo no site; aguarda `continuar` ou a escolha |
+| `semvideo` | `seguidos`: várias aulas seguidas sem link, sem um motivo reconhecido |
 | `fechado` | O navegador foi fechado; a escolha ainda vale |
 | `fim` | `arquivo`, `ok`, `total`, `semLink` (ordens), `melhorQualidade` (com `--detectar`), `expira` (ISO, o primeiro link a expirar) |
 
@@ -113,6 +117,7 @@ Opções úteis:
 | `--catalogo` | Lê só os nomes das trilhas e das aulas de um catálogo, mesmo bloqueadas, sem abrir aula nem capturar vídeo (veja abaixo) |
 | `--detectar` | Lista os vídeos de qualquer página que você abrir e reproduzir, sem procurar aulas (veja abaixo) |
 | `--automatico` | Com `--detectar`, abre as aulas da página uma por uma, sem o seu play |
+| `--esperas S,S,S` | Com `--automatico`, quanto esperar a cada recusa do site (padrão: 120,300,900) |
 | `--filtro=TEXTO` | Com `--catalogo`, lê só as trilhas com essas palavras no nome (ex.: `"--filtro=NLW 15"`) |
 | `--eventos` | Também escreve o progresso em linhas `::studio::{json}` (usado pelo Studio) |
 | `--aulas 1-5,8,10-` | Captura só essas posições (ex.: repetir as que falharam) |
@@ -154,6 +159,8 @@ Quando a página aberta mostra a lista de aulas, ele lê antes todos os módulos
 Com `--detectar --automatico`, em vez de esperar o seu play, ele percorre a lista de aulas da página como na captura de cursos, em várias abas, e acrescenta cada vídeo à lista. A escolha vale a qualquer momento; feita antes do fim, encerra a leitura. Precisa de uma página com lista de aulas.
 
 `parar` e Enter encerram só a procura: o navegador é liberado e os vídeos já listados continuam esperando o `usar`. Uma aula sem link ou com o vídeo de outra é conferida na hora; nenhuma aula anterior é reaberta, e depois da última a leitura não volta ao começo. Se ela tiver mesmo o vídeo de outra, o andamento avisa.
+
+Se o site para de entregar os vídeos, a leitura espera e tenta a mesma aula, com uma aba só. Uma recusa clara (HTTP 429, ou a página pedindo a senha) vale na hora; um erro na página, só na segunda aula seguida. O `Retry-After` do site é respeitado. Depois das esperas de `--esperas`, a leitura é interrompida e a lista fica guardada. `continuar` e Enter leem só as aulas que faltam; durante uma espera, tentam na hora.
 
 Códigos de saída: 0 (JSON gravado), 1 (a página não abriu), 4 (nenhum dos escolhidos pode ser baixado, com `--eventos`), 5 (navegador fechado antes de achar vídeo) e 130 (parado).
 

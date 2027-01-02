@@ -303,7 +303,7 @@ internal static class WindowsUiRegression
             var run=new CourseDownloader.Core.DetectionRun();
             window.Simulate(run,new CourseDownloader.Core.CaptureEvent("midias"){Items=[new(11,"A","hls","s",[],"",false,false,0),new(12,"B","hls","s",[],"",false,false,0)]});
             Require(progress.IsIndeterminate&&Equals(close.Content,"Parar")&&!start.IsEnabled,"Detect: detection in progress not shown.");
-            if(end.Kind=="parado"){Click(close);Require(window.IsVisible&&run.Stop.IsCompleted&&!run.Token.IsCancellationRequested,"Detect: stop discarded the detection.");}
+            if(end.Kind=="parado"){Click(close);Require(window.IsVisible&&run.StopRequested&&!run.Token.IsCancellationRequested,"Detect: stop discarded the detection.");}
             window.Simulate(run,end);Layout(window);
             Click(close);Require(window.IsVisible&&!run.Token.IsCancellationRequested,"Detect: double click on stop discarded the videos.");
             Require(window.List.Videos.Count==2&&add.IsEnabled&&!progress.IsIndeterminate,"Detect: videos lost when the detection ends: "+end.Kind);
@@ -311,6 +311,21 @@ internal static class WindowsUiRegression
             if(end.Kind=="parado")Save(window,$"detect-stopped-{(dark?"dark":"light")}");
             window.EndSimulation();window.List.Clear();
         }
+        // O site parou de entregar os vídeos: a janela diz por quê e deixa continuar, sem perder a lista.
+        var notice=(Border)window.FindName("Notice");var text=(TextBlock)window.FindName("NoticeText");var resume=(Button)window.FindName("ResumeButton");
+        var halted=new CourseDownloader.Core.DetectionRun();Layout(window);
+        Require(!notice.IsVisible,"Detect: notice without a reason.");
+        window.Simulate(halted,new("midias"){Items=[new(11,"A","hls","s",[],"",false,false,0)]},new("pausa"){Reason="pagina",PageMessage="Não foi possível carregar o vídeo. Tente recarregar.",Seconds=120,Left=319});Layout(window);
+        Require(notice.IsVisible&&text.Text.StartsWith("Detecção em pausa. A página parou de carregar os vídeos",StringComparison.Ordinal)&&!progress.IsIndeterminate&&Equals(resume.Content,CourseDownloader.Core.MediaDetection.RetryNowLabel)&&Equals(close.Content,"Parar"),"Detect: paused detection not explained: "+text.Text);
+        window.Simulate(halted,new CourseDownloader.Core.CaptureEvent("retomada"){Left=319});Layout(window);
+        Require(!notice.IsVisible&&progress.IsIndeterminate,"Detect: notice kept after the pause.");
+        window.Simulate(halted,new CourseDownloader.Core.CaptureEvent("interrompido",1){Reason="login",Left=319});Layout(window);
+        Require(notice.IsVisible&&resume.IsVisible&&Equals(close.Content,"Fechar")&&add.IsEnabled,"Detect: interrupted detection not explained.");
+        Require(((DataGrid)window.FindName("VideoGrid")).ActualHeight>=CourseDownloader.Core.MediaDetection.MinimumList-1,"Detect: list collapsed by the notice.");
+        Save(window,$"detect-interrupted-{(dark?"dark":"light")}");
+        Click(resume);Layout(window);
+        Require(!notice.IsVisible&&progress.IsIndeterminate&&window.List.Videos.Count==1&&Equals(close.Content,"Parar"),"Detect: interrupted detection did not continue from where it was.");
+        window.EndSimulation();window.List.Clear();
     }
     /// <summary>Marca as trilhas do exemplo, confere os controles nos dois tamanhos e clica em Montar JSON.</summary>
     internal static void VerifyTracks(TracksWindow window)

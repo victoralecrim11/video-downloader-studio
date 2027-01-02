@@ -45,6 +45,10 @@ Botão **Detectar vídeos de uma página** (Biblioteca, Windows e Linux). Serve 
 - **Manual** (padrão): você abre as páginas e reproduz, como nos passos acima.
 - **Automática**: o Studio abre as aulas da página uma por uma, em até três abas, como em **Capturar vídeos pelo navegador**. Os vídeos entram na lista já marcados, com o módulo. Você pode clicar em **Adicionar à tabela** antes do fim; isso encerra a leitura. Precisa de uma página com lista de aulas.
 
+**Quando o site para de entregar os vídeos** (a página mostra "Não foi possível carregar o vídeo", limita os acessos ou pede login de novo), a detecção automática não passa adiante deixando vídeos para trás. Ela entra em pausa, mostra um aviso com o motivo e a hora da próxima tentativa (2, 5 e 15 minutos, ou o tempo que o site pedir) e continua do mesmo vídeo, com uma aba só e mais devagar. **Tentar agora** encerra a espera. Se o site continuar recusando, ou se for preciso entrar de novo, a detecção é interrompida com a lista guardada.
+
+**Continuar de onde parou** aparece depois de parar, de uma interrupção ou quando algum vídeo ficou sem link. O Studio lê só os que faltam e mantém a lista, as marcações e os módulos. Vale enquanto a janela estiver aberta; **Detectar de novo** recomeça do início.
+
 **Módulo**: a coluna vem preenchida quando a página mostra a lista de aulas dividida em módulos, na captura manual ou automática, em qualquer plataforma. O Studio abre os módulos recolhidos e reconhece o título que se repete antes de cada grupo de aulas. Se a página não mostrar essa divisão, a coluna fica vazia e a janela avisa. Você também pode escrever em cada linha, ou digitar o nome no campo **Módulo** e clicar em **Aplicar aos marcados**. Com **Numerar os módulos** ligado, eles entram como "01 - ", "02 - " e continuam a numeração da tabela. Para baixar em subpastas, marque a opção na Biblioteca.
 
 **Marcar todos** marca ou desmarca a lista inteira. **Remover marcados** tira da lista os vídeos marcados, e o **✕** da linha tira só aquele. O que você remove não volta enquanto a página estiver aberta; nada é apagado do computador nem da tabela.
