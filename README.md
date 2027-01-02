@@ -42,7 +42,7 @@ A edição Linux tem as mesmas abas. As capturas das duas interfaces são gerada
 
 ## Instalação rápida
 
-A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.124 em 02/01/2027<!-- versao:fim -->). Cada release traz:
+A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.125 em 02/01/2027<!-- versao:fim -->). Cada release traz:
 
 | Asset | Para quem |
 | --- | --- |
@@ -66,6 +66,10 @@ Os motores externos FFmpeg e N_m3u8DL-RE (e o yt-dlp para YouTube e outros sites
 As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGELOG.md).
 
 <!-- novidades:inicio -->
+### 1.1.125 - 02/01/2027
+
+- Melhora o tempo de publicação: os testes da captura rodam em paralelo e a versão nova sai mais cedo depois de cada mudança ([#143](https://github.com/victoralecrim11/video-downloader-studio/pull/143))
+
 ### 1.1.124 - 02/01/2027
 
 - Corrige a detecção de vídeos, que voltava ao começo depois de terminar ([#142](https://github.com/victoralecrim11/video-downloader-studio/pull/142))
@@ -91,11 +95,6 @@ As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGE
 ### 1.1.117 - 01/01/2027
 
 - Adiciona o botão para levar à tabela os vídeos já capturados quando você para a captura de um curso no meio ([#135](https://github.com/victoralecrim11/video-downloader-studio/pull/135))
-
-### 1.1.116 - 01/01/2027
-
-- Adiciona a captura de cursos com o Google Chrome e outros navegadores instalados pelo Flatpak no Linux ([#134](https://github.com/victoralecrim11/video-downloader-studio/pull/134))
-- Corrige o login do YouTube quando o navegador escolhido está instalado pelo Flatpak ([#134](https://github.com/victoralecrim11/video-downloader-studio/pull/134))
 <!-- novidades:fim -->
 
 ## Visualização das tabelas
