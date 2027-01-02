@@ -2157,6 +2157,11 @@ public sealed partial class StudioWindow : Window
                 throw new InvalidOperationException("Automatic local library discovery failed.");
             compilation.SelectedIndex=1;compilationQuality.SelectedIndex=1;
             if(OutputMode!=CompilationMode.PerModule||CompilationHeight!=720||!File.Exists(LocalVideo(Snapshot(true).Aulas.Single(),Root())))throw new InvalidOperationException("Compilation control regression.");
+            var division=new ModulesDialog(Enumerable.Range(1,7).Select(i=>new Lesson(i,$"Vídeo {i}",$"https://example.com/{i}.mp4")).ToList(),"Módulo",1,1,false);
+            division.Show(this);division.UseDivision(3);WindowResize.Verify(division);
+            if(division.Result?.Select(a=>a.Modulo![^1]).SequenceEqual("1112233")!=true||!division.CanApply)throw new InvalidOperationException("Videos not divided between modules.");
+            division.UseDivision(8);if(division.CanApply)throw new InvalidOperationException("More modules than videos accepted.");
+            division.Close();
             var union=new ModulesDialog(Snapshot(true).Aulas,"Módulo",1,1,false,forUnion:true);
             union.Show(this);union.UpdateLayout();WindowResize.Verify(union);var blocked=!union.CanApply;union.UseAutomatic();
             if(!blocked||!union.CanApply||!union.CanFetch||union.Result is not [{Modulo:"Módulo 1"}])throw new InvalidOperationException("Union modules dialog failed.");

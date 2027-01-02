@@ -103,6 +103,14 @@ try {
     Check(per.Select(a => a.Modulo).SequenceEqual(new[] {"Modulo 1","Modulo 2","Modulo 3"}), "One module per lesson");
     var grouped = CourseManifest.ApplyModules(list.Aulas, "Grupo", 3, 2);
     Check(grouped[0].Modulo == "Grupo 3" && grouped[1].Modulo == "Grupo 3" && grouped[2].Modulo == "Grupo 4", "Grouped modules");
+    var whole = Enumerable.Range(1, 161).Select(i => new Lesson(i, $"Vídeo {i}", $"https://example.com/{i}.mp4")).Reverse().ToList();
+    var divided = CourseManifest.DivideModules(whole, "Módulo", 1, 24);
+    var sizes = divided.GroupBy(a => a.Modulo).Select(m => m.Count()).ToList();
+    Check(divided.Select(a => a.Ordem).SequenceEqual(Enumerable.Range(1, 161)) && divided.Select(a => a.Modulo).Distinct().SequenceEqual(Enumerable.Range(1, 24).Select(i => $"Módulo {i}"))
+        && sizes.Take(17).All(n => n == 7) && sizes.Skip(17).All(n => n == 6) && CourseManifest.PerModuleText(divided) == ", de 6 a 7 vídeos cada", "Videos divided between modules, in order and without leftovers");
+    Check(CourseManifest.DivideModules(list.Aulas, "Parte", 5, 3).Select(a => a.Modulo).SequenceEqual(new[] {"Parte 5","Parte 6","Parte 7"}) && CourseManifest.ModuleCount(divided) == 24 && CourseManifest.ModuleCount(list.Aulas) == 1, "Division starts at the chosen module");
+    try { CourseManifest.DivideModules(list.Aulas, "Módulo", 1, 4); Check(false, "More modules than videos"); }
+    catch (FormatException ex) { Check(ex.Message.Contains("no máximo 3"), "More modules than videos explained"); }
     Check(list.Destination(moduleRoot, per[0]) == Path.Combine(moduleRoot,"Curso","Modulo 1"), "Individual module destination");
     Check(list.Destination(moduleRoot, list.Aulas[0]) == Path.Combine(moduleRoot,"Curso","Padrao"), "Default module fallback");
     Check(list.Destination(moduleRoot, per[0], true) == Path.Combine(moduleRoot,"Modulo 1"), "Direct course folder");

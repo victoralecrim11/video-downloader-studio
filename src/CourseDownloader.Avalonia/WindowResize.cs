@@ -75,6 +75,10 @@ internal static class WindowResize
         Require(window.CanResize&&double.IsPositiveInfinity(window.MaxWidth)&&double.IsPositiveInfinity(window.MaxHeight),"fixed size");
         Size(design.Width,design.Height);
         Require(host.Extent.Width<=host.Viewport.Width+0.6&&host.Extent.Height<=host.Viewport.Height+0.6,$"scrolls at the design size {design}: {host.Extent} in {host.Viewport}");
+        // Botões vizinhos com margens diferentes ficavam em degrau, como "Cancelar" e "Aplicar módulos".
+        foreach(var line in window.GetVisualDescendants().OfType<Button>().Where(b=>b.GetType()==typeof(Button)&&b.IsEffectivelyVisible&&b.Parent is WrapPanel or StackPanel{Orientation:Avalonia.Layout.Orientation.Horizontal}).GroupBy(b=>b.Parent))
+            foreach(var (left,right) in line.Zip(line.Skip(1)))
+                Require(right.Bounds.Y>=left.Bounds.Bottom||Math.Abs(left.Bounds.Y-right.Bounds.Y)<=0.6&&Math.Abs(left.Bounds.Bottom-right.Bounds.Bottom)<=0.6,$"buttons out of line: {left.Content} {left.Bounds}, {right.Content} {right.Bounds}");
         // Coluna que divide a largura não pode sumir quando as vizinhas crescem.
         foreach(var column in window.GetVisualDescendants().OfType<DataGrid>().SelectMany(g=>g.Columns).Where(c=>c.Width.IsStar))
             Require(column.MinWidth>=80,$"column without a readable minimum: {column.Header}");
