@@ -38,6 +38,14 @@ const NO_VIDEO = "item sem vídeo (texto ou documento), ignorado";
 const FINAL = new Set([LOCKED, PROTECTED, NO_VIDEO]);
 /** Segundos que um arquivo direto ou um player incorporado espera por uma playlist, que tem preferência. */
 const PLAYLIST_GRACE = 4;
+/** Depois de três aulas seguidas só com arquivo direto, o curso é assim: a espera pela playlist cai para isto. */
+const SHORT_GRACE = 1;
+/** Esperas, em segundos, quando o site para de entregar os vídeos na detecção automática; depois da última, ela é interrompida. */
+const WAITS = [120, 300, 900];
+/** Espera pedida pelo site (Retry-After) maior que isto: não segura a detecção, avisa e para. */
+const LONGEST_WAIT = 1800;
+/** Intervalo mínimo entre aulas depois que o site parou de entregar os vídeos uma vez. */
+const SLOW_PAUSE = 3;
 const DRM_SYSTEMS = ["com.widevine", "com.apple.streamingkeydelivery", "skd://", "com.microsoft.playready",
   "urn:uuid:edef8ba9", "urn:uuid:9a04f079", "urn:uuid:94ce86fb", "cenc:default_KID"];
 const EXPIRY_KEYS = ["expires", "exp", "expiry", "Expires", "token_expires"];
@@ -313,6 +321,7 @@ class NetworkCapture {
     this.active = false;
     this.staleFrames = new Map();
     this.baseline = [];
+    this.refused = null;
     this.listen(source);
   }
   listen(source) {
@@ -320,7 +329,7 @@ class NetworkCapture {
     source.on("response", (response) => this.onResponse(response));
   }
   /** baseline: playlists da aula que a página mostrou sozinha; vistas de novo na própria página, podem ser dela ainda. */
-  reset(baseline = []) { this.candidates = []; this.staleFrames = new Map(); this.baseline = baseline; this.active = true; }
+  reset(baseline = []) { this.refused = null; this.candidates = []; this.staleFrames = new Map(); this.baseline = baseline; this.active = true; }
   stop() { this.active = false; }
   /** Players abertos agora: o que eles ainda pedirem depois da troca é da aula anterior. */
   markFrames() { this.staleFrames = new Map(this.page.frames().filter((f) => f.parentFrame()).map((f) => [f, f.url()])); }
@@ -341,6 +350,7 @@ class NetworkCapture {
   }
   onResponse(response) {
     if (!this.active) return;
+    this.noteRefusal(response);
     const url = response.url();
     const hit = this.candidates.find((c) => c.url === url);
     if (hit) { hit.response = response; return; }
@@ -348,6 +358,21 @@ class NetworkCapture {
     const type = response.headers()["content-type"], request = response.request();
     const kind = mediaKind(url, type) || (response.status() < 300 ? directKind(url, request.resourceType() === "media", type) : null);
     if (kind) this.add(url, kind, request, response);
+  }
+  /** Guarda a resposta em que o site recusou a página, os dados ou o vídeo desta aula. O excesso de acessos (429) vale mais que as outras. */
+  noteRefusal(response) {
+    const codigo = response.status();
+    if (codigo < 400 || codigo === 404 || this.refused?.codigo === 429) return;
+    const request = response.request(), type = request.resourceType();
+    if (!["document", "xhr", "fetch", "media"].includes(type)) return;
+    try {
+      const frame = request.frame();
+      if (this.others.has(frame.page())) return;
+      const documento = type === "document" && !frame.parentFrame();
+      const video = type === "media" || !!mediaKind(response.url());
+      if (!documento && !video && codigo !== 429 && !sameSite(response.url(), this.page.url())) return; // estatísticas e anúncios de terceiros
+      this.refused = { codigo, documento, espera: retryAfter(response.headers()["retry-after"]) };
+    } catch { /* service worker ou frame que já saiu */ }
   }
   /** Iframe de uma hospedagem conhecida abrindo: é uma navegação nova, então nunca é o player da aula anterior. */
   addEmbed(request) {
@@ -364,7 +389,9 @@ class NetworkCapture {
    * nenhuma outra aparecer em 4 s (há plataformas que trocam o vídeo dentro do mesmo iframe).
    */
   fresh(taken) {
-    const open = this.candidates.filter((c) => !taken.some((t) => sameMediaPath(c.url, t)));
+    // Vídeo que o próprio site recusou não serve: o link iria quebrado para a lista. O player incorporado é só a página da hospedagem,
+    // que pode recusar este navegador e ainda assim ser baixada.
+    const open = this.candidates.filter((c) => !(!c.embed && c.response && c.response.status() >= 400) && !taken.some((t) => sameMediaPath(c.url, t)));
     const own = open.filter((c) => !c.stale);
     return own.length ? own : open.filter((c) => now() - c.seen > 4);
   }
@@ -981,16 +1008,90 @@ async function usesDrm(page) {
   return false;
 }
 
-async function waitForMedia(page, capture, opts, taken) {
+/** Segundos do cabeçalho Retry-After, que vem em segundos ou como data; 0 sem ele. */
+function retryAfter(value, at = Date.now()) {
+  if (!value) return 0;
+  const seconds = /^\s*\d+\s*$/.test(value) ? +value : (Date.parse(value) - at) / 1000;
+  return seconds > 0 ? Math.ceil(seconds) : 0;
+}
+
+/**
+ * Roda dentro do frame: a mensagem com que a página diz que o vídeo não carregou, ou "". Títulos, links e listas ficam de fora,
+ * porque uma aula pode se chamar "Erro ao carregar o vídeo", e perguntas também: "Problema ao carregar o vídeo?" é um texto de ajuda.
+ */
+function errorMessage() {
+  if ([...document.querySelectorAll("video")].some((v) => v.readyState >= 1)) return "";
+  const what = "(v[ií]deos?|aula|player|m[ií]dia|conte[uú]do|reprodu[cç][aã]o)", media = "(videos?|media|player|lesson|content|playback)";
+  const known = [
+    new RegExp(`(n[aã]o (foi poss[ií]vel|conseguimos|deu para)|(falha|erro|problema) (ao|em|na tentativa de)) (carregar|reproduzir|abrir|exibir|obter|buscar)[^.!]{0,25}\\b${what}`, "i"),
+    new RegExp(`\\b${what} n[aã]o (carregou|abriu|p[oôu]de ser (carregad|reproduzid|exibid)|foi carregad)`, "i"),
+    /(erro|falha) (no|de|do|na) (v[ií]deo|player|reprodu[cç][aã]o)/i,
+    new RegExp(`(could ?n[o'’]t|can ?not|can['’]t|unable to|failed to|error|problem) ?(be )?(load|play|fetch|open)(ed|ing)?[^.!?]{0,25}\\b${media}`, "i"),
+    new RegExp(`\\b${media}[^.!?]{0,15}(could ?n[o'’]t|can ?not|can['’]t|failed to) (be )?(load|play)`, "i"),
+    /(muitas|excesso de|limite de) (requisi[cç][oõ]es|tentativas|solicita[cç][oõ]es|acessos)|too many requests|rate limit/i,
+    /sess[aã]o (expirou|expirada|encerrada)|session (has )?expired/i,
+  ];
+  const walker = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) {
+    const text = walker.currentNode.data.replace(/\s+/g, " ").trim(), el = walker.currentNode.parentElement;
+    if (text.length < 8 || text.length > 200 || text.includes("?") || !el || !known.some((k) => k.test(text))) continue;
+    if (el.closest("script,style,noscript,template,a,button,li,nav,aside,header,footer,h1,h2,h3")) continue;
+    if (el.checkVisibility ? el.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true }) : el.getClientRects().length) return text;
+  }
+  return "";
+}
+
+/** Mensagem de erro do player ou da página, em qualquer frame. */
+async function pageError(page) {
+  for (const frame of page.frames()) {
+    try { const text = await frame.evaluate(errorMessage); if (text) return text; } catch { /* frame saiu */ }
+  }
+  return "";
+}
+
+/** A página está pedindo a senha: a sessão acabou no meio. */
+async function asksPassword(page) {
+  try {
+    return await page.evaluate(() => [...document.querySelectorAll("input[type=password]")].some((i) => i.getClientRects().length > 0));
+  } catch { return false; }
+}
+
+/**
+ * Por que o site deixou de entregar o vídeo desta aula, ou null se nada indica um problema dele. certo: a própria página mostra isso;
+ * sem certo, é só um pedido recusado, comum também em páginas que funcionam. forte: não adianta tentar a próxima aula.
+ */
+async function siteTrouble(page, capture, opts) {
+  // Recusa que também apareceu em aulas que abriram não explica nada.
+  const refused = capture.refused && (capture.refused.documento || !opts.ruido?.has(capture.refused.codigo)) ? capture.refused : null, codigo = refused?.codigo || 0, espera = refused?.espera || 0;
+  if (await asksPassword(page)) return { motivo: "login", codigo, mensagem: "", espera: 0, certo: true, forte: true };
+  const mensagem = await pageError(page);
+  if (codigo === 429 || (codigo === 503 && espera)) return { motivo: "limite", codigo, mensagem, espera, certo: true, forte: true };
+  if (codigo === 401 || /sess[aã]o|session/i.test(mensagem)) return { motivo: "login", codigo, mensagem, espera: 0, certo: !!mensagem || !!refused?.documento, forte: false };
+  if (codigo) return { motivo: "recusa", codigo, mensagem, espera, certo: !!mensagem || refused.documento, forte: false };
+  return mensagem ? { motivo: "pagina", codigo: 0, mensagem, espera: 0, certo: true, forte: false } : null;
+}
+
+const troubleText = ({ motivo, codigo, mensagem }) => (motivo === "login" ? "o site pediu login de novo" : motivo === "limite" ? "o site limitou os acessos seguidos"
+  : motivo === "rede" ? "a página não respondeu" : motivo === "recusa" ? "o site recusou o vídeo" : "a página não carregou o vídeo") + (codigo ? ` (código ${codigo})` : "") + (mensagem ? `: "${mensagem}"` : "");
+
+/** patience: segundos que a página pode ficar mostrando um erro antes de a espera pelo vídeo acabar. */
+async function waitForMedia(page, capture, opts, taken, patience = 3) {
   const deadline = now() + opts.tempo;
   const start = now();
-  let played = false, nudged = false, firstSeen = null, lockCheck = 4, texts = 0;
+  let played = false, nudged = false, firstSeen = null, lockCheck = 4, texts = 0, errorCheck = 1, errorSince = null;
   while (now() < deadline) {
     await sleep(100);
     const found = capture.fresh(taken);
+    // A página já disse que não vai mostrar o vídeo: esperar o tempo todo só atrasa a nova tentativa.
+    if (!found.length && now() - start > errorCheck) {
+      errorCheck += 0.5;
+      const failing = capture.refused?.codigo === 429 || capture.refused?.documento || (await pageError(page));
+      errorSince = failing ? errorSince ?? now() : null;
+      if (failing && now() - errorSince >= patience) return false;
+    }
     const fresh = found.filter(isPlaylist);
     if (fresh.length && firstSeen === null) firstSeen = now();
-    if (!fresh.length && found.some((c) => now() - c.seen > PLAYLIST_GRACE) && (await choose(page, found))) return true;
+    if (!fresh.length && found.some((c) => now() - c.seen > (opts.diretos >= 3 ? SHORT_GRACE : PLAYLIST_GRACE)) && (await choose(page, found))) return true;
     if (firstSeen !== null) {
       // Espera um pouco depois da 1ª playlist para a mestre (se vier depois) entrar também.
       // Sem resposta ainda, a playlist não tem qualidades nem aviso de proteção para ler: espera mais, até 6 s.
@@ -1074,8 +1175,10 @@ async function captureLesson(tab, opts, lesson, index) {
     if (!lesson.link) capture.markFrames();
     await openLesson(page, opts, lesson, index, () => capture.fresh(taken).length > 0);
   }
-  for (; attempt < 2; attempt++) {
+  for (const first = attempt; attempt < 2; attempt++) {
     if (attempt) {
+      const trouble = attempt > first ? await siteTrouble(page, capture, opts) : null;
+      if (trouble?.forte) break; // recarregar seria insistir com quem acabou de recusar
       if ((await isLocked(page, opts)) || (await usesDrm(page)) || (await withoutVideo(page, opts)) === "documento") break;
       // A aula já estava aberta (ou o player não recarregou): recarrega a página uma vez.
       // Sem endereço próprio por aula, a recarga volta à aula que a página mostra sozinha: a playlist dela não serve.
@@ -1083,10 +1186,11 @@ async function captureLesson(tab, opts, lesson, index) {
         if (opts.automatico) break; // ela mostraria a primeira aula de novo; quem tenta outra vez é a conferência (settle)
         avoid = [...taken, ...shown];
       }
+      if (trouble?.certo) await sleep(2000);
       capture.reset();
       await page.reload({ waitUntil: "domcontentloaded" });
     }
-    if (await waitForMedia(page, capture, opts, avoid)) break;
+    if (await waitForMedia(page, capture, opts, avoid, attempt ? 6 : 3)) break;
   }
   capture.stop();
   const result = { ...lesson };
@@ -1095,13 +1199,19 @@ async function captureLesson(tab, opts, lesson, index) {
   const fresh = capture.fresh(avoid);
   const chosen = await choose(page, fresh);
   if (!chosen) {
-    result.erro = (await isLocked(page, opts)) ? LOCKED : (await usesDrm(page)) ? PROTECTED
-      : !fresh.length && (await withoutVideo(page, opts)) ? NO_VIDEO : NOT_FOUND;
+    result.erro = (await isLocked(page, opts)) ? LOCKED : (await usesDrm(page)) ? PROTECTED : NOT_FOUND;
+    if (result.erro !== NOT_FOUND || fresh.length) return result;
+    // Uma página de erro também é "só texto": sem esta conferência, a aula seria ignorada como se não tivesse vídeo.
+    const trouble = await siteTrouble(page, capture, opts);
+    if (!trouble?.certo && (await withoutVideo(page, opts))) result.erro = NO_VIDEO;
+    else if (trouble) { result.erro = troubleText(trouble); result.problema = trouble; }
     return result;
   }
   // Todas as mídias desta aula (mestre, qualidades, player) ficam reservadas para não irem para a próxima.
   taken.push(...fresh.map((c) => c.url), chosen.url);
   if (isPlaylist(chosen) && hasDrm(await readBody(chosen))) { result.erro = PROTECTED; return result; }
+  if (capture.refused && capture.refused.codigo !== 429) (opts.ruido ||= new Set()).add(capture.refused.codigo);
+  opts.diretos = chosen.kind === "video" ? (opts.diretos || 0) + 1 : 0;
   Object.assign(result, await mediaFields(page, chosen));
   if (opts.automatico && isPlaylist(chosen)) result.info = playlistInfo(await readBody(chosen), chosen.url);
   if (chosen.embed) return result;
@@ -1120,12 +1230,16 @@ function repeatedMedia(results) {
  * Captura as aulas em várias abas ao mesmo tempo, cada uma pegando a próxima da fila. No fim, a aba principal refaz
  * sozinha as que falharam ou ficaram com o mesmo vídeo de outra. Na detecção, que você acompanha pela lista, essa conferência
  * é feita na hora, aula por aula: quando a última termina, nada recomeça. opts.parado encerra a fila.
+ * Também na detecção, quando o site para de entregar os vídeos, a fila descansa (rest) e continua da mesma aula, com uma aba só.
+ * O Studio não contorna a recusa: se ela continua depois das esperas, a fila para, com o motivo em opts.interrompido.
  * Devolve os resultados na ordem de lessons.
  */
 async function captureAll(main, newTab, opts, pages, lessons, onResult = () => {}) {
   const results = new Array(lessons.length);
   const queue = lessons.map((_, i) => i);
-  let done = 0, strikes = 0, single = false, doubts = 0;
+  const before = opts.feitas || 0, total = before + lessons.length; // ao continuar, a contagem segue de onde parou
+  let done = before, strikes = 0, single = !!opts.devagar, doubts = 0;
+  let stall = null, suspects = [], patience = 2, rests = 0, calm = 0;
 
   const captureOne = async (tab, i) => {
     const lesson = lessons[i], started = now();
@@ -1141,6 +1255,11 @@ async function captureAll(main, newTab, opts, pages, lessons, onResult = () => {
       if (lesson.link) tab.current = -1;
     } catch (error) {
       result = { ...lesson, erro: failureReason(error).slice(0, 200) };
+      if (opts.automatico && !tab.page.isClosed()) {
+        const trouble = await siteTrouble(tab.page, tab.capture, opts).catch(() => null);
+        if (trouble?.certo) { result.problema = trouble; result.erro = troubleText(trouble); }
+        else if (/net::ERR_|NS_ERROR|Timeout/.test(String(error?.message))) result.problema = { motivo: "rede", codigo: 0, mensagem: "", espera: 0, certo: true, forte: false };
+      }
     }
     result.segundos = now() - started;
     return result;
@@ -1148,8 +1267,8 @@ async function captureAll(main, newTab, opts, pages, lessons, onResult = () => {
   const report = (i, result, n) => {
     onResult(result);
     const status = result.url ? `OK ${(result.tipo || "youtube").toUpperCase()}` : result.erro === NO_VIDEO ? NO_VIDEO : `FALHOU: ${result.erro}`;
-    log(`[${n}/${lessons.length}] ${String(result.ordem).padStart(3, "0")} ${lessons[i].titulo.slice(0, 70)} -> ${status}${result.aviso ? ` (${result.aviso})` : ""} (${result.segundos.toFixed(1)} s)`);
-    emit({ tipo: "aula", atual: n, total: lessons.length, ordem: result.ordem, titulo: lessons[i].titulo, ok: !!result.url, erro: result.erro || "", aviso: result.aviso || "" });
+    log(`[${n}/${total}] ${String(result.ordem).padStart(3, "0")} ${lessons[i].titulo.slice(0, 70)} -> ${status}${result.aviso ? ` (${result.aviso})` : ""} (${result.segundos.toFixed(1)} s)`);
+    emit({ tipo: "aula", atual: n, total, ordem: result.ordem, titulo: lessons[i].titulo, ok: !!result.url, erro: result.erro || "", aviso: result.aviso || "" });
   };
 
   /** Tenta de novo uma aula, sem aceitar o vídeo que já é de outra. */
@@ -1165,15 +1284,49 @@ async function captureAll(main, newTab, opts, pages, lessons, onResult = () => {
    */
   const settle = async (tab, i) => {
     const first = results[i], twin = first.url ? results.findIndex((r, j) => j !== i && r?.url && sameMediaPath(r.url, first.url)) : -1;
-    if (doubts >= 3 || (first.url ? twin < 0 : FINAL.has(first.erro))) return;
+    if (doubts >= 3 || (first.problema && (lessons[i].link || first.problema.forte)) || (first.url ? twin < 0 : FINAL.has(first.erro))) return;
     const second = await again(tab, i);
     if (second.url) { results[i] = second; doubts = 0; return; }
     if (twin >= 0) first.aviso ||= `mesmo vídeo de "${lessons[twin].titulo.slice(0, 70)}"`;
+    if (second.problema) results[i] = second;
     doubts++;
   };
 
+  const settled = (i) => report(i, results[i], ++done);
+  /** As aulas que falharam por problema do site saem como falhas: outra abriu depois, então o problema era delas. */
+  const giveUp = () => { for (const i of suspects.splice(0)) settled(i); };
+  /** Espera e deixa a mesma aula tentar de novo; false quando o site continuou recusando ou a espera não resolve. */
+  const rest = async (main) => {
+    const { motivo, codigo, mensagem, espera } = stall, held = suspects.length;
+    const requeue = () => {
+      for (const i of suspects) results[i] = undefined;
+      queue.unshift(...suspects.splice(0).sort((a, b) => a - b));
+    };
+    requeue();
+    main.current = -1; main.fresh = false;
+    single = opts.devagar = true;
+    const seconds = Math.max(espera, opts.esperas[rests] ?? 0), about = { motivo, codigo, mensagem, faltam: queue.length };
+    if (motivo === "login" || rests >= opts.esperas.length || espera > LONGEST_WAIT) { opts.interrompido = about; return false; }
+    rests++; calm = 0;
+    patience = held + 1; // além das que já falharam, uma aula nova: se ela abrir, o problema não é do site
+    opts.tentarAgora = false;
+    log(`${troubleText(stall)}. Nova tentativa em ${Math.ceil(seconds / 60)} min.`);
+    emit({ tipo: "pausa", ...about, segundos: seconds });
+    for (const until = now() + seconds; now() < until && !opts.tentarAgora && !opts.parado && !main.page.isClosed();) await sleep(200);
+    requeue(); // as que outra aba ainda estava lendo quando a pausa começou
+    stall = null;
+    if (!opts.parado && !main.page.isClosed()) emit({ tipo: "retomada", faltam: queue.length });
+    return true;
+  };
+  /** Guarda a falha causada pelo site e diz se é hora de esperar. Uma só pode ser da própria aula, a não ser que a página já explique. */
+  const hold = (i, trouble) => {
+    suspects.push(i); calm = 0;
+    if (trouble.forte || suspects.length >= patience) stall = stall?.forte ? stall : trouble;
+  };
+
   const work = async (tab) => {
-    while (queue.length && !opts.parado && !main.page.isClosed() && (tab === main || !single)) {
+    while ((queue.length || stall) && !opts.parado && !opts.interrompido && !main.page.isClosed() && (tab === main || (!single && !stall))) {
+      if (stall) { if (await rest(main)) continue; return; }
       const i = queue.shift();
       let result = await captureOne(tab, i);
       if (opts.parado) return;
@@ -1181,10 +1334,13 @@ async function captureAll(main, newTab, opts, pages, lessons, onResult = () => {
       if (tab !== main && !result.url && (tab.page.isClosed() || (!lessons[i].link && tab.current < 0))) { queue.unshift(i); return; }
       results[i] = result;
       if (opts.automatico) { await settle(tab, i); if (opts.parado) return; result = results[i]; }
+      if (opts.automatico && result.problema) { hold(i, result.problema); await sleep(opts.pausa * 1000); continue; }
+      if (result.url && !stall) { giveUp(); patience = 2; if (++calm >= 10) rests = 0; }
       strikes = result.url || FINAL.has(result.erro) ? 0 : strikes + 1;
       if (strikes >= STRIKES && !single && opts.abas > 1) { single = true; log("Várias aulas seguidas sem link: continuando com uma aba só."); }
-      report(i, result, ++done);
-      await sleep(opts.pausa * 1000);
+      settled(i);
+      if (opts.automatico && strikes === STRIKES) emit({ tipo: "semvideo", seguidos: STRIKES });
+      await sleep(Math.max(opts.pausa, opts.devagar ? opts.pausaLenta : 0) * 1000);
     }
   };
   const extra = async () => {
@@ -1203,6 +1359,8 @@ async function captureAll(main, newTab, opts, pages, lessons, onResult = () => {
   await Promise.all([work(main), ...Array.from({ length: Math.max(0, extras) }, extra)]);
   // Uma aba extra pode ter devolvido a aula dela depois que a principal já tinha terminado.
   await work(main);
+  if (!opts.parado && !opts.interrompido) giveUp();
+  if (opts.interrompido || (opts.automatico && opts.parado)) return results;
 
   if (main.page.isClosed()) {
     log("A aba da captura foi fechada; as aulas restantes ficaram sem link.");
@@ -1866,7 +2024,7 @@ async function run(opts) {
   }
   const { page, source, extras, newTab, close } = await launch(playwright, opts);
   closeCapture = close;
-  const finish = async () => { if (!closeCapture) return; closeCapture = null; await close(); };
+  const finish = async () => { const release = closeCapture; if (!release) return; closeCapture = null; await release(); };
   try {
     const capture = new NetworkCapture(page, source, extras);
     if (opts.detectar) return await runDetect(opts, page, source, capture, finish);
@@ -1923,7 +2081,22 @@ async function run(opts) {
       main.titles = pages[main.current].listing.aulas.map((a) => normalizeTitle(a.titulo));
     }
     const started = now();
-    if (opts.automatico) return await runAutomatic(opts, course, (onResult) => captureAll(main, newTab, opts, pages, picked.map((i) => lessons[i]), onResult), finish);
+    if (opts.automatico) {
+      let tab = main, open = newTab;
+      /** Lê as aulas pedidas. Para continuar depois de parar, o navegador já foi liberado: abre de novo. taken: vídeos já achados. */
+      const read = async (list, taken, onResult) => {
+        if (!closeCapture || tab.page.isClosed()) {
+          await finish();
+          const again = await launch(playwright, opts);
+          closeCapture = again.close;
+          tab = { page: again.page, capture: new NetworkCapture(again.page, again.source, again.extras), fresh: false, current: -1, titles: [] };
+          open = again.newTab;
+        }
+        tab.taken = taken;
+        return captureAll(tab, open, opts, pages, list, onResult);
+      };
+      return await runAutomatic(opts, course, picked.map((i) => lessons[i]), read, finish);
+    }
     const out = opts.saida ? path.resolve(opts.saida) : path.join(process.cwd(), `${safeFileName(course)}.json`);
     const captured = new Map();
     savePartial = () => {
@@ -2022,6 +2195,7 @@ function pickQuality(info, limit) {
 
 /** Pedido do Studio para parar de procurar e continuar esperando a escolha. */
 const isStop = (line) => /^\s*parar\s*$/i.test(line || "");
+const isResume = (line) => /^\s*continuar\s*$/i.test(line || "");
 
 /** Um item por vídeo: some a qualidade que já está numa playlist principal e o player que mostrou a própria playlist. */
 function visibleMedia(items) {
@@ -2066,44 +2240,70 @@ function saveChosen(opts, course, chosen, { altura, modulos }) {
   emit({ tipo: "fim", arquivo: out, ok: aulas.length, total: aulas.length, semLink: [], melhorQualidade: best, expira: expiry ? expiry.toISOString() : "" });
 }
 
-/** Percorre as aulas como a captura de cursos, mas mostra cada vídeo na lista e grava só os escolhidos, a qualquer momento. */
-async function runAutomatic(opts, course, captureLessons, finish) {
-  const found = new Map();
+/**
+ * Percorre as aulas como a captura de cursos, mas mostra cada vídeo na lista e grava só os escolhidos, a qualquer momento.
+ * "continuar" lê só as que faltam, depois de parar, de uma interrupção ou do fim; durante uma pausa, tenta na hora.
+ */
+async function runAutomatic(opts, course, lessons, read, finish) {
+  const found = new Map(), closed = new Set(); // closed: aulas que não têm vídeo para baixar, mesmo tentando de novo
   const list = () => [...found.values()].sort((a, b) => a.ordem - b.ordem);
+  const missing = () => lessons.filter((l) => !found.has(l.ordem) && !closed.has(l.ordem));
   const show = () => emit({ tipo: "midias", itens: list().map((r) => ({ id: r.ordem, titulo: r.titulo, formato: r.tipo && r.tipo !== "pagina" ? r.tipo : "player",
     site: new URL(r.url).hostname, alturas: r.info?.alturas || [], duracao: r.duracao || (r.info?.duracao && !r.info.aoVivo ? clock(r.info.duracao) : ""), aoVivo: !!r.info?.aoVivo, drm: false, bytes: 0, modulo: r.modulo || "" })) });
-  let done = false, total = 0;
-  const reading = captureLessons((result) => {
-    if (done || opts.parado) return;
-    if (result.url) found.set(result.ordem, result); else found.delete(result.ordem); // na segunda passada um link pode ser corrigido
-    show();
-  }).then((results) => { total = results.filter((r) => r.erro !== NO_VIDEO).length; }, (error) => { if (!done && !opts.parado) throw error; });
-  let over = false;
-  reading.then(() => { over = true; }, () => { over = true; });
-  let told = false;
+  let done = false, ignored = 0, over = false, told = false, reading = null;
+  const start = (rest) => {
+    over = told = false;
+    opts.parado = false; opts.interrompido = null;
+    opts.feitas = lessons.length - rest.length;
+    reading = read(rest, list().map((r) => r.url), (result) => {
+      if (done || opts.parado) return;
+      if (result.url) found.set(result.ordem, result); else if (FINAL.has(result.erro)) closed.add(result.ordem);
+      if (result.erro === NO_VIDEO) ignored++;
+      show();
+    }).catch((error) => {
+      if (done || opts.parado) return;
+      if (!found.size) throw error;
+      opts.interrompido = { motivo: "navegador", codigo: 0, mensagem: failureReason(error, BROWSER_NAMES[opts.navegador]), faltam: missing().length }; // a lista não se perde
+    });
+    reading.then(() => { over = true; }, () => { over = true; });
+  };
+  start(lessons);
   for (;;) {
     if (over && !told && !opts.parado) {
       await reading;
-      await finish(); // o navegador já fez a parte dele: a escolha não precisa dele aberto
       told = true;
-      if (!found.size) { log("Nenhuma aula teve link."); return 4; }
-      emit({ tipo: "pronto", ok: found.size, total });
+      if (opts.interrompido) {
+        // O navegador continua aberto: pode ser preciso entrar de novo no site.
+        emit({ tipo: "interrompido", ...opts.interrompido, ok: found.size, faltam: missing().length });
+      } else {
+        await finish(); // o navegador já fez a parte dele: a escolha não precisa dele aberto
+        if (!found.size) { log("Nenhuma aula teve link."); return 4; }
+        emit({ tipo: "pronto", ok: found.size, total: lessons.length - ignored, faltam: missing().length });
+      }
       if (!eventsOn) for (const r of list()) log(`  ${r.ordem}. ${r.titulo}`);
     }
     const line = commands.shift();
     if (line === undefined) { await sleep(200); continue; }
+    if (isResume(line)) {
+      if (!told && !opts.parado) { opts.tentarAgora = true; continue; }
+      await reading.catch(() => {}); // a aula que estava aberta ao parar
+      if (!missing().length) continue;
+      emit({ tipo: "retomada", faltam: missing().length });
+      start(missing());
+      continue;
+    }
     if (isStop(line)) {
       if (told || opts.parado) continue; // a leitura já tinha terminado
       opts.parado = true;
       if (!found.size) { log("A detecção parou antes do primeiro vídeo."); return 4; }
-      emit({ tipo: "parado", ok: found.size });
+      emit({ tipo: "parado", ok: found.size, faltam: missing().length });
       await finish();
       continue;
     }
     const choice = parseChoice(line);
     const chosen = choice ? list().filter((r) => choice.ids.includes(r.ordem)) : [];
     if (!chosen.length) { if (line.trim()) log('Digite "usar 1,3" com os números da lista.'); if (choice && eventsOn) return 4; continue; }
-    done = true;
+    done = opts.parado = true;
     saveChosen(opts, course, chosen, choice);
     return 0;
   }
@@ -2325,7 +2525,9 @@ Captura a lista de aulas e os vídeos (HLS, DASH, arquivo direto ou player de ho
                            "usar 1,3 720", para limitar a altura) e Enter para gravar os escolhidos no JSON
   --automatico             Com --detectar, abre as aulas da página uma por uma e lista os vídeos, sem você dar play. A escolha
                            com "usar 1,3" vale a qualquer momento e encerra a leitura. "parar" encerra só a leitura: os
-                           vídeos já listados continuam esperando a escolha (vale também sem --automatico)
+                           vídeos já listados continuam esperando a escolha (vale também sem --automatico). "continuar"
+                           lê só as aulas que faltam ou, numa pausa, tenta na hora
+  --esperas S,S,S          Com --automatico, quanto esperar quando o site para de entregar os vídeos (padrão: ${WAITS.join(",")})
   --filtro TEXTO           Com --catalogo, só as trilhas com essas palavras no nome (ex.: "NLW 15")
   --eventos                Também escreve o progresso em linhas JSON (${EVENT_PREFIX}{...}), para o Studio
   --parar-pela-entrada     Para e encerra a aba da captura quando a entrada padrão fechar (usado pelo Studio).
@@ -2338,7 +2540,7 @@ function parseCli(argv) {
     options: {
       curso: { type: "string" }, saida: { type: "string" }, aulas: { type: "string" }, login: { type: "boolean" },
       perfil: { type: "string" }, navegador: { type: "string" }, executavel: { type: "string" }, cdp: { type: "string" },
-      headless: { type: "boolean" }, tempo: { type: "string" }, "tempo-lista": { type: "string" }, pausa: { type: "string" }, abas: { type: "string" },
+      headless: { type: "boolean" }, tempo: { type: "string" }, "tempo-lista": { type: "string" }, pausa: { type: "string" }, abas: { type: "string" }, esperas: { type: "string" },
       "seletor-aulas": { type: "string" }, "seletor-modulos": { type: "string" }, "expandir-modulos": { type: "boolean" },
       "titulo-da-pagina": { type: "boolean" }, "sem-modulos": { type: "boolean" }, formato: { type: "string" }, "somente-lista": { type: "boolean" },
       detectar: { type: "boolean" }, automatico: { type: "boolean" }, catalogo: { type: "boolean" }, filtro: { type: "string" },
@@ -2356,6 +2558,8 @@ function parseCli(argv) {
   const abas = number("abas", DEFAULT_TABS);
   if (!Number.isInteger(abas) || abas < 1 || abas > MAX_TABS) throw new Error(`--abas: use um número inteiro de 1 a ${MAX_TABS}.`);
   if (values.automatico && !values.detectar) throw new Error("--automatico só vale com --detectar.");
+  const esperas = values.esperas === undefined ? WAITS : values.esperas.split(",").map(Number);
+  if (esperas.some((s) => !Number.isFinite(s) || s < 0)) throw new Error("--esperas precisa ser uma lista de segundos, como 120,300.");
   const navegador = values.navegador || "chrome";
   if (!BROWSERS.includes(navegador)) throw new Error(`--navegador: use ${BROWSERS.join(", ")}.`);
   if (navegador === "firefox" && (values.cdp || values.executavel)) throw new Error("O Firefox usa a versão do Playwright; não aceita CDP nem o executável do Firefox comum.");
@@ -2363,7 +2567,7 @@ function parseCli(argv) {
   return {
     url: positionals[0], curso: values.curso, saida: values.saida, aulas: values.aulas, login: !!values.login,
     perfil: path.resolve(values.perfil || defaultProfile(navegador)), perfilPadrao: !values.perfil, navegador, executavel: values.executavel, cdp: values.cdp,
-    headless: !!values.headless, tempo: number("tempo", 25), tempoLista: number("tempo-lista", undefined), pausa: number("pausa", 0.3), abas,
+    headless: !!values.headless, tempo: number("tempo", 25), tempoLista: number("tempo-lista", undefined), pausa: number("pausa", 0.3), pausaLenta: Math.min(SLOW_PAUSE, ...esperas), abas, esperas,
     seletorAulas: values["seletor-aulas"], seletorModulos: values["seletor-modulos"], expandirModulos: !!values["expandir-modulos"],
     tituloDaPagina: !!values["titulo-da-pagina"], formato: values.formato, somenteLista: !!values["somente-lista"], semModulos: !!values["sem-modulos"],
     eventos: !!values.eventos, soEstaPagina: !!values["so-esta-pagina"], catalogo: !!values.catalogo, detectar: !!values.detectar && !values.automatico, automatico: !!values.automatico, filtro: values.filtro,
@@ -2403,10 +2607,10 @@ async function main(argv = process.argv.slice(2)) {
 }
 
 module.exports = {
-  mediaKind, directKind, embedSource, sameMediaPath, isMasterPlaylist, hasDrm, pickHeaders, cookieHeader, tokenExpiry, normalizeTitle,
+  NetworkCapture, mediaKind, directKind, embedSource, sameMediaPath, isMasterPlaylist, hasDrm, pickHeaders, cookieHeader, tokenExpiry, normalizeTitle,
   courseFromTitle, parseRange, buildManifest, cleanModules, isListedLesson, lessonIds, overlap, isLessonPage, moduleNames, moduleSummary, moduleOfLesson, safeFileName, parseCli, main, EVENT_PREFIX, pageModule, sameCourse, moduleKey, orderModules, menuOrder,
   trackName, filterCards, userDataDir, userDataDirs, flatpakBrowser, launchFlatpak, activePort, openBrowsers, sameSite, tabRank, claim, release, othersCapturing, freeProfile, courseModules, repeatedMedia, browserExecutable, defaultProfile, supportsOpenBrowser,
-  playlistInfo, pickQuality, visibleMedia, parseChoice, failureReason, failureDetail, visit, evaluateList, readPage, readBody, waitForMedia, loadPlaywright,
+  playlistInfo, pickQuality, visibleMedia, parseChoice, retryAfter, failureReason, failureDetail, visit, evaluateList, readPage, readBody, waitForMedia, loadPlaywright,
 };
 
 if (require.main === module) {

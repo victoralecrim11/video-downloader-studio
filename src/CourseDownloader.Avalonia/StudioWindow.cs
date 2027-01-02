@@ -1805,7 +1805,7 @@ public sealed partial class StudioWindow : Window
                     var run=new DetectionRun();
                     dialog.Simulate(run,new CaptureEvent("midias"){Items=[new(11,"A","hls","s",[],"",false,false,0),new(12,"B","hls","s",[],"",false,false,0)]});
                     Require(dialog.Searching&&Equals(dialog.StopOrClose.Content,"Parar")&&!dialog.Start.IsEnabled,"detection in progress not shown");
-                    if(end.Kind=="parado"){Click(dialog.StopOrClose);Require(dialog.IsVisible&&run.Stop.IsCompleted&&!run.Token.IsCancellationRequested,"stop discarded the detection");}
+                    if(end.Kind=="parado"){Click(dialog.StopOrClose);Require(dialog.IsVisible&&run.StopRequested&&!run.Token.IsCancellationRequested,"stop discarded the detection");}
                     dialog.Simulate(run,end);dialog.UpdateLayout();
                     Click(dialog.StopOrClose);Require(dialog.IsVisible&&!run.Token.IsCancellationRequested,"double click on stop discarded the videos");
                     Require(dialog.List.Videos.Count==2&&dialog.CanAdd&&!dialog.Searching,"videos lost when the detection ends: "+end.Kind);
@@ -1819,6 +1819,25 @@ public sealed partial class StudioWindow : Window
                     }
                     dialog.EndSimulation();dialog.List.Clear();
                 }
+                // O site parou de entregar os vídeos: a janela diz por quê e deixa continuar, sem perder a lista.
+                var halted=new DetectionRun();
+                void Settle(){for(var i=0;i<4;i++){Avalonia.Threading.Dispatcher.UIThread.RunJobs();dialog.UpdateLayout();}}
+                Require(!dialog.Notice.IsVisible,"notice without a reason");
+                dialog.Simulate(halted,new CaptureEvent("midias"){Items=[new(11,"A","hls","s",[],"",false,false,0)]},new("pausa"){Reason="pagina",PageMessage="Não foi possível carregar o vídeo. Tente recarregar.",Seconds=120,Left=319});Settle();
+                Require(dialog.Notice.IsVisible&&dialog.NoticeText!.StartsWith("Detecção em pausa. A página parou de carregar os vídeos",StringComparison.Ordinal)&&!dialog.Searching&&Equals(dialog.Resume.Content,MediaDetection.RetryNowLabel)&&Equals(dialog.StopOrClose.Content,"Parar"),"paused detection not explained: "+dialog.NoticeText);
+                if(!string.IsNullOrWhiteSpace(shots))
+                {
+                    using var bitmap=new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize((int)dialog.Bounds.Width*2,(int)dialog.Bounds.Height*2),new Vector(192,192));
+                    bitmap.Render(dialog);bitmap.Save(Path.Combine(shots,$"linux-detect-paused-{width:0}.png"));
+                }
+                dialog.Simulate(halted,new CaptureEvent("retomada"){Left=319});Settle();
+                Require(!dialog.Notice.IsVisible&&dialog.Searching,"notice kept after the pause");
+                dialog.Simulate(halted,new CaptureEvent("interrompido",1){Reason="login",Left=319});Settle();
+                Require(dialog.Notice.IsVisible&&dialog.Resume.IsVisible&&Equals(dialog.StopOrClose.Content,"Fechar")&&dialog.CanAdd,"interrupted detection not explained");
+                Require(dialog.Grid.Bounds.Height>=MediaDetection.MinimumList-1,$"list collapsed by the notice at {width}x{height}: {dialog.Grid.Bounds}");
+                Click(dialog.Resume);
+                Require(!dialog.Notice.IsVisible&&dialog.Searching&&dialog.List.Videos.Count==1&&Equals(dialog.StopOrClose.Content,"Parar"),"interrupted detection did not continue from where it was");
+                dialog.EndSimulation();dialog.List.Clear();
                 dialog.Close();
             }
         }

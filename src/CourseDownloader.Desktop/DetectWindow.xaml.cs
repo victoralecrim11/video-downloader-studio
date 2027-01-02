@@ -18,7 +18,8 @@ public partial class DetectWindow : Window
     public CaptureResult? Result { get; private set; }
 
     /// <summary>Os campos só rolam quando a lista ficaria menor que o mínimo.</summary>
-    private void FitHeader(object sender, SizeChangedEventArgs e) => HeaderScroll.MaxHeight = Math.Max(60, e.NewSize.Height - MediaDetection.MinimumList - 52);
+    private void FitHeader(object sender, SizeChangedEventArgs e) => FitHeader();
+    private void FitHeader() => HeaderScroll.MaxHeight = Math.Max(60, Layout.ActualHeight - MediaDetection.MinimumList - 52 - (Notice.IsVisible ? Notice.ActualHeight + 10 : 0));
 
     public DetectWindow(Version version)
     {
@@ -35,6 +36,7 @@ public partial class DetectWindow : Window
         Browser.SelectionChanged += (_, _) => ShowSetup();
         OpenBrowser.Checked += (_, _) => ShowSetup(); OpenBrowser.Unchecked += (_, _) => ShowSetup();
         ShowSetup(); EnableAdd();
+        Notice.SizeChanged += (_, _) => FitHeader(); Notice.IsVisibleChanged += (_, _) => FitHeader();
         Loaded += (_, _) => Url.Focus();
     }
 
@@ -75,9 +77,16 @@ public partial class DetectWindow : Window
         // Com vídeos na lista, um Enter por engano não pode recomeçar a leitura e apagá-los.
         StartButton.Content = waiting ? MediaDetection.AgainLabel : MediaDetection.OpenLabel; StartButton.IsDefault = !waiting; StartButton.ToolTip = waiting ? MediaDetection.AgainTip : null;
         CloseButton.Content = searching ? "Parar" : "Fechar";
-        Progress.IsIndeterminate = searching;
-        ShowSetup(); EnableAdd();
+        ShowNotice(); ShowSetup(); EnableAdd();
     }
+    /// <summary>Aviso de que a detecção está em pausa, foi interrompida ou deixou vídeos para trás.</summary>
+    private void ShowNotice()
+    {
+        Progress.IsIndeterminate = running is { Waiting: false, Paused: false };
+        NoticeText.Text = Sent ? "" : running?.Notice ?? ""; Notice.Visibility = NoticeText.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        ResumeButton.Content = running?.ResumeLabel; ResumeButton.Visibility = running?.CanResume == true ? Visibility.Visible : Visibility.Collapsed;
+    }
+    private void ResumeClick(object sender, RoutedEventArgs e) { if (running?.Resume() != true) return; Message.Text = MediaDetection.Resuming; ShowState(); }
     /// <summary>Um evento do capturador; "pronto" e "parado" encerram a procura e mantêm a lista.</summary>
     private void Follow(DetectionRun run, CaptureEvent e, bool automatic)
     {
@@ -87,9 +96,9 @@ public partial class DetectWindow : Window
         if (e.Kind == "midias") list.Merge(e.Items, automatic);
         ShowModules();
         if (!sent) Message.Text = MediaDetection.Text(e, automatic, list.Videos.Count);
-        if (!run.Waiting) return;
+        if (!run.Waiting) { ShowNotice(); return; }
         ShowState();
-        if (StudioTray.Current?.IsHidden(this) == true) WindowFocus.BringToFront(this); // a escolha é sua: sai do segundo plano
+        if (e.Kind == "interrompido" || StudioTray.Current?.IsHidden(this) == true) WindowFocus.BringToFront(this); // a escolha é sua: sai do segundo plano
     }
     /// <summary>Detecção de mentira, sem navegador, para conferir a janela (--verify-import).</summary>
     internal void Simulate(DetectionRun run, params CaptureEvent[] events)
@@ -115,7 +124,7 @@ public partial class DetectWindow : Window
         var options = new CaptureOptions(Url.Text.Trim(), SelectedBrowser, UseOpenBrowser: OpenBrowser.IsChecked == true, Detect: true, Automatic: Automatic);
         try
         {
-            Result = (await CourseCapture.RunAsync(options, version, true, new Progress<string>(line => { if (list.Videos.Count == 0 && running != null) Message.Text = line; }), new Progress<CaptureEvent>(ev => Follow(run, ev, options.Automatic)), run.Token, run.Choice, run.Stop)) with { NumberModules = NumberModules.IsChecked == true, CourseModules = list.CourseModules }; // vale o que estava marcado ao adicionar
+            Result = (await CourseCapture.RunAsync(options, version, true, new Progress<string>(line => { if (list.Videos.Count == 0 && running != null) Message.Text = line; }), new Progress<CaptureEvent>(ev => Follow(run, ev, options.Automatic)), run.Token, run.Commands)) with { NumberModules = NumberModules.IsChecked == true, CourseModules = list.CourseModules }; // vale o que estava marcado ao adicionar
             running = null; run.End(); Close(); return;
         }
         catch (OperationCanceledException) { Message.Text = "Detecção encerrada. Nada foi adicionado."; }
@@ -130,7 +139,7 @@ public partial class DetectWindow : Window
     private void AddClick(object sender, RoutedEventArgs e)
     {
         if (list.Marked.Count == 0 || running?.Send(MediaDetection.Choice(list, Quality.SelectedIndex)) != true) return;
-        Message.Text = "Adicionando à tabela..."; EnableAdd();
+        Message.Text = "Adicionando à tabela..."; ShowNotice(); EnableAdd();
     }
 
     /// <summary>Janela que abriu esta. Não é a dona: com dona, minimizar o Studio levava esta junto.</summary>
@@ -147,7 +156,7 @@ public partial class DetectWindow : Window
         {
             e.Cancel = true;
             if (run.Waiting && !run.Sent) { if (run.CanDiscard(DateTime.UtcNow)) { closing = true; run.Cancel(); } } // a procura já acabou: fechar descarta a lista
-            else Message.Text = run.RequestStop(list.Videos.Count, DateTime.UtcNow);
+            else { Message.Text = run.RequestStop(list.Videos.Count, DateTime.UtcNow); ShowNotice(); }
         }
         base.OnClosing(e);
         // Passa o foco antes de fechar: senão o Windows ativa o navegador, que está logo abaixo, e o Studio some atrás dele.

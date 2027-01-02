@@ -123,38 +123,67 @@ public sealed class DetectionList
 }
 
 /// <summary>
-/// Uma detecção, igual nas duas interfaces. Parar, ou chegar ao fim, só encerra a procura: o capturador guarda os links e a lista
-/// continua valendo até você adicionar, fechar ou detectar de novo.
+/// Uma detecção, igual nas duas interfaces. Parar, ser interrompida pelo site ou chegar ao fim só encerra a procura: o capturador
+/// guarda os links e a lista continua valendo até você adicionar, continuar de onde parou, fechar ou detectar de novo.
 /// </summary>
 public sealed class DetectionRun
 {
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(5);
     private readonly CancellationTokenSource cancellation = new();
-    private readonly TaskCompletionSource<string> choice = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    private readonly TaskCompletionSource stop = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly System.Threading.Channels.Channel<string> commands = System.Threading.Channels.Channel.CreateUnbounded<string>();
     private readonly TaskCompletionSource ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private static readonly TimeSpan Settle = TimeSpan.FromSeconds(2);
     private DateTime? stopping;
     private DateTime since;
     public CancellationToken Token => cancellation.Token;
-    public Task<string> Choice => choice.Task;
-    public Task Stop => stop.Task;
+    /// <summary>Linhas para o capturador: parar, continuar e, por último, a escolha.</summary>
+    public System.Threading.Channels.ChannelReader<string> Commands => commands.Reader;
+    public bool StopRequested => stopping != null;
     /// <summary>O capturador saiu e a janela já tratou o resultado.</summary>
     public Task Ended => ended.Task;
-    public bool Sent => choice.Task.IsCompleted;
+    public bool Sent { get; private set; }
     /// <summary>A procura acabou; falta só a escolha.</summary>
     public bool Waiting { get; private set; }
 
-    public void Follow(CaptureEvent e, DateTime? now = null) { if (Waiting || e.Kind is not ("pronto" or "parado")) return; Waiting = true; since = now ?? DateTime.UtcNow; }
+    /// <summary>O site parou de entregar os vídeos e o capturador está esperando para tentar de novo.</summary>
+    public bool Paused { get; private set; }
+    /// <summary>Aviso em destaque: por que a detecção está em pausa, foi interrompida ou deixou vídeos para trás. Vazio sem aviso.</summary>
+    public string Notice { get; private set; } = "";
+    private int left;
+    /// <summary>Há o que continuar: uma pausa que pode ser encurtada ou vídeos que faltam.</summary>
+    public bool CanResume => !Sent && !Token.IsCancellationRequested && (Paused && stopping == null || Waiting && left > 0);
+    public string ResumeLabel => Paused ? MediaDetection.RetryNowLabel : MediaDetection.ResumeLabel;
+
+    public void Follow(CaptureEvent e, DateTime? now = null)
+    {
+        if (Waiting) return;
+        switch (e.Kind)
+        {
+            case "pausa": Paused = true; Notice = MediaDetection.PauseNotice(e, (now ?? DateTime.UtcNow).ToLocalTime().AddSeconds(e.Seconds)); break;
+            case "semvideo": Notice = MediaDetection.NoVideoNotice(e.Current); break;
+            case "retomada": case "aula" when e.Ok && !Paused: Paused = false; Notice = ""; break;
+            case "pronto": case "parado": case "interrompido":
+                Waiting = true; Paused = false; since = now ?? DateTime.UtcNow; left = e.Left;
+                Notice = e.Kind == "interrompido" ? MediaDetection.InterruptedNotice(e) : MediaDetection.LeftNotice(e.Left);
+                break;
+        }
+    }
+    /// <summary>"Continuar de onde parou" lê só os vídeos que faltam; "Tentar agora" encerra a pausa. A lista fica como está.</summary>
+    public bool Resume()
+    {
+        if (!CanResume || !commands.Writer.TryWrite("continuar")) return false;
+        Waiting = Paused = false; stopping = null; left = 0; Notice = "";
+        return true;
+    }
     /// <summary>"Fechar" aparece no lugar de "Parar": um clique duplo em Parar não pode descartar a lista.</summary>
     public bool CanDiscard(DateTime now) => Waiting && !Sent && now - since >= Settle;
-    public bool Send(string line) => choice.TrySetResult(line);
+    public bool Send(string line) { if (Sent || !commands.Writer.TryWrite(line)) return false; commands.Writer.Complete(); return Sent = true; }
     public void Cancel() => cancellation.Cancel();
     public void End() => ended.TrySetResult();
     /// <summary>Botão Parar ou o X durante a procura. Sem nada na lista (ou se o capturador não responder), encerra de vez. Devolve o texto do andamento.</summary>
     public string RequestStop(int listed, DateTime now)
     {
-        if (listed > 0 && !Sent && (stopping == null || now - stopping < Patience)) { stopping ??= now; stop.TrySetResult(); return MediaDetection.Stopping; }
+        if (listed > 0 && !Sent && (stopping == null || now - stopping < Patience)) { if (stopping == null) { stopping = now; commands.Writer.TryWrite("parar"); } return MediaDetection.Stopping; }
         Cancel();
         return "Encerrando a detecção...";
     }
@@ -208,8 +237,31 @@ public static class MediaDetection
     public const string Stopping = "Parando a detecção. Os vídeos já encontrados ficam na lista.";
     public static string Stopped(int count) => $"Detecção parada com {(count == 1 ? "1 vídeo" : $"{count} vídeos")} na lista. Marque os que quiser e clique em {AddLabel}.";
 
+    public const string ResumeLabel = "Continuar de onde parou";
+    public const string RetryNowLabel = "Tentar agora";
+    public const string ResumeTip = "Lê só os vídeos que faltam. Os que já estão na lista continuam nela, com as marcações e os módulos.";
+    public const string Resuming = "Continuando de onde parou...";
+    private static string Count(int count) => count == 1 ? "1 vídeo" : $"{count} vídeos";
+    private static string LeftText(int left) => left == 0 ? "" : (left == 1 ? "Falta " : "Faltam ") + Count(left) + " do curso. ";
+    /// <summary>O que o site fez, com o código e as palavras da própria página, para dar para saber a causa.</summary>
+    public static string Trouble(CaptureEvent e) => (e.Reason switch
+    {
+        "limite" => "O site limitou os acessos seguidos",
+        "login" => "O site pediu login de novo",
+        "recusa" => "O site parou de entregar os vídeos",
+        "rede" => "A página parou de responder",
+        "navegador" => "A leitura no navegador parou",
+        _ => "A página parou de carregar os vídeos"
+    }) + (e.Code > 0 ? $" (código {e.Code})" : "") + (e.PageMessage.Length > 0 ? $": \"{e.PageMessage.TrimEnd('.')}\"" : "") + ". ";
+    public static string PauseNotice(CaptureEvent e, DateTime retry) => "Detecção em pausa. " + Trouble(e) + LeftText(e.Left) + $"O Studio tenta de novo às {retry:HH:mm} e continua de onde parou.";
+    public static string InterruptedNotice(CaptureEvent e) => "Detecção interrompida. " + Trouble(e) + LeftText(e.Left) + (e.Reason == "login"
+        ? $"Entre no site pela janela do navegador e clique em {ResumeLabel}." : $"Sua lista está guardada. Espere um pouco e clique em {ResumeLabel}.");
+    public static string LeftNotice(int left) => left == 0 ? "" : (left == 1 ? "Falta " : "Faltam ") + Count(left) + $" do curso, não lidos ou sem link. {ResumeLabel} lê só o que falta.";
+    public static string NoVideoNotice(int count) => $"{count} vídeos seguidos ficaram sem link. Confira a página no navegador: se ela estiver com erro, clique em Parar e depois em {ResumeLabel}.";
+    public static string Interrupted(int count) => $"Detecção interrompida com {Count(count)} na lista.";
+
     /// <summary>Mensagem para um evento, contando só os vídeos que continuam na lista. No automático, os textos são os da captura de cursos.</summary>
-    public static string Text(CaptureEvent e, bool automatic, int listed) => e.Kind == "parado" ? Stopped(listed) : e.Kind == "midias" || (!automatic && listed > 0 && e.Kind is ("lendo" or "modulo" or "lista")) ? Found(listed) : automatic && e.Kind != "fim" ? e.Text : Text(e);
+    public static string Text(CaptureEvent e, bool automatic, int listed) => e.Kind == "parado" ? Stopped(listed) : e.Kind == "interrompido" ? Interrupted(listed) : e.Kind == "midias" || (!automatic && listed > 0 && e.Kind is ("lendo" or "modulo" or "lista")) ? Found(listed) : automatic && e.Kind != "fim" ? e.Text : Text(e);
 
     /// <summary>Texto do andamento; o da captura de cursos fala de aulas e de abas que aqui não existem.</summary>
     public static string Text(CaptureEvent e) => e.Kind == "navegador"

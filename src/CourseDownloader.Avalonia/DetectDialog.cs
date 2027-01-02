@@ -47,6 +47,12 @@ internal sealed class DetectDialog : Window
     internal Control[][] Lines=>[[url,start],[mode,browser,quality],[module,apply],[mark,remove,close,add]];
     private readonly TextBlock modules=new(){TextWrapping=TextWrapping.Wrap,TextTrimming=TextTrimming.CharacterEllipsis,MaxLines=3,FontSize=12,IsVisible=false};
     internal TextBlock Modules=>modules;
+    private readonly TextBlock noticeText=new(){TextWrapping=TextWrapping.Wrap,Foreground=Brushes.White,VerticalAlignment=VerticalAlignment.Center};
+    private readonly Button resume=Action(MediaDetection.ResumeLabel,"blue",0);
+    private readonly Border notice=new(){Background=new SolidColorBrush(Color.Parse("#92400E")),CornerRadius=new CornerRadius(6),Padding=new Thickness(12,8),Margin=new Thickness(0,10,0,0),IsVisible=false};
+    internal Border Notice=>notice;
+    internal string? NoticeText=>noticeText.Text;
+    internal Button Resume=>resume;
     internal Button Mark=>mark;
     internal TextBox Module=>module;
     internal Button ApplyModule=>apply;
@@ -101,11 +107,15 @@ internal sealed class DetectDialog : Window
         ToolTip.SetTip(remove,MediaDetection.RemoveTip);mark.Padding=remove.Padding=new Thickness(12,8);
         DockPanel LeftRight(Control left,Control right){DockPanel.SetDock(left,Dock.Left);right.HorizontalAlignment=HorizontalAlignment.Right;return new DockPanel{Children={left,right}};}
         var footer=LeftRight(new StackPanel{Orientation=Orientation.Horizontal,Spacing=10,Children={mark,remove}},new StackPanel{Orientation=Orientation.Horizontal,Spacing=10,Children={close,add}});
-        // Em tela baixa os campos rolam; a lista e os botões continuam à vista.
+        resume.Margin=new Thickness(12,0,0,0);ToolTip.SetTip(resume,MediaDetection.ResumeTip);DockPanel.SetDock(resume,Dock.Right);
+        notice.Child=new DockPanel{Children={resume,noticeText}};
+        // Em tela baixa os campos rolam; o aviso, a lista e os botões continuam à vista.
         var scroll=new ScrollViewer{Content=header,HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled};
-        var layout=new Grid{Margin=new Thickness(20),RowDefinitions=new RowDefinitions("Auto,*,Auto"),RowSpacing=10,Children={scroll,grid,footer}};
+        var layout=new Grid{Margin=new Thickness(20),RowDefinitions=new RowDefinitions("Auto,*,Auto"),RowSpacing=10,Children={new StackPanel{Children={scroll,notice}},grid,footer}};
         Avalonia.Controls.Grid.SetRow(grid,1);Avalonia.Controls.Grid.SetRow(footer,2);Content=layout;WindowResize.Enable(this,420);
-        layout.SizeChanged+=(_,e)=>scroll.MaxHeight=Math.Max(60,e.NewSize.Height-MediaDetection.MinimumList-60);
+        void Fit()=>scroll.MaxHeight=Math.Max(60,layout.Bounds.Height-MediaDetection.MinimumList-60-(notice.IsVisible?notice.Bounds.Height+10:0));
+        layout.SizeChanged+=(_,_)=>Fit();notice.SizeChanged+=(_,_)=>Fit();notice.PropertyChanged+=(_,e)=>{if(e.Property==IsVisibleProperty)Fit();};
+        resume.Click+=(_,_)=>{if(running?.Resume()!=true)return;message.Text=MediaDetection.Resuming;ShowState();};
 
         list.Changed+=()=>{ShowRows();EnableAdd();};EnableAdd();
         mark.Click+=(_,_)=>list.ToggleAll();remove.Click+=(_,_)=>Remove(list.Marked);
@@ -115,14 +125,14 @@ internal sealed class DetectDialog : Window
         start.Click+=async(_,_)=>await Detect();
         add.Click+=(_,_)=>{
             if(list.Marked.Count==0||running?.Send(MediaDetection.Choice(list,quality.SelectedIndex))!=true)return;
-            message.Text="Adicionando à tabela...";EnableAdd();
+            message.Text="Adicionando à tabela...";ShowNotice();EnableAdd();
         };
         close.Click+=(_,_)=>Close();
         Closing+=(_,e)=>{
             if(running is not {} run)return;
             e.Cancel=true;
             if(run.Waiting&&!run.Sent){if(run.CanDiscard(DateTime.UtcNow)){closing=true;run.Cancel();}} // a procura já acabou: fechar descarta a lista
-            else message.Text=run.RequestStop(list.Videos.Count,DateTime.UtcNow);
+            else{message.Text=run.RequestStop(list.Videos.Count,DateTime.UtcNow);ShowNotice();}
         };
         Opened+=(_,_)=>url.Focus();
     }
@@ -182,8 +192,15 @@ internal sealed class DetectDialog : Window
         start.IsEnabled=url.IsEnabled=mode.IsEnabled=browser.IsEnabled=openBrowser.IsEnabled=!searching&&!Sent;
         // Com vídeos na lista, um Enter por engano não pode recomeçar a leitura e apagá-los.
         start.Content=waiting?MediaDetection.AgainLabel:MediaDetection.OpenLabel;start.IsDefault=!waiting;ToolTip.SetTip(start,waiting?MediaDetection.AgainTip:null);
-        close.Content=searching?"Parar":"Fechar";progress.IsIndeterminate=searching;
-        ShowSetup();EnableAdd();
+        close.Content=searching?"Parar":"Fechar";
+        ShowNotice();ShowSetup();EnableAdd();
+    }
+    /// <summary>Aviso de que a detecção está em pausa, foi interrompida ou deixou vídeos para trás.</summary>
+    private void ShowNotice()
+    {
+        progress.IsIndeterminate=running is {Waiting:false,Paused:false};
+        noticeText.Text=Sent?"":running?.Notice??"";notice.IsVisible=noticeText.Text.Length>0;
+        resume.Content=running?.ResumeLabel??MediaDetection.ResumeLabel;resume.IsVisible=running?.CanResume==true;
     }
     /// <summary>Um evento do capturador; "pronto" e "parado" encerram a procura e mantêm a lista.</summary>
     private void Follow(DetectionRun run,CaptureEvent e,bool automatic)
@@ -194,9 +211,9 @@ internal sealed class DetectDialog : Window
         if(e.Kind=="midias")list.Merge(e.Items,automatic);
         ShowModules();
         if(!sent)message.Text=MediaDetection.Text(e,automatic,list.Videos.Count);
-        if(!run.Waiting)return;
+        if(!run.Waiting){ShowNotice();return;}
         ShowState();
-        if(StudioTray.Current?.IsHidden(this)==true)WindowFocus.BringToFront(this); // a escolha é sua: sai do segundo plano
+        if(e.Kind=="interrompido"||StudioTray.Current?.IsHidden(this)==true)WindowFocus.BringToFront(this); // a escolha é sua: sai do segundo plano
     }
     /// <summary>Detecção de mentira, sem navegador, para conferir a janela (--verify-ui).</summary>
     internal void Simulate(DetectionRun run,params CaptureEvent[] events)
@@ -216,7 +233,7 @@ internal sealed class DetectDialog : Window
         var options=new CaptureOptions(url.Text!.Trim(),SelectedBrowser,UseOpenBrowser:openBrowser.IsChecked==true,Detect:true,Automatic:Automatic);
         try
         {
-            Result=(await CourseCapture.RunAsync(options,version,true,new Progress<string>(line=>{if(list.Videos.Count==0&&running!=null)message.Text=line;}),new Progress<CaptureEvent>(e=>Follow(run,e,options.Automatic)),run.Token,run.Choice,run.Stop)) with{NumberModules=number.IsChecked==true,CourseModules=list.CourseModules}; // vale o que estava marcado ao adicionar
+            Result=(await CourseCapture.RunAsync(options,version,true,new Progress<string>(line=>{if(list.Videos.Count==0&&running!=null)message.Text=line;}),new Progress<CaptureEvent>(e=>Follow(run,e,options.Automatic)),run.Token,run.Commands)) with{NumberModules=number.IsChecked==true,CourseModules=list.CourseModules}; // vale o que estava marcado ao adicionar
             running=null;run.End();Close();return;
         }
         catch(OperationCanceledException){message.Text="Detecção encerrada. Nada foi adicionado.";}

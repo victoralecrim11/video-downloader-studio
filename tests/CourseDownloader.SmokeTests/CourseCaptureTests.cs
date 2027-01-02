@@ -100,22 +100,35 @@ internal static class CourseCaptureTests
                 say({ tipo: "midias", itens: [{ id: 1, titulo: "A", formato: "hls" }] });
                 require("readline").createInterface({ input: process.stdin }).on("line", (line) => {
                   got.push(line);
-                  if (line === "parar") return say({ tipo: "parado", ok: 1 });
+                  if (line === "parar") return say({ tipo: "parado", ok: 1, faltam: 2 });
+                  if (line === "continuar") return;
                   require("fs").writeFileSync(args[args.indexOf("--saida") + 1], JSON.stringify({ curso: got.join("|"), aulas: [{ ordem: 1, titulo: "A", url: "https://x/a.m3u8" }] }));
                   process.exit(0);
                 }).on("close", () => process.exit(130));
                 """);
             CaptureResult Detect(DetectionRun run, Action<CaptureEvent> follow) => CourseCapture.RunAsync(new("https://x/a", Detect: true), new Version(1, 0), true, new Now<string>(_ => { }),
-                new Now<CaptureEvent>(e => { run.Follow(e); follow(e); }), run.Token, run.Choice, run.Stop).GetAwaiter().GetResult();
+                new Now<CaptureEvent>(e => { run.Follow(e); follow(e); }), run.Token, run.Commands).GetAwaiter().GetResult();
             var stopped = new DetectionRun();
             var kept = Detect(stopped, e => { if (e.Kind == "midias") stopped.RequestStop(1, DateTime.UtcNow); else if (e.Kind == "parado") stopped.Send("usar 1"); });
             check(kept is { Stopped: false, Manifest: { Curso: "parar|usar 1", Aulas: [{ Titulo: "A" }] } } && stopped.Waiting, "Stopping a detection keeps the videos ready to be added");
             var direct = new DetectionRun();
             check(Detect(direct, e => { if (e.Kind == "midias") direct.Send("usar 1"); }).Manifest.Curso == "usar 1", "Adding without stopping sends only the choice");
+            var resumed = new DetectionRun(); var stops = 0;
+            var continued = Detect(resumed, e => { if (e.Kind == "midias") resumed.RequestStop(1, DateTime.UtcNow); else if (e.Kind == "parado") { if (stops++ == 0) { resumed.Resume(); resumed.RequestStop(1, DateTime.UtcNow); } else resumed.Send("usar 1"); } });
+            check(continued.Manifest.Curso == "parar|continuar|parar|usar 1", "A stopped detection continues from where it was: " + continued.Manifest.Curso);
             var now = DateTime.UtcNow;
+            var pause = CourseCapture.ParseEvent("::studio::{\"tipo\":\"pausa\",\"motivo\":\"limite\",\"codigo\":429,\"mensagem\":\"Tente recarregar.\",\"faltam\":319,\"segundos\":120}")!;
+            var paused = new DetectionRun(); paused.Follow(pause, now);
+            check(paused is { Paused: true, Waiting: false, CanResume: true, ResumeLabel: MediaDetection.RetryNowLabel } && paused.Notice == "Detecção em pausa. O site limitou os acessos seguidos (código 429): \"Tente recarregar\". Faltam 319 vídeos do curso. O Studio tenta de novo às " + now.ToLocalTime().AddSeconds(120).ToString("HH:mm") + " e continua de onde parou.", "A paused detection says why and until when: " + paused.Notice);
+            paused.Follow(CourseCapture.ParseEvent("::studio::{\"tipo\":\"retomada\",\"faltam\":319}")!, now);
+            check(paused is { Paused: false, CanResume: false, Notice: "" }, "The pause notice goes away when the detection continues");
+            paused.Follow(CourseCapture.ParseEvent("::studio::{\"tipo\":\"interrompido\",\"motivo\":\"login\",\"ok\":107,\"faltam\":319}")!, now);
+            check(paused is { Waiting: true, CanResume: true, ResumeLabel: MediaDetection.ResumeLabel } && paused.Notice.Contains("pediu login de novo") && paused.Resume() && paused is { Waiting: false, Notice: "" }, "An interrupted detection can continue after the login");
+            var finished = new DetectionRun(); finished.Follow(new("pronto", 2, 2), now);
+            check(!finished.CanResume && finished.Notice == "" && !finished.Resume(), "A complete detection has nothing to continue");
             DetectionRun empty = new(), stuck = new();
             empty.RequestStop(0, now); stuck.RequestStop(2, now); stuck.RequestStop(2, now.AddSeconds(1));
-            check(empty.Token.IsCancellationRequested && !stuck.Token.IsCancellationRequested && stuck.Stop.IsCompleted, "A double click on Stop does not throw the list away");
+            check(empty.Token.IsCancellationRequested && !stuck.Token.IsCancellationRequested && stuck.StopRequested, "A double click on Stop does not throw the list away");
             stuck.RequestStop(2, now.AddSeconds(6));
             var done = new DetectionRun(); done.Follow(new("parado", 2), now); done.Follow(new("midias"), now.AddSeconds(1));
             check(!done.CanDiscard(now.AddSeconds(1)) && done.CanDiscard(now.AddSeconds(3)), "The second click of a double click on Stop does not close the window");
