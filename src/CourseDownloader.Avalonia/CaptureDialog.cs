@@ -109,6 +109,8 @@ internal sealed class CaptureDialog : Window
         Closing+=(_,e)=>{if(running!=null){e.Cancel=true;running.Cancel();message.Text="Parando a captura...";}};
         Opened+=(_,_)=>url.Focus();
     }
+    /// <summary>O Studio está sendo encerrado: interrompe sem perguntar.</summary>
+    internal void Abort()=>running?.Cancel();
 
     /// <summary>Captura parada no meio: a janela continua aberta e oferece as aulas que já têm link.</summary>
     internal void ShowPartial(CaptureResult? result)

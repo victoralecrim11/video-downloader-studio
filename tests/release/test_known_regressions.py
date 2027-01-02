@@ -52,6 +52,7 @@ SHARED = [
     ("Limite de pedidos do YouTube aparecia como login do vídeo", "Verificação anti-robô não é mostrada como login do vídeo"),
     ("Parar a captura perdia as aulas já capturadas", "Stopping a capture returns the lessons already captured"),
     ("Parar a detecção esvaziava a lista", "Stopping a detection keeps the videos ready to be added"),
+    ("Abrir o Studio de novo não mostrava o que já estava aberto", "Opening the program again shows the running Studio"),
     ("Fila inteira falhava quando o YouTube recusava os pedidos", "Fila do YouTube espera depois da recusa"),
 ]
 
@@ -106,6 +107,8 @@ SCREENS = [
     ("Parar a captura não deixava adicionar o que já tinha link", "captured lessons not added to the table", "captured lessons not added to the table"),
     ("Botões vizinhos em degrau", "buttons out of line", "buttons out of line"),
     ("Edição em lote sem exemplo nem contagem de títulos", "Batch titles without an example", "Batch titles without an example"),
+    ("Minimizar o Studio minimizava a captura junto", "capture minimized with the Studio", "capture minimized with the Studio"),
+    ("Fechar a janela interrompia o trabalho em andamento", "closing the window interrupted the work", "closing the window interrupted the work"),
     ("Baixar sem autorização não avisava no Linux", "Confirme as autorizações antes de iniciar.", "download without authorization not explained"),
 ]
 

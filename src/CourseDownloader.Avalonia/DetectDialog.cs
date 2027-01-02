@@ -125,6 +125,10 @@ internal sealed class DetectDialog : Window
         };
         Opened+=(_,_)=>url.Focus();
     }
+    /// <summary>Procurando vídeos; com a lista pronta, falta só a escolha e não há o que fazer em segundo plano.</summary>
+    internal bool IsSearching=>running is {Waiting:false};
+    /// <summary>O Studio está sendo encerrado: interrompe e fecha sem perguntar.</summary>
+    internal void Abort(){if(running is not {} run)return;closing=true;run.Cancel();}
 
     private string SelectedBrowser=>CourseCapture.Browsers[Math.Max(0,browser.SelectedIndex)];
     private bool Automatic=>mode.SelectedIndex==1;
@@ -165,7 +169,9 @@ internal sealed class DetectDialog : Window
         if(e.Kind=="midias")list.Merge(e.Items,automatic);
         ShowModules();
         if(!sent)message.Text=MediaDetection.Text(e,automatic,list.Videos.Count);
-        if(run.Waiting)ShowState();
+        if(!run.Waiting)return;
+        ShowState();
+        if(StudioTray.Current?.IsHidden(this)==true)WindowFocus.BringToFront(this); // a escolha é sua: sai do segundo plano
     }
     /// <summary>Detecção de mentira, sem navegador, para conferir a janela (--verify-ui).</summary>
     internal void Simulate(DetectionRun run,params CaptureEvent[] events)

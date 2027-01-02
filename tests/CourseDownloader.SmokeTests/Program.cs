@@ -504,6 +504,7 @@ await UploadTransferTests.RunAsync(Check);
 ExistingVideosTests.Run(Check);
 LessonOrderTests.Run(Check);
 WindowFitTests.Run(Check);
+await BackgroundModeTests.Run(Check);
 await UnitedDownloadsTests.RunAsync(Check);
 await LiveStreamTests.RunAsync(Check);
 await HeaderProbeTests.RunAsync(Check);

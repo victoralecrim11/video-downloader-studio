@@ -44,6 +44,8 @@ internal static class Program
             catch(Exception ex){Console.Error.WriteLine(ex.Message);return 1;}
         }
         VerifyUi = args.Contains("--verify-ui");
+        // O ícone de segundo plano pode estar escondido: abrir de novo traz o Studio de volta.
+        if(!VerifyUi&&CourseDownloader.Core.SingleInstance.AskToOpen(CourseDownloader.Core.SingleInstance.ChannelName,TimeSpan.FromMilliseconds(150)))return 0;
         using var single=new Mutex(true,"CourseDownloaderStudio.Avalonia.UI",out var first);
         if(!first&&!VerifyUi){Console.Error.WriteLine("Studio já está aberto.");return 1;}
         return AppBuilder.Configure<StudioApp>().UsePlatformDetect().LogToTrace()
@@ -142,11 +144,16 @@ public sealed class StudioApp : Application
             var window = new StudioWindow();
             desktop.MainWindow = window;
             if (Program.VerifyUi)
-                window.Opened += (_, _) => Dispatcher.UIThread.Post(() =>
+                window.VerifyWhenOpened(() =>
                 {
                     try { window.VerifyUi(); desktop.Shutdown(0); }
                     catch (Exception ex) { Console.Error.WriteLine(ex.Message); desktop.Shutdown(1); }
-                }, DispatcherPriority.Background);
+                });
+            else
+            {
+                var instance = CourseDownloader.Core.SingleInstance.Listen(CourseDownloader.Core.SingleInstance.ChannelName, () => Dispatcher.UIThread.Post(window.ShowAgain));
+                window.Closed += (_, _) => instance.Dispose();
+            }
         }
         base.OnFrameworkInitializationCompleted();
     }

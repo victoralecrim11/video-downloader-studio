@@ -69,7 +69,7 @@ internal sealed class YouTubeImportPanel : Grid
         results.SelectionChanged+=(_,_)=>add.IsEnabled=operation==null&&results.SelectedItems?.Count>0;
         all.Click+=(_,_)=>{if(manifest!=null)foreach(var lesson in results.ItemsSource!.Cast<Choice>())if(!results.SelectedItems!.Contains(lesson))results.SelectedItems.Add(lesson);};
         cancel.Click+=(_,_)=>operation?.Cancel();
-        owner.Closing+=(_,_)=>operation?.Cancel();
+        owner.Closing+=(_,e)=>{if(!e.Cancel)operation?.Cancel();};
         query.Click+=async(_,_)=>{
             if(operation!=null)return;
             manifest=null;results.ItemsSource=null;all.IsEnabled=add.IsEnabled=false;

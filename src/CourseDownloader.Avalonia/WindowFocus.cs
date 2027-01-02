@@ -20,11 +20,24 @@ internal static class WindowFocus
 
     internal static void BringToFront(Window window)
     {
+        StudioTray.EnsureVisible(window); // em segundo plano: o Studio volta inteiro
         if(window.Owner is Window owner)Restore(owner);
         Restore(window);
         var topmost=window.Topmost;
         window.Topmost=true;window.Topmost=topmost; // sobe na pilha mesmo se o gerenciador de janelas recusar o foco
         window.Activate();
+    }
+
+    /// <summary>Abre a janela no centro da de origem, mas sem dona: com dona, minimizar o Studio levava a captura junto.</summary>
+    internal static void ShowBeside(Window window,Window studio)
+    {
+        window.WindowStartupLocation=WindowStartupLocation.Manual;
+        var scale=studio.RenderScaling;var (width,height)=((int)(window.Width*scale),(int)(window.Height*scale));
+        var (x,y)=(studio.Position.X+((int)(studio.Bounds.Width*scale)-width)/2,studio.Position.Y+((int)(studio.Bounds.Height*scale)-height)/2);
+        if((studio.Screens.ScreenFromWindow(studio)??studio.Screens.Primary)?.WorkingArea is {} area)
+            (x,y)=(Math.Max(area.X,Math.Min(x,area.Right-width)),Math.Max(area.Y,Math.Min(y,area.Bottom-height)));
+        window.Position=new PixelPoint(x,y);
+        window.Show();
     }
 
     /// <summary>Reduz uma janela auxiliar que não cabe na área útil da tela da janela de origem.</summary>

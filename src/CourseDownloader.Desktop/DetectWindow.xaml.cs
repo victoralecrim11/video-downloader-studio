@@ -87,7 +87,9 @@ public partial class DetectWindow : Window
         if (e.Kind == "midias") list.Merge(e.Items, automatic);
         ShowModules();
         if (!sent) Message.Text = MediaDetection.Text(e, automatic, list.Videos.Count);
-        if (run.Waiting) ShowState();
+        if (!run.Waiting) return;
+        ShowState();
+        if (StudioTray.Current?.IsHidden(this) == true) WindowFocus.BringToFront(this); // a escolha é sua: sai do segundo plano
     }
     /// <summary>Detecção de mentira, sem navegador, para conferir a janela (--verify-import).</summary>
     internal void Simulate(DetectionRun run, params CaptureEvent[] events)
@@ -131,6 +133,12 @@ public partial class DetectWindow : Window
         Message.Text = "Adicionando à tabela..."; EnableAdd();
     }
 
+    /// <summary>Janela que abriu esta. Não é a dona: com dona, minimizar o Studio levava esta junto.</summary>
+    internal Window? Studio { get; set; }
+    /// <summary>Procurando vídeos; com a lista pronta, falta só a escolha e não há o que fazer em segundo plano.</summary>
+    internal bool IsSearching => running is { Waiting: false };
+    /// <summary>O Studio está sendo encerrado: interrompe e fecha sem perguntar.</summary>
+    internal void Abort() { if (running is not { } run) return; closing = true; run.Cancel(); }
     private void CloseClick(object sender, RoutedEventArgs e) => Close();
 
     protected override void OnClosing(CancelEventArgs e)
@@ -143,6 +151,6 @@ public partial class DetectWindow : Window
         }
         base.OnClosing(e);
         // Passa o foco antes de fechar: senão o Windows ativa o navegador, que está logo abaixo, e o Studio some atrás dele.
-        if (!e.Cancel) Owner?.Activate();
+        if (!e.Cancel && Studio is { IsVisible: true } studio && studio.WindowState != WindowState.Minimized) studio.Activate();
     }
 }
