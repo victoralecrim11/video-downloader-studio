@@ -1755,7 +1755,7 @@ public partial class MainWindow : Window
         static void Require(bool ok,string message){if(!ok)throw new InvalidOperationException("Background: "+message);}
         void Pump(){for(var i=0;i<10;i++){Dispatcher.Invoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle,new Action(()=>{}));Thread.Sleep(20);}}
         var (state,notices)=(WindowState,new List<string>());
-        using(var native=new NotifyIcon(()=>{},()=>{}))Console.WriteLine("Notification area icon accepted: "+native.Show());
+        using(var native=new NotifyIcon(()=>{},()=>{}))Require(native.Show(),"Windows refused the notification area icon");
         var show=Tray.ShowIcon;Tray.Notify=notices.Add;
         try
         {
