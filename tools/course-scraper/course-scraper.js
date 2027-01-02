@@ -1079,7 +1079,10 @@ async function captureLesson(tab, opts, lesson, index) {
       if ((await isLocked(page, opts)) || (await usesDrm(page)) || (await withoutVideo(page, opts)) === "documento") break;
       // A aula já estava aberta (ou o player não recarregou): recarrega a página uma vez.
       // Sem endereço próprio por aula, a recarga volta à aula que a página mostra sozinha: a playlist dela não serve.
-      if (!lesson.link && !onScreen && page.url() === before) avoid = [...taken, ...shown];
+      if (!lesson.link && !onScreen && page.url() === before) {
+        if (opts.automatico) break; // ela mostraria a primeira aula de novo; quem tenta outra vez é a conferência (settle)
+        avoid = [...taken, ...shown];
+      }
       capture.reset();
       await page.reload({ waitUntil: "domcontentloaded" });
     }
@@ -1156,16 +1159,16 @@ async function captureAll(main, newTab, opts, pages, lessons, onResult = () => {
     tab.current = -1;
     try { return await captureOne(tab, i); } finally { tab.taken = [...mine, ...tab.taken]; }
   };
-  /** Confere na hora a aula sem link ou com o vídeo de outra. Três seguidas sem novidade: o site é assim mesmo, não insiste. */
-  const settle = async (tab, i, n) => {
+  /**
+   * Confere na hora a aula sem link ou com o vídeo de outra, sem nunca reabrir as anteriores: para quem acompanha o navegador, voltar a elas
+   * é recomeçar. Três seguidas sem novidade: o site é assim mesmo, não insiste.
+   */
+  const settle = async (tab, i) => {
     const first = results[i], twin = first.url ? results.findIndex((r, j) => j !== i && r?.url && sameMediaPath(r.url, first.url)) : -1;
     if (doubts >= 3 || (first.url ? twin < 0 : FINAL.has(first.erro))) return;
     const second = await again(tab, i);
     if (second.url) { results[i] = second; doubts = 0; return; }
-    if (twin >= 0 && !opts.parado) { // o vídeo é mesmo desta aula: a outra é que pode estar com o link errado
-      const other = await again(tab, twin);
-      if (other.url) { results[twin] = other; doubts = 0; report(twin, other, n); return; }
-    }
+    if (twin >= 0) first.aviso ||= `mesmo vídeo de "${lessons[twin].titulo.slice(0, 70)}"`;
     doubts++;
   };
 
@@ -1177,7 +1180,7 @@ async function captureAll(main, newTab, opts, pages, lessons, onResult = () => {
       // Aba extra que não conseguiu abrir a lista ou foi fechada: outra aba faz esta aula.
       if (tab !== main && !result.url && (tab.page.isClosed() || (!lessons[i].link && tab.current < 0))) { queue.unshift(i); return; }
       results[i] = result;
-      if (opts.automatico) { await settle(tab, i, done + 1); if (opts.parado) return; result = results[i]; }
+      if (opts.automatico) { await settle(tab, i); if (opts.parado) return; result = results[i]; }
       strikes = result.url || FINAL.has(result.erro) ? 0 : strikes + 1;
       if (strikes >= STRIKES && !single && opts.abas > 1) { single = true; log("Várias aulas seguidas sem link: continuando com uma aba só."); }
       report(i, result, ++done);

@@ -131,6 +131,7 @@ Linux (Avalonia):
 - `Opened` se repete quando a janela volta do segundo plano: o que deve rodar uma vez só vai em `OnFirstOpened`.
 - Trocar de aba com o cursor num campo de texto derruba o app. Dê foco ao `TabItem` antes de mudar o `SelectedIndex`.
 - Com o IBus, o Avalonia 11.3 perde as teclas de acento. `LinuxInputMethod` desliga essa ponte; para testar digitação de verdade, use `xdotool` com `ibus-daemon` e teclado `br`.
+- O `DataGrid` deixa linhas antigas por cima das novas quando a lista cresce ou perde itens no meio com o foco numa linha. Na detecção, `ShowRows` tira o foco da linha, troca todas de uma vez (`Reset`) e devolve o foco.
 - Lista suspensa usa `Placement=BottomEdgeAlignedLeft`; `Bottom` a deixa fora do lugar.
 - Arrastar arquivos para a janela só existe no Windows. O Avalonia 11.3 não recebe arquivos no X11, e migrar para o 12 aciona a trava de licenças.
 
@@ -149,7 +150,7 @@ Captura de cursos:
 - O JSON sempre traz o módulo de cada aula. Usar subpastas é escolha da hora de baixar.
 - O formato do endereço não diz se ele é de um módulo ou de uma aula. Confira com a lista da página (`isListedLesson` e `addPage`, no `course-scraper.js`).
 - Não use os cliques do Playwright (`locator.click`, `page.mouse`): eles trazem o navegador para a frente do programa em uso. Clique por dentro da página (`press`, no `course-scraper.js`).
-- Na detecção automática, a aula em dúvida é conferida na hora (`settle`), e não numa segunda passada. `parar` encerra a procura, mas o capturador continua vivo com os links até a escolha.
+- Na detecção automática, a aula em dúvida é conferida na hora (`settle`), e não numa segunda passada, e nenhuma aula anterior é reaberta. `parar` encerra a procura, mas o capturador continua vivo com os links até a escolha.
 - Vídeo com DRM só recebe um aviso. Não procure alternativa sem proteção.
 
 ## Ao terminar

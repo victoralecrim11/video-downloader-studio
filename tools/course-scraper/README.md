@@ -153,7 +153,7 @@ Quando a página aberta mostra a lista de aulas, ele lê antes todos os módulos
 
 Com `--detectar --automatico`, em vez de esperar o seu play, ele percorre a lista de aulas da página como na captura de cursos, em várias abas, e acrescenta cada vídeo à lista. A escolha vale a qualquer momento; feita antes do fim, encerra a leitura. Precisa de uma página com lista de aulas.
 
-`parar` e Enter encerram só a procura: o navegador é liberado e os vídeos já listados continuam esperando o `usar`. Uma aula sem link ou com o vídeo de outra é conferida na hora; depois da última, a leitura não volta ao começo.
+`parar` e Enter encerram só a procura: o navegador é liberado e os vídeos já listados continuam esperando o `usar`. Uma aula sem link ou com o vídeo de outra é conferida na hora; nenhuma aula anterior é reaberta, e depois da última a leitura não volta ao começo. Se ela tiver mesmo o vídeo de outra, o andamento avisa.
 
 Códigos de saída: 0 (JSON gravado), 1 (a página não abriu), 4 (nenhum dos escolhidos pode ser baixado, com `--eventos`), 5 (navegador fechado antes de achar vídeo) e 130 (parado).
 
