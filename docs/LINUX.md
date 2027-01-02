@@ -140,7 +140,7 @@ As atualizações e as dependências valem para o Studio inteiro: o botão Atual
 
 ### Edição de títulos e tema claro
 
-Em Edição em lote, selecione as aulas desejadas, marque Aplicar apenas aos vídeos selecionados (ou desmarque para todos), e use Importar TXT para aplicar um título por linha imediatamente. A quantidade deve corresponder exatamente às aulas; arquivos locais só são renomeados se a opção explícita estiver marcada. O editor e Aplicar títulos continuam disponíveis para colagem manual. Distribuir módulos está alinhado ao campo Aulas por módulo. A aba YouTube e sites usa a paleta do Studio e uma tabela com seleção múltipla e rolagem vertical/horizontal. O tema claro usa cinza-azulado suave, texto escuro e bordas de maior contraste.
+Em Edição em lote, selecione as aulas desejadas, marque Trocar só nos vídeos selecionados na tabela (ou desmarque para todos), e use Importar TXT para aplicar um título por linha imediatamente. A quantidade deve corresponder exatamente às aulas; arquivos locais só são renomeados se a opção explícita estiver marcada. O editor e Aplicar títulos continuam disponíveis para colagem manual. Uma linha acima dos botões mostra quantos títulos faltam ou sobram. Distribuir módulos, nessa mesma seção, abre a prévia já dividida pelo campo Vídeos por módulo; o botão de mesmo nome na barra abre na atribuição manual. A aba YouTube e sites usa a paleta do Studio e uma tabela com seleção múltipla e rolagem vertical/horizontal. O tema claro usa cinza-azulado suave, texto escuro e bordas de maior contraste.
 
 ### Fontes de vídeo e aba YouTube e sites
 

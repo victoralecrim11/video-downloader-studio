@@ -931,12 +931,15 @@ public partial class MainWindow : Window
                             throw new InvalidOperationException($"Wrong palette: {dialog.Title}, dark={dark}");
                         if(dialog is TitlesWindow titles)
                         {
+                            if(!titles.TitlesExample.IsVisible||titles.CountLabel.Text!="1 vídeo na tabela: escreva 1 título.")throw new InvalidOperationException("Batch titles without an example: "+titles.CountLabel.Text);
+                            FieldHint.Verify(titles.Titles,titles.TitlesExample,"batch titles");
+                            WindowsUiRegression.Save(titles,$"titles-{(dark?"dark":"light")}");
                             var fixture=Path.Combine(Path.GetTempPath(),"studio-titles-"+Guid.NewGuid()+".txt");
                             try
                             {
                                 File.WriteAllText(fixture,"Título importado");
                                 titles.ImportTitlesFile(fixture);
-                                if(titles.Result?.Single().Titulo!="Título importado")throw new InvalidOperationException("TXT title import regression.");
+                                if(titles.Result?.Single().Titulo!="Título importado"||titles.TitlesExample.IsVisible)throw new InvalidOperationException("TXT title import regression.");
                                 File.WriteAllText(fixture,"Um\nDois");
                                 try{titles.ImportTitlesFile(fixture);throw new InvalidOperationException("Mismatched TXT accepted.");}
                                 catch(FormatException){}
@@ -1815,7 +1818,7 @@ public partial class MainWindow : Window
         Try(() =>
         {
             var manifest = BatchManifest();
-            var dialog = new TitlesWindow(manifest.Aulas) { Owner = this };
+            var dialog = new TitlesWindow(manifest.Aulas, SelectedOnly.IsChecked == true) { Owner = this };
             if (dialog.ShowDialog() != true || dialog.Result == null) return;
             var renamed = dialog.Result.ToDictionary(a => a.Ordem);
             int moved = 0;

@@ -83,6 +83,9 @@ try {
     var titles = CourseManifest.ApplyTitles(preserved.Aulas.AsEnumerable().Reverse(), "Introducao 00:01:13\nFastAPI 00:15:51");
     Check(titles[0].Ordem == 1 && titles[0].Titulo == "Introducao" && titles[1].Titulo == "FastAPI" && titles[0].Url == preserved.Aulas[0].Url, "Titles matched by order and duration stripped");
     Invalid(() => CourseManifest.ApplyTitles(preserved.Aulas, "Unico"), "Title count mismatch");
+    Check(BatchEdit.Count(3, "A\n\nB\n") == "2 títulos para 3 vídeos na tabela. Falta 1 título." && BatchEdit.Count(1, "A\nB\nC", true) == "3 títulos para 1 vídeo selecionado. Sobram 2 títulos."
+        && BatchEdit.Count(2, "A\r\nB", true) == "2 títulos para 2 vídeos selecionados. Pronto para aplicar." && BatchEdit.Count(12, null) == "12 vídeos na tabela: escreva 12 títulos."
+        && BatchEdit.Count(0, "A").StartsWith("A tabela está vazia") && BatchEdit.Count(0, "A", true).StartsWith("Nenhum vídeo selecionado"), "Batch titles say how many are missing");
     Check(MediaSources.Classify("https://example.com/video.mp4?token=x")==MediaKind.Direct,"Direct MP4 supported");
     Check(MediaSources.Classify("https://example.com/manifest.mpd")==MediaKind.Dash,"DASH supported");
     Check(CourseManifest.FromText("https://example.com/index.html", "C").Aulas.Count == 1, "Page link accepted for yt-dlp");

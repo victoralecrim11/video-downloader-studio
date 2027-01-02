@@ -42,7 +42,7 @@ internal static class WindowsUiRegression
         if(combo.IsEditable)Require(editor.ActualHeight>=20,"Editable dropdown text area collapsed.");
         if(combo.SelectedItem!=null&&!combo.IsEditable)Require(selection.Content!=null,"Selected value not displayed.");
     }
-    private static void Save(Window window,string name)
+    internal static void Save(Window window,string name)
     {
         var folder=Environment.GetEnvironmentVariable("COURSE_STUDIO_TEST_SCREENSHOTS");
         if(string.IsNullOrWhiteSpace(folder))return;

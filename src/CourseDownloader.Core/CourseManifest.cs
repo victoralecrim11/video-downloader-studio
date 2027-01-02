@@ -79,7 +79,7 @@ public sealed record CourseManifest(string Curso, string? Modulo, List<Lesson> A
     public static List<Lesson> ApplyTitles(IEnumerable<Lesson> lessons, string text)
     {
         var ordered = lessons.OrderBy(a => a.Ordem).ToList();
-        var titles = text.Split('\n').Select(t => t.Trim().TrimStart('\uFEFF')).Where(t => t.Length > 0)
+        var titles = BatchEdit.Lines(text)
             .Select(t => Regex.Replace(t, @"\s+\d{1,3}:\d{2}:\d{2}$", "").Trim()).ToArray();
         if (ordered.Count == 0 || titles.Length != ordered.Count)
             throw new FormatException($"Quantidade diferente: {ordered.Count} vídeos e {titles.Length} títulos. Nada foi alterado.");
