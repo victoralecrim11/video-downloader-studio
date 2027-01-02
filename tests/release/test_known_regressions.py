@@ -107,6 +107,7 @@ CAPTURE = [
     "partindo do meio ou do fim, a lista começa pela primeira aula do curso", "PDF, documentos e aulas de texto ficam de fora, sem virar falha",
     "detecção manual lê os módulos do curso antes de atribuir as aulas", "aulas de cada módulo e atribuição sem chute",
     "aula não vira módulo, seja qual for o endereço das aulas na plataforma",
+    "módulos: o cabeçalho de cada grupo de aulas é reconhecido em qualquer formato de página",
     "falha da captura: motivo em português, sem o rastro interno", "visit: página lenta não derruba a captura",
     "Flatpak: acha o navegador instalado e a pasta de dados dele", "Flatpak: abre a janela própria, guarda o login e fecha o navegador",
 ]

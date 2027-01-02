@@ -30,6 +30,19 @@
   // PDF, planilhas e outros arquivos para baixar não são aulas em vídeo.
   const isDocument = (href) => { try { return /\.(pdf|docx?|odt|rtf|txt|md|epub|pptx?|xlsx?|csv|zip|rar|7z)$/i.test(new URL(href, document.baseURI).pathname); } catch { return false; } };
 
+  /**
+   * O maior grupo parecido é a lista de aulas. Depois de achado nesta página, ele continua valendo com menos itens: numa sanfona
+   * que abre um módulo de cada vez, um módulo pode ter uma aula só.
+   */
+  function mainGroup(kind, groups, least) {
+    const memory = (globalThis.__studioLessons ||= {}), known = memory[kind];
+    const best = [...groups].sort((a, b) => b[1].length - a[1].length)[0] || ["", []];
+    if (known && groups.has(known.key) && best[1].length <= known.size) return [known.key, groups.get(known.key)];
+    if (best[1].length < least) return ["", []];
+    memory[kind] = { key: best[0], size: best[1].length };
+    return best;
+  }
+
   // Rows that are not links (buttons/divs) but show a duration, like "Aula X 00:20:31" (Rocketseat).
   function durationRows() {
     const groups = new Map();
@@ -37,7 +50,7 @@
       if (el.children.length || !DURATION.test((el.textContent || "").trim())) continue;
       let row = el.parentElement;
       for (let d = 0; row && row !== document.body && d < 6; d++, row = row.parentElement) {
-        const lines = (row.innerText || "").split("\n").map((t) => t.trim()).filter((t) => t && !DURATION.test(t));
+        const lines = shownText(row).split("\n").map((t) => t.trim()).filter((t) => t && !DURATION.test(t));
         if (lines.some((t) => /[A-Za-zÀ-ÿ]{3}/.test(t))) break;
       }
       if (!row || row === document.body || !row.parentElement) continue;
@@ -49,24 +62,33 @@
     }
     // Each module usually has its own list container: join the lists whose rows look the same
     // (same tag and class) and keep page order.
-    const signature = (row) => row.tagName + "." + String(row.className || "") + ">" + row.parentElement.tagName + "." + String(row.parentElement.className || "");
+    // A aula aberta ou já assistida costuma ter uma classe a mais, e continua na lista.
+    const plain = (el) => el.tagName + "." + String(el.getAttribute("class") || "").split(/\s+/).filter((c) => !/active|current|selected|playing|watched|complet|conclu|assistid|done/i.test(c)).join(" ").trim();
+    const signature = (row) => plain(row) + ">" + plain(row.parentElement);
     const bySignature = new Map();
     for (const list of groups.values()) {
       if (list.length < 1) continue;
       const key = signature(list[0]);
       bySignature.set(key, (bySignature.get(key) || []).concat(list));
     }
-    const best = [...bySignature.values()].sort((a, b) => b.length - a.length)[0] || [];
+    const [, best] = mainGroup("rows", bySignature, 2);
     best.sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
-    return best.length >= 2 ? best.slice(0, MAX) : [];
+    return best.slice(0, MAX);
   }
 
+  // Num módulo fechado (sem layout), innerText junta título, tempo e quantidade: lá vale um texto por linha.
+  function shownText(el) {
+    const all = lines(el);
+    if (!el.getClientRects().length || !el.innerText) return all.map((l) => l.text).join("\n");
+    // O tempo num elemento ao lado do título, na mesma linha, também sai colado: "Tema 1.1" e "00:01:07".
+    return all.filter((l) => DURATION.test(l.text)).reduce((text, l) => text.replace(l.text, "\n" + l.text + "\n"), el.innerText);
+  }
   function rowTitle(row) {
-    const lines = (row.innerText || "").replace(INLINE_DURATION, "\n").split("\n").map((t) => t.trim()).filter(Boolean);
+    const lines = shownText(row).replace(INLINE_DURATION, "\n").split("\n").map((t) => t.trim()).filter(Boolean);
     return clean(lines.sort((x, y) => y.length - x.length)[0]);
   }
   function rowDuration(row) {
-    const m = (row.innerText || "").match(INLINE_DURATION);
+    const m = shownText(row).match(INLINE_DURATION);
     return m ? m[0] : "";
   }
 
@@ -78,9 +100,7 @@
         if (h.contains(anchor) || anchor.contains(h)) continue;
         if ([...rowSet].some((r) => r.contains(h) || h.contains(r))) continue;
         const before = !!(h.compareDocumentPosition(anchor) & Node.DOCUMENT_POSITION_FOLLOWING);
-        const first = String(h.innerText || h.textContent || "").split("\n").map((t) => t.trim())
-          .find((t) => /[A-Za-zÀ-ÿ]{2}/.test(t) && !/^\d+\s+aulas?\b/i.test(t));
-        const text = clean(String(first || "").replace(INLINE_DURATION, ""));
+        const text = headNames(h)[0] || "";
         if (text) all.push({ text: text.slice(0, 150), look: look(h), before });
       }
       const found = all.filter((f) => f.before);
@@ -90,6 +110,125 @@
       return (repeated ? found.filter((f) => f.look === repeated.look).pop() : found[0]).text;
     }
     return "";
+  }
+
+  /** Nomes possíveis num cabeçalho de módulo, sem a quantidade de aulas nem o tempo total ao lado deles. */
+  function headNames(head) {
+    const title = head.matches("h1,h2,h3,h4,h5,h6,[role=heading]") ? head : head.querySelector("h2,h3,h4,h5,h6,[role=heading]") || head;
+    const tidy = (t) => clean(t.replace(INLINE_DURATION, "").replace(new RegExp("[\\s(\\[•·|–—-]*" + COUNT.source + "[\\s)\\].]*$", "i"), ""));
+    const all = lines(title).map((l) => l.text).filter(isTitle);
+    const names = [titleOf(title), ...all].map((t) => tidy(t) || clean(t)).filter((t) => /[A-Za-zÀ-ÿ0-9]/.test(t)).map((t) => t.slice(0, 150));
+    return [...new Set(names)];
+  }
+  // Cabeçalhos do mesmo tipo: a mesma aparência ou, no módulo aberto com outras classes, a mesma montagem e quase as mesmas classes.
+  function similar(a, b) {
+    if (a.tagName !== b.tagName) return false;
+    if (look(a) === look(b)) return true;
+    const mine = [...a.classList], theirs = new Set(b.classList), same = mine.filter((c) => theirs.has(c)).length;
+    return [...a.children].map((c) => c.tagName).join() === [...b.children].map((c) => c.tagName).join() && same * 2 >= Math.max(mine.length, theirs.size);
+  }
+  /** O mesmo lugar nos blocos vizinhos: cabeçalhos dos módulos que não mostram aulas agora. */
+  function peersOf(head, holders) {
+    const path = [];
+    for (let box = head, up = 0; up < 4 && box.parentElement && box !== document.body; up++, box = box.parentElement) {
+      const found = [];
+      for (const other of box.parentElement.children) {
+        if (other === box || other.tagName !== box.tagName) continue;
+        const twin = path.reduce((el, i) => el && el.children[i], other);
+        if (twin && twin !== head && !holders.has(twin) && !holders.rows.has(twin) && similar(twin, head) && headNames(twin).length) found.push(twin);
+      }
+      if (found.length) return found;
+      path.unshift([...box.parentElement.children].indexOf(box));
+    }
+    return [];
+  }
+  /**
+   * Cabeçalho do módulo de cada aula, em qualquer formato de página: o bloco com título que vem logo antes de um grupo de aulas e
+   * não contém nenhuma. Vale o nível da página em que esses blocos se repetem; um título único em volta da lista inteira é o do
+   * curso, não um módulo. Aula antes do primeiro cabeçalho fica sem módulo.
+   */
+  function moduleHeads(rows) {
+    const empty = { of: new Map(), heads: [], peers: [], names: new Map() };
+    if (!rows.length) return empty;
+    const holders = new Set(); // tudo o que contém alguma aula
+    holders.rows = new Set(rows);
+    for (const row of rows) for (let el = row; el && !holders.has(el); el = el.parentElement) holders.add(el);
+    const names = new Map(), runs = new Map(), byLast = new Map();
+    const namesOf = (el) => { if (!names.has(el)) names.set(el, headNames(el)); return names.get(el); };
+    const usable = (el) => !/^(SCRIPT|STYLE|TEMPLATE|HR|BR|INPUT|VIDEO|IFRAME)$/.test(el.tagName) && !el.matches("[role=tab],[role=tablist]") && !skipped(el) && namesOf(el).length > 0;
+    // Módulo fechado ao lado de um aberto: a mesma montagem, sem o painel das aulas. Não é o cabeçalho do vizinho.
+    const closedTwin = (at, el) => at.children.length > 0 && look(at) === look(el) && [...at.children].every((c, i) => el.children[i] && el.children[i].tagName === c.tagName);
+    // Blocos com título logo antes de el, na ordem da página, até a aula ou o módulo anterior.
+    const before = (el) => {
+      if (runs.has(el)) return runs.get(el);
+      const run = [];
+      for (let at = el.previousElementSibling; at && !(run.length && holders.has(at)); at = at.previousElementSibling) if (!holders.has(at) && usable(at) && !closedTwin(at, el)) run.unshift(at);
+      const same = run.length ? byLast.get(run[run.length - 1]) || run : run; // as aulas de um módulo têm os mesmos blocos antes
+      if (run.length) byLast.set(run[run.length - 1], same);
+      runs.set(el, same);
+      return same;
+    };
+    const levels = [];
+    for (const row of rows) {
+      let el = row;
+      for (let level = 0; level < 12 && el && el !== document.body; level++, el = el.parentElement) {
+        const run = before(el);
+        if (run.length) (levels[level] ||= new Map()).set(row, run);
+      }
+    }
+    const marked = (el) => NUMBERED.test(clean(el.textContent)) || COUNT.test(lines(el).map((l) => l.text).join(" "));
+    const isHead = (el) => el.matches("h2,h3,h4,h5,h6,summary,[role=heading],[aria-expanded]") || !!el.querySelector("h2,h3,h4,h5,h6,summary,[role=heading],[aria-expanded]");
+    const options = levels.map((found) => {
+      const groups = [...new Set(found.values())], tags = new Map(), looks = new Map();
+      for (const run of groups) {
+        for (const t of new Set(run.map((e) => e.tagName))) tags.set(t, (tags.get(t) || 0) + 1);
+        for (const l of new Set(run.map(look))) looks.set(l, (looks.get(l) || 0) + 1);
+      }
+      const rank = (e) => [tags.get(e.tagName), looks.get(look(e)), isHead(e) ? 1 : 0];
+      const pick = new Map(groups.map((run) => {
+        const best = run.reduce((a, b) => { const x = rank(a), y = rank(b), i = x.findIndex((v, k) => v !== y[k]); return i >= 0 && y[i] > x[i] ? b : a; });
+        return [run, run.filter((e) => look(e) === look(best)).pop()]; // módulos fechados logo antes: vale o último
+      }));
+      const of = new Map([...found].map(([row, run]) => [row, pick.get(run)])), heads = [...new Set(of.values())];
+      const alike = Math.max(...heads.map((h) => heads.filter((o) => similar(o, h)).length)) / heads.length;
+      return { of, heads, alike, marked: heads.filter(marked).length / heads.length };
+    }).filter(Boolean);
+    // Um título por aula é parte da própria aula.
+    const valid = options.filter((o) => o.heads.length >= 2 && o.of.size * 2 >= rows.length && (o.heads.length < rows.length * 0.75 || (o.heads.length <= rows.length && o.heads.every(isHead))));
+    // O nível com mais módulos; no empate, o de blocos mais parecidos e depois o de fora (o de dentro é a descrição de cada módulo).
+    let best = valid.reduce((a, b) => (!a || b.heads.length > a.heads.length || (b.heads.length === a.heads.length && b.alike >= a.alike) ? b : a), null);
+    // Tópicos dentro de "Módulo 1", "Módulo 2" (ou de blocos com a quantidade de aulas) não são os módulos.
+    if (best && best.marked < 0.3) best = valid.find((o) => o.marked >= 0.6) || best;
+    let peers = [];
+    if (best) peers = [...new Set(best.heads.flatMap((h) => peersOf(h, holders)))].filter((p) => !best.heads.includes(p));
+    else {
+      // Só um módulo com aulas à vista: é o cabeçalho que tem outros iguais na página, mesmo sem aulas.
+      for (const o of options.filter((o) => o.heads.length === 1)) {
+        const found = peersOf(o.heads[0], holders);
+        if (found.length && found.length >= peers.length) { best = o; peers = found; }
+      }
+    }
+    if (!best) return empty;
+    const of = new Map(best.of);
+    for (const row of rows) if (!of.has(row)) for (const o of options) { const h = o.of.get(row); if (h && best.heads.some((b) => similar(b, h))) { of.set(row, h); break; } }
+    const heads = [...new Set([...of.values(), ...peers])].sort(inOrder);
+    // O mesmo rótulo em todos ("Trilha"): o nome é o primeiro texto que muda de um módulo para o outro.
+    let turn = 0;
+    const at = (i) => heads.map((h) => namesOf(h)[i] || "");
+    if (heads.length > 1) while (turn < 3 && new Set(at(turn)).size === 1 && new Set(at(turn + 1)).size > 1) turn++;
+    const count = new Map();
+    for (const h of of.values()) count.set(h, (count.get(h) || 0) + 1);
+    const label = (h) => {
+      const name = namesOf(h)[turn] || namesOf(h)[0], [, title, badge] = name.match(/^(.*\S)\s+(\d+)$/) || [];
+      // "Boas-vindas" e a quantidade num elemento ao lado, no mesmo título.
+      return title && count.get(h) === +badge && lines(h).some((l) => l.text === badge) && !NUMBERED.test(name) ? title : name;
+    };
+    return { of, heads, peers, names: new Map(heads.map((h) => [h, label(h)])) };
+  }
+  /** Módulo de cada linha. Com o seletor de módulos informado, vale só ele. */
+  function moduleNamer(rows) {
+    const set = new Set(rows), found = request.moduleSelector ? null : moduleHeads(rows);
+    return (row) => (found && found.heads.length ? found.names.get(found.of.get(row)) || "" : moduleOf(row, set));
   }
 
   function lessonLinks() {
@@ -121,7 +260,7 @@
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(l);
     }
-    const [key, best] = [...groups].sort((a, b) => b[1].length - a[1].length)[0] || ["", []];
+    const [key, best] = mainGroup("links", groups, 3);
     // Módulo no endereço da aula (/curso/x/modulo-1/aula-3): junta os outros módulos, com a mesma aparência e na ordem da página.
     const parts = key.split("/"), siblings = new Set([key]);
     if (parts.length >= 5 && best.length >= 2) {
@@ -133,20 +272,22 @@
       }
     }
     const all = siblings.size > 1 ? unique.filter((l) => [...siblings].some((k) => groups.get(k).includes(l))) : best;
-    return all.length >= 3 ? all.slice(0, MAX) : [];
+    return all.slice(0, MAX);
   }
 
   function read() {
     let rows = request.lessonSelector ? [] : durationRows();
-    const rowSet = new Set(rows);
+    let moduleName = moduleNamer(rows);
     let aulas = rows.map((row) => {
       const a = row.closest("a[href]") || row.querySelector("a[href]");
-      return { titulo: rowTitle(row), duracao: rowDuration(row), modulo: moduleOf(row, rowSet), link: a ? sameSite(a.getAttribute("href")) : "" };
+      return { titulo: rowTitle(row), duracao: rowDuration(row), modulo: moduleName(row), link: a ? sameSite(a.getAttribute("href")) : "" };
     });
     let source = "lista";
     if (!aulas.length) {
       source = "links";
-      aulas = lessonLinks().map((l) => ({ titulo: clean(l.a.innerText || l.a.textContent || l.a.getAttribute("title") || l.a.getAttribute("aria-label")).replace(INLINE_DURATION, "").trim(), duracao: rowDuration(l.a), modulo: moduleOf(l.a, rowSet), link: l.href }));
+      const links = lessonLinks();
+      moduleName = moduleNamer(links.map((l) => l.a));
+      aulas = links.map((l) => ({ titulo: clean(shownText(l.a) || l.a.getAttribute("title") || l.a.getAttribute("aria-label")).replace(INLINE_DURATION, "").trim(), duracao: rowDuration(l.a), modulo: moduleName(l.a), link: l.href }));
     }
     return {
       source,
@@ -191,8 +332,27 @@
     const strict = all.filter((el) => SECTION.test(el.innerText || ""));
     if (strict.length || counted) return strict;
     const numbered = all.filter((el) => NUMBERED.test(clean(el.innerText)));
-    return numbered.length ? numbered : lessonToggles(all);
+    if (numbered.length) return numbered;
+    const lessons = lessonToggles(all);
+    return lessons.length ? lessons : plainToggles();
   }
+  /**
+   * Módulos que abrem e fecham sem aria-expanded (um bloco clicável ou um <details>): os cabeçalhos iguais ao de um módulo que já
+   * mostra as aulas. Nunca um link, e só quando algum deles ainda não mostra nenhuma.
+   */
+  function plainToggles() {
+    const timed = durationRows(), rows = timed.length ? timed : lessonLinks().map((l) => l.a);
+    const { of, heads, peers } = moduleHeads(rows), withRows = new Set(of.values());
+    const clickable = (el) => el.matches("summary,button,[role=button]") || getComputedStyle(el).cursor === "pointer" || !!el.querySelector("button,[role=button]");
+    const closed = peers.filter((p) => !withRows.has(p));
+    if (!closed.length || heads.some((h) => h.closest("a[href]") || h.querySelector("a[href],input,select") || !clickable(h))) return [];
+    // Botões lado a lado antes das aulas são abas da página, a não ser que algum venha depois delas ou diga que é um módulo.
+    if (!closed.some((p) => inOrder(rows[0], p) < 0 || NUMBERED.test(clean(p.textContent)) || COUNT.test(clean(p.textContent)))) return [];
+    opened = withRows;
+    return heads;
+  }
+  let opened = new Set();
+  const isOpen = (el) => (el.hasAttribute("aria-expanded") ? el.getAttribute("aria-expanded") === "true" : opened.has(el));
   // Nem número nem quantidade ("Primeiros passos"): vale a posição. A seção aberta traz aulas, e as vizinhas são iguais a ela na página.
   function lessonToggles(all) {
     const depth = (el, top) => { let n = 0; for (; el && el !== top; el = el.parentElement) n++; return n; };
@@ -209,15 +369,15 @@
     return [];
   }
   function sections() {
-    return sectionToggles().map((el) => ({ label: clean(el.innerText), expanded: el.getAttribute("aria-expanded") === "true" }));
+    return sectionToggles().map((el) => ({ label: clean(el.innerText), nome: headNames(el)[0] || "", expanded: isOpen(el) }));
   }
   function expand() {
     const want = norm(request.label);
     const el = sectionToggles().find((t) => norm(t.innerText) === want);
     if (!el) return false;
-    if (el.getAttribute("aria-expanded") === "true") return "ja aberta";
+    if (isOpen(el)) return "ja aberta";
     el.scrollIntoView({ block: "center" });
-    el.click();
+    (el.matches("summary,button,[role=button]") ? el : el.querySelector("button,[role=button]") || el).click();
     return "aberta";
   }
   // Links da seção: o cabeçalho e o que abre junto dele, até onde começa a seção vizinha.

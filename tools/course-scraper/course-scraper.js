@@ -762,7 +762,9 @@ async function readPage(page, opts) {
     base = base || listing;
     for (const a of listing.aulas || []) {
       // Seção da aula: a que tem o título de módulo lido junto da aula; senão a que acabou de abrir.
-      const owner = sections.find((s) => a.modulo && normalizeTitle(s.label).includes(normalizeTitle(a.modulo))) || section;
+      // "Ritmo" também está em "Ritmo avançado": o nome igual vale antes do que só contém.
+      const name = normalizeTitle(a.modulo);
+      const owner = (name && (sections.find((s) => normalizeTitle(s.nome) === name) || sections.find((s) => normalizeTitle(s.label).includes(name)))) || section;
       const key = `${normalizeTitle(owner.label)}|${normalizeTitle(a.titulo)}`;
       if (seen.has(key)) continue;
       seen.add(key);
@@ -2053,7 +2055,16 @@ function courseReader(opts) {
     const url = tab.url().split("#")[0];
     let state = tabs.get(tab);
     if (!state || state.url !== url) tabs.set(tab, state = { url, tries: 0, size: "", failures: 0, done: false });
-    if (state.done || !/^https?:/.test(url)) return;
+    if (!/^https?:/.test(url)) return;
+    if (state.done) {
+      // A lista cresceu depois de lida (carregada aos poucos, ou um módulo que só você abre): lê de novo.
+      const page = shown.get(url);
+      if (!page || ++state.tries % 10 || state.rereads >= 5) return;
+      const longer = await evaluateList(tab, opts);
+      if ((longer.aulas || []).length <= page.listing.aulas.length || overlap(lessonIds(page.listing.aulas).ids, lessonIds(longer.aulas).ids) < 0.8) return;
+      state.rereads = (state.rereads || 0) + 1;
+      state.done = false; state.tries = 0; state.size = "";
+    }
     if (++state.tries > 40 && state.tries % 10) return; // página sem lista de aulas: olha só de vez em quando
     const listing = await evaluateList(tab, opts), lessons = (listing.aulas || []).length;
     const known = knownPage(listing);
@@ -2296,7 +2307,7 @@ module.exports = {
   mediaKind, directKind, embedSource, sameMediaPath, isMasterPlaylist, hasDrm, pickHeaders, cookieHeader, tokenExpiry, normalizeTitle,
   courseFromTitle, parseRange, buildManifest, cleanModules, isListedLesson, lessonIds, overlap, isLessonPage, moduleNames, moduleSummary, moduleOfLesson, safeFileName, parseCli, main, EVENT_PREFIX, pageModule, sameCourse, moduleKey, orderModules, menuOrder,
   trackName, filterCards, userDataDir, userDataDirs, flatpakBrowser, launchFlatpak, activePort, openBrowsers, sameSite, tabRank, claim, release, othersCapturing, freeProfile, courseModules, repeatedMedia, browserExecutable, defaultProfile, supportsOpenBrowser,
-  playlistInfo, pickQuality, visibleMedia, parseChoice, failureReason, failureDetail, visit,
+  playlistInfo, pickQuality, visibleMedia, parseChoice, failureReason, failureDetail, visit, evaluateList, readPage, loadPlaywright,
 };
 
 if (require.main === module) {

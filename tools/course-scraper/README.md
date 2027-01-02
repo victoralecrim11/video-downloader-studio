@@ -95,6 +95,11 @@ node course-scraper.js "https://app.rocketseat.com.br/.../aula/primeira-aula" --
 
    O número de módulos e de aulas vem da própria página, sem quantidade fixa. Um endereço que já aparece na lista como aula não é
    tratado como módulo, mesmo no formato `/curso/x/aula/123`: nesse caso, o módulo de cada aula é o título de seção da lista.
+
+   O módulo é o bloco com título que vem logo antes de um grupo de aulas e se repete na página, seja um título, um botão ou um
+   texto comum. Um título único em volta da lista inteira é o do curso. A quantidade de aulas e o tempo ao lado do nome ficam de
+   fora. Módulos sem `aria-expanded` também são abertos, quando pelo menos um deles já mostra as aulas. Aula antes do primeiro
+   módulo, ou página sem esses blocos: o módulo fica vazio, sem palpite. Aí vale `--seletor-modulos` ou escrever o nome no Studio.
 3. Grava `<curso>.json` na pasta atual. Importe no Studio.
 
 Depois do primeiro login o perfil lembra a sessão; dá para rodar sem `--login` (e até com `--headless`).

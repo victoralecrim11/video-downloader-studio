@@ -603,6 +603,68 @@ test("ponta a ponta: partindo do meio ou do fim, a lista começa pela primeira a
   assert.deepEqual(wrong, []);
 });
 
+// Um curso de formatos diferentes de página: [nome do formato, cabeçalho do módulo, como as aulas entram no bloco].
+const MODULE_COURSE = [["Boas-vindas", 2], ["Primeiros acordes", 5], ["Ritmo", 1], ["Ritmo avançado", 4], ["Repertório", 3]]
+  .map(([name, n], m) => ({ name, lessons: Array.from({ length: n }, (_, i) => `Tema ${m + 1}.${i + 1}`) }));
+const MODULE_PAGES = (() => {
+  const time = (i) => `00:0${i + 1}:07`, li = (t, i) => `<li><span>${t}</span><span>${time(i)}</span></li>`;
+  const link = (t, i) => `<a href="/curso/aula/${t.replace(/\D/g, "")}">${t}</a>`, div = (t, i) => `<div class="linha"><p>${t}</p><small>${time(i)}</small></div>`;
+  const each = (f) => MODULE_COURSE.map(f).join(""), top = "<h1>Violão</h1><h2>Conteúdo do curso</h2><p>Estude no seu ritmo.</p>";
+  return {
+    "div sem título semântico": top + each((m) => `<div class="mod"><div class="cab">${m.name}</div><ul>${m.lessons.map(li).join("")}</ul></div>`),
+    "quantidade colada ao nome": top + each((m) => `<div><button>${m.name}<span>${m.lessons.length}</span></button><ul>${m.lessons.map(li).join("")}</ul></div>`),
+    "quantidade e tempo no cabeçalho": top + each((m) => `<div><div class="cab"><span>${m.name}</span><span>${m.lessons.length} aulas</span><span>01:10:00</span></div><ul>${m.lessons.map(li).join("")}</ul></div>`),
+    "quantidade no mesmo texto": top + each((m) => `<section><h3>${m.name} (${m.lessons.length} aulas)</h3>${m.lessons.map(div).join("")}</section>`),
+    "só o primeiro com título semântico": top + each((m, i) => `<div>${i ? `<div class="cab">${m.name}</div>` : `<h3>${m.name}</h3>`}<ul>${m.lessons.map(li).join("")}</ul></div>`),
+    "módulo aberto com outras classes": top + each((m, i) => `<div><div class="p-4 flex ${i === 1 ? "bg-blue" : "bg-gray"}"><strong>${m.name}</strong></div><ul>${m.lessons.map(li).join("")}</ul></div>`),
+    "soltos no mesmo bloco": `${top}<div>${each((m) => `<div class="t">${m.name}</div>${m.lessons.map(div).join("")}`)}</div>`,
+    "descrição em cada módulo": top + each((m) => `<div><div class="cab">${m.name}</div><div><p>Sobre ${m.name.toLowerCase()}, com exercícios.</p><ul>${m.lessons.map(li).join("")}</ul></div></div>`),
+    "etiqueta repetida": top + each((m, i) => `<div><div><span>Trilha básica</span><b>Módulo ${i + 1}</b><span>${m.name}</span></div><ul>${m.lessons.map(li).join("")}</ul></div>`),
+    "tópicos dentro do módulo": top + each((m, i) => `<div><div>Módulo ${i + 1} - ${m.name}</div><div>${m.lessons.map((t, n) => (n % 2 ? "" : `<h5>Tópico ${n}</h5>`) + div(t, n)).join("")}</div></div>`),
+    "links sem duração": top + each((m) => `<div><div class="cab">${m.name}</div><nav>${m.lessons.map(link).join("")}</nav></div>`),
+    "tabela": `${top}<table>${each((m) => `<tr><th colspan="2">${m.name}</th></tr>${m.lessons.map((t, i) => `<tr class="aula"><td>${t}</td><td>${time(i)}</td></tr>`).join("")}`)}</table>`,
+    "módulos fechados no CSS": top + each((m, i) => `<div><div class="cab">${m.name}<i>${m.lessons.length}</i></div><ul style="display:${i ? "none" : "block"}">${m.lessons.map(li).join("")}</ul></div>`),
+    "details": top + each((m, i) => `<details ${i ? "" : "open"}><summary>${m.name}</summary><ul>${m.lessons.map(li).join("")}</ul></details>`),
+    "aula assistida com outra classe": top + each((m) => `<div><div class="cab">${m.name}</div><ul>${m.lessons.map((t, i) => li(t, i).replace("<li>", `<li class="item${i ? "" : " completed"}">`)).join("")}</ul></div>`),
+    "aula solta antes do primeiro módulo": `${top}<div>${div("Aviso", 0)}${each((m) => `<h4>${m.name}</h4>${m.lessons.map(div).join("")}`)}</div>`,
+    "sem módulos": `${top}<ul>${each((m) => m.lessons.map(li).join(""))}</ul>`,
+  };
+})();
+test("módulos: o cabeçalho de cada grupo de aulas é reconhecido em qualquer formato de página", { skip: !hasPlaywright() && "playwright-core não instalado" }, async (t) => {
+  const engine = process.env.COURSE_SCRAPER_FIREFOX ? "firefox" : "chromium", playwright = cs.loadPlaywright();
+  const browser = await playwright[engine].launch(engine === "chromium" && (chromium ? { executablePath: chromium } : { channel: "chrome" }) || {});
+  t.after(() => browser.close());
+  const page = await browser.newPage(), site = await listen((_, res) => { res.setHeader("Content-Type", "text/html; charset=utf-8"); res.end("<!doctype html><title>Curso</title><main></main>"); });
+  t.after(() => site.close());
+  await page.goto(`http://127.0.0.1:${site.address().port}/curso`);
+  const wrong = {};
+  for (const [shape, html] of Object.entries(MODULE_PAGES)) {
+    await page.evaluate((body) => { document.querySelector("main").innerHTML = body; }, html);
+    const aulas = cs.cleanModules((await cs.evaluateList(page, {})).aulas);
+    const got = aulas.map((a) => `${a.modulo} > ${a.titulo}`), name = (m, i) => shape === "sem módulos" ? "" : shape === "tópicos dentro do módulo" ? `Módulo ${i + 1} - ${m.name}` : m.name;
+    const expected = [...(/^aula solta/.test(shape) ? [" > Aviso"] : []), ...MODULE_COURSE.flatMap((m, i) => m.lessons.map((l) => `${name(m, i)} > ${l}`))];
+    if (got.join("|") !== expected.join("|")) wrong[shape] = got;
+  }
+  // Módulos que só mostram as aulas ao abrir, um de cada vez e sem nada na página que diga que são recolhíveis.
+  const opening = {
+    "blocos clicáveis": (m, i, rows, open) => `<div><div class="cab ${open ? "aberto" : ""}" style="cursor:pointer" onclick="abrir(${i})"><p>${m.name}</p><span>${m.lessons.length}</span></div>${open ? `<div><ul>${rows}</ul></div>` : ""}</div>`,
+    "botões soltos": (m, i, rows, open) => `<button onclick="abrir(${i})">${m.name}</button>${open ? `<ul>${rows}</ul>` : ""}`,
+    "details vazio": (m, i, rows, open) => `<details ${open ? "open" : ""}><summary onclick="event.preventDefault(); abrir(${i})">${m.name}</summary>${open ? `<ul>${rows}</ul>` : ""}</details>`,
+  };
+  const row = (l, i) => `<li><span>${l}</span><span>00:0${i + 1}:07</span></li>`;
+  for (const [shape, block] of Object.entries(opening)) {
+    const states = MODULE_COURSE.map((_, on) => "<h1>Violão</h1><div>" + MODULE_COURSE.map((m, i) => block(m, i, m.lessons.map(row).join(""), i === on)).join("") + "</div>");
+    await page.evaluate((all) => { window.abrir = (i) => { document.querySelector("main").innerHTML = all[i]; }; window.abrir(1); }, states);
+    const got = cs.cleanModules((await cs.readPage(page, {})).aulas).map((a) => `${a.modulo} > ${a.titulo}`);
+    if (got.join("|") !== MODULE_COURSE.flatMap((m) => m.lessons.map((l) => `${m.name} > ${l}`)).join("|")) wrong[shape] = got;
+  }
+  // Abas acima de uma lista sem módulos não são módulos, e nada é clicado.
+  await page.evaluate((rows) => { document.querySelector("main").innerHTML = `<div><button onclick="window.clicou = 1">Aulas</button><button onclick="window.clicou = 1">Materiais</button><button onclick="window.clicou = 1">Comentários</button><ul>${rows}</ul></div>`; }, MODULE_COURSE[1].lessons.map(row).join(""));
+  const tabs = cs.cleanModules((await cs.readPage(page, {})).aulas);
+  if (tabs.length !== 5 || tabs.some((a) => a.modulo) || (await page.evaluate(() => window.clicou))) wrong.abas = tabs;
+  assert.deepEqual(wrong, {});
+});
+
 test("ponta a ponta: aula não vira módulo, seja qual for o endereço das aulas na plataforma", { skip: !hasPlaywright() && "playwright-core não instalado" }, async (t) => {
   // 24 módulos com números diferentes de aulas, como no curso em que cada aula era contada como um módulo.
   const sizes = Array.from({ length: 24 }, (_, i) => 2 + (i % 3));
@@ -1243,10 +1305,14 @@ test("ponta a ponta: detecção manual lê os módulos do curso antes de atribui
     const row = (l) => `<a href="/curso/${kind}/aula/${l.id}"><span>${l.title}</span><span>00:0${l.id}:00</span></a>`;
     const all = course.flatMap((m) => m.lessons), open = all.find((l) => l.id === +n);
     if (!open) { res.statusCode = 404; return res.end(); }
-    const menu = kind === "semmodulos" ? all.map(row).join("") : course.map((m) => { const here = m.lessons.includes(open), rows = m.lessons.map(row).join("");
+    // "blocos": os mesmos módulos, em blocos clicáveis que não dizem que abrem e fecham, com a quantidade colada ao nome.
+    const blocks = () => course.map((m) => { const here = m.lessons.includes(open), rows = m.lessons.map(row).join("");
+      return `<div><div class="cab" style="cursor:pointer"><b>${m.name}</b><i>${m.lessons.length}</i></div><div data-html='${rows}'>${here ? rows : ""}</div></div>`; }).join("");
+    const menu = kind === "blocos" ? blocks() : kind === "semmodulos" ? all.map(row).join("") : course.map((m) => { const here = m.lessons.includes(open), rows = m.lessons.map(row).join("");
       return `<div><button aria-expanded="${here}">${m.name}<span>${m.lessons.length} aulas</span></button><div data-html='${rows}'>${here ? rows : ""}</div></div>`; }).join("");
     return res.end(`<!doctype html><title>${open.title} | Violão | Escola</title><style>span { display: block }</style><main><h1>${open.title}</h1><video width="640" height="360"></video></main><aside><h2>Conteúdo do curso</h2>${menu}</aside>
       <script>for (const b of document.querySelectorAll("button")) b.onclick = () => { const on = b.getAttribute("aria-expanded") !== "true"; for (const o of document.querySelectorAll("button")) { o.setAttribute("aria-expanded", o === b && on); o.nextElementSibling.innerHTML = o === b && on ? o.nextElementSibling.dataset.html : ""; } };
+      for (const b of document.querySelectorAll(".cab")) b.onclick = () => { for (const o of document.querySelectorAll(".cab")) o.nextElementSibling.innerHTML = o === b && !o.nextElementSibling.innerHTML ? o.nextElementSibling.dataset.html : ""; };
       fetch("/v${n}/v.m3u8"); if (${kind === "sanfona" && +n === 4}) setTimeout(() => location = "/curso/sanfona/aula/8", 9000)</script>`);
   });
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "detectar-modulos-"));
@@ -1265,14 +1331,16 @@ test("ponta a ponta: detecção manual lê os módulos do curso antes de atribui
     return { child, events, out, exit: new Promise((r) => child.on("exit", r)), items: () => events.filter((e) => e.tipo === "midias").at(-1)?.itens || [], lists: () => events.filter((e) => e.tipo === "lista") };
   };
   const wait = async (check, what) => { for (let i = 0; i < 150 && !check(); i++) await new Promise((r) => setTimeout(r, 200)); assert.ok(check(), "tempo esgotado: " + what()); };
-  const known = start("sanfona"), plain = start("semmodulos");
+  const known = start("sanfona"), plain = start("semmodulos"), blocks = start("blocos");
   await wait(() => known.items().length === 2 && known.items().every((m) => m.modulo), () => JSON.stringify(known.events));
   assert.deepEqual(known.items().map((m) => m.modulo), ["Ritmo", "Repertório"]);
   assert.deepEqual(known.lists().map((e) => [e.aulas, e.modulos, e.detalhe]), [[9, 3, modules.map(([nome, aulas]) => ({ nome, aulas }))]]); // lida uma vez só
   await wait(() => plain.lists().length && plain.items().length, () => JSON.stringify(plain.events));
   assert.deepEqual([plain.lists()[0].aulas, plain.lists()[0].detalhe, plain.items()[0].modulo], [9, [], ""]); // sem módulos na página: nada é repetido
-  known.child.stdin.write("usar 1,2\n"); plain.child.stdin.end();
-  assert.deepEqual([await known.exit, await plain.exit], [0, 130]);
+  await wait(() => blocks.items().length && blocks.items().every((m) => m.modulo), () => JSON.stringify(blocks.events));
+  assert.deepEqual([blocks.items()[0].modulo, blocks.lists().map((e) => e.detalhe)], ["Ritmo", [modules.map(([nome, aulas]) => ({ nome, aulas }))]]);
+  known.child.stdin.write("usar 1,2\n"); plain.child.stdin.end(); blocks.child.stdin.end();
+  assert.deepEqual([await known.exit, await plain.exit, await blocks.exit], [0, 130, 130]);
   assert.deepEqual(JSON.parse(fs.readFileSync(known.out, "utf8")).aulas.map((a) => a.modulo), ["Ritmo", "Repertório"]);
 });
 
