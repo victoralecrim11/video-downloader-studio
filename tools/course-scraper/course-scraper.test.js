@@ -17,9 +17,9 @@ const chromium = process.env.COURSE_SCRAPER_CHROMIUM;
 
 // Os testes com navegador passam quase todo o tempo esperando páginas. Cada um roda no próprio processo, porque a
 // captura usa estado global (console.log, abas em uso), e vários rodam ao mesmo tempo. COURSE_SCRAPER_JOBS muda
-// quantos (1 = um por vez). COURSE_SCRAPER_TEST="nome" roda só um, neste processo, com a saída completa.
+// quantos (1 = um por vez); acima do padrão, a máquina fica lenta e a captura desiste de ler páginas a tempo. COURSE_SCRAPER_TEST="nome" roda só um, neste processo, com a saída completa.
 const ONLY = process.env.COURSE_SCRAPER_TEST;
-const JOBS = Math.max(1, Number(process.env.COURSE_SCRAPER_JOBS) || 2 * os.availableParallelism());
+const JOBS = Math.max(1, Number(process.env.COURSE_SCRAPER_JOBS) || Math.round(os.availableParallelism() * (process.platform === "win32" ? 1 : 1.5)));
 const withBrowser = [];
 function test(name, options, fn) {
   if (ONLY) { if (name === ONLY) nodeTest(name, options, fn); return; }
