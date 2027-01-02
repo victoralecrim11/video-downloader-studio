@@ -370,15 +370,14 @@ class NetworkCapture {
   }
 }
 
-const dbg = (m) => { if (process.env.SCRAPER_DBG) fs.appendFileSync(process.env.SCRAPER_DBG, process.pid + ' ' + m + '\n'); };
 async function readBody(candidate) {
   if (candidate.body !== undefined) return candidate.body;
-  if (!candidate.response) { if (now() - candidate.seen > 1.5) dbg(`SEM RESPOSTA ${(now() - candidate.seen).toFixed(1)}s ${candidate.url}`); return null; } // ainda não respondeu: tenta de novo na próxima consulta
+  if (!candidate.response) return null; // ainda não respondeu: tenta de novo na próxima consulta
   candidate.body = null;
   try {
-    const t0 = Date.now(); const text = candidate.response.status() === 200 && (await Promise.race([candidate.response.text(), sleep(3000)])); dbg(`${text ? 'ok' : text === undefined ? 'TIMEOUT' : 'vazio'} ${Date.now() - t0}ms visto ha ${(now() - candidate.seen).toFixed(1)}s ${candidate.response.status()} ${candidate.url}`);
+    const text = candidate.response.status() === 200 && (await Promise.race([candidate.response.text(), sleep(3000)]));
     if (text) candidate.body = text.slice(0, 2_000_000);
-  } catch (e) { dbg('ERRO ' + String(e.message).slice(0, 300) + ' ' + candidate.url); }
+  } catch { /* corpo indisponível (iframe fechado etc.) */ }
   return candidate.body;
 }
 
