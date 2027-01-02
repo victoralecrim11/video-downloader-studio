@@ -42,7 +42,7 @@ A edição Linux tem as mesmas abas. As capturas das duas interfaces são gerada
 
 ## Instalação rápida
 
-A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.117 em 01/01/2027<!-- versao:fim -->). Cada release traz:
+A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.120 em 01/01/2027<!-- versao:fim -->). Cada release traz:
 
 | Asset | Para quem |
 | --- | --- |
@@ -66,6 +66,14 @@ Os motores externos FFmpeg e N_m3u8DL-RE (e o yt-dlp para YouTube e outros sites
 As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGELOG.md).
 
 <!-- novidades:inicio -->
+### 1.1.120 - 01/01/2027
+
+- Adiciona em "Distribuir módulos" a divisão de todos os vídeos pelo número de módulos do curso ([#138](https://github.com/victoralecrim11/video-downloader-studio/pull/138))
+- Corrige o botão "Cancelar" desalinhado na janela "Distribuir módulos" no Linux ([#138](https://github.com/victoralecrim11/video-downloader-studio/pull/138))
+- A detecção de vídeos identifica os módulos do curso em qualquer formato de página, inclusive os que só aparecem ao clicar. ([#137](https://github.com/victoralecrim11/video-downloader-studio/pull/137))
+- A quantidade de aulas não aparece mais colada ao nome do módulo. ([#137](https://github.com/victoralecrim11/video-downloader-studio/pull/137))
+- Troca "aula" por "vídeo" nos textos do Studio, no Windows e no Linux ([#136](https://github.com/victoralecrim11/video-downloader-studio/pull/136))
+
 ### 1.1.117 - 01/01/2027
 
 - Adiciona o botão para levar à tabela os vídeos já capturados quando você para a captura de um curso no meio ([#135](https://github.com/victoralecrim11/video-downloader-studio/pull/135))
@@ -85,13 +93,6 @@ As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGE
 
 - Melhora o botão Baixar: o Studio baixa só os vídeos que faltam e ignora os que já estão na pasta, mesmo com outro número ou nome ([#132](https://github.com/victoralecrim11/video-downloader-studio/pull/132))
 - Corrige o aviso de possíveis correspondências, que aparecia só porque outro vídeo da pasta tinha o mesmo número ([#132](https://github.com/victoralecrim11/video-downloader-studio/pull/132))
-
-### 1.1.113 - 01/01/2027
-
-- Adiciona a porcentagem e o número de aulas concluídas na barra geral da biblioteca, no Windows e no Linux ([#131](https://github.com/victoralecrim11/video-downloader-studio/pull/131))
-- Melhora a barra geral no Windows, que agora avança durante cada download e não conta falhas como andamento ([#131](https://github.com/victoralecrim11/video-downloader-studio/pull/131))
-- Corrige o botão Baixar no Linux, que não deixava claro que faltava marcar a caixa de autorização ([#130](https://github.com/victoralecrim11/video-downloader-studio/pull/130))
-- Corrige as falhas de download que voltavam para "Aguardando" no Linux, escondendo o motivo ([#130](https://github.com/victoralecrim11/video-downloader-studio/pull/130))
 <!-- novidades:fim -->
 
 ## Visualização das tabelas
