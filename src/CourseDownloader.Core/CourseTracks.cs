@@ -153,7 +153,7 @@ public sealed class CourseTracks
     public const string FilterLabel = "Filtrar catálogo (opcional)";
     public const string FilterTip = "Só para catálogos com vários cursos: lê apenas os que têm este texto no nome, e fica bem mais rápido. No endereço de um curso só, deixe vazio.";
     // Exemplos dentro dos campos vazios, para cada um dizer para que serve.
-    public const string UrlHint = "https://... página que mostra os módulos e os vídeos";
+    public const string UrlHint = "https://... página com os módulos e os vídeos";
     public const string FilterHint = "Ex.: React";
     public const string SearchHint = "Buscar módulo ou vídeo";
     public const string SearchTip = "Mostra na lista abaixo só as trilhas ou os módulos com este texto no nome ou nos vídeos. Não muda o que já está marcado.";
