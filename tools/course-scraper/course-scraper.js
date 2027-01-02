@@ -422,11 +422,13 @@ async function choose(page, all) {
 
 // ---------------------------------------------------------------- navegador
 
-const log = (message) => console.log(message);
+/** Depois de parar pelo Studio, a captura ainda em andamento não escreve mais nada: nem mensagens, nem por cima do JSON. */
+let stopped = false;
+const log = (message) => { if (!stopped) console.log(message); };
 const EVENT_PREFIX = "::studio::";
 let eventsOn = false;
 /** Com --eventos, uma linha JSON por etapa para o Studio acompanhar o progresso (o texto normal continua). */
-function emit(event) { if (eventsOn) console.log(EVENT_PREFIX + JSON.stringify(event)); }
+function emit(event) { if (eventsOn && !stopped) console.log(EVENT_PREFIX + JSON.stringify(event)); }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const now = () => performance.now() / 1000;
 
@@ -1799,6 +1801,8 @@ async function launch(playwright, opts) {
 
 /** Fecha a aba nova ou a janela própria da captura em andamento, ou devolve a sua aba para onde estava; usado ao parar pelo Studio. */
 let closeCapture = null;
+/** Grava as aulas já capturadas quando a captura é parada no meio; null fora da captura das aulas. */
+let savePartial = null;
 
 async function run(opts) {
   const playwright = loadPlaywright();
@@ -1866,7 +1870,24 @@ async function run(opts) {
     }
     const started = now();
     if (opts.automatico) return await runAutomatic(opts, course, (onResult) => captureAll(main, newTab, opts, pages, picked.map((i) => lessons[i]), onResult), finish);
-    const results = await captureAll(main, newTab, opts, pages, picked.map((i) => lessons[i]));
+    const out = opts.saida ? path.resolve(opts.saida) : path.join(process.cwd(), `${safeFileName(course)}.json`);
+    const captured = new Map();
+    savePartial = () => {
+      const list = [...captured.values()].sort((a, b) => a.ordem - b.ordem);
+      // Com várias abas, duas aulas com o mesmo vídeo só são conferidas no fim: sem essa conferência, uma delas teria o link errado.
+      const unsure = opts.abas > 1 ? repeatedMedia(list) : [];
+      const sure = list.map((r, i) => (unsure.includes(i) ? { ...r, url: undefined } : r));
+      const manifest = buildManifest(course, sure, opts.formato), ok = manifest.aulas.length;
+      if (!ok) return;
+      fs.writeFileSync(out, JSON.stringify(manifest, null, 2), "utf8");
+      const total = picked.length - sure.filter((r) => r.erro === NO_VIDEO).length;
+      log(`\nCaptura parada: ${ok} de ${total} vídeos com link. JSON salvo em: ${out}`);
+      emit({ tipo: "fim", arquivo: out, ok, total, parcial: true, semLink: sure.filter((r) => !r.url && r.erro !== NO_VIDEO).map((r) => r.ordem),
+        expira: sure.filter((r) => r.url).map((r) => r.expira).filter(Boolean).sort()[0] || "" });
+    };
+    const results = await captureAll(main, newTab, opts, pages, picked.map((i) => lessons[i]), (result) => captured.set(result.ordem, result));
+    savePartial = null;
+    if (stopped) return 130;
 
     const manifest = buildManifest(course, results, opts.formato);
     const ok = manifest.aulas.length;
@@ -1874,7 +1895,6 @@ async function run(opts) {
       log(`\nNenhuma das ${picked.length} aulas teve link; nenhum JSON foi gravado.`);
       return 4;
     }
-    const out = opts.saida ? path.resolve(opts.saida) : path.join(process.cwd(), `${safeFileName(course)}.json`);
     fs.writeFileSync(out, JSON.stringify(manifest, null, 2), "utf8");
     log(`\nCaptura das aulas: ${Math.round(now() - started)} s, ${((now() - started) / picked.length).toFixed(1)} s por aula.`);
     // Texto e documento não são falhas: ficam fora do total e da lista de aulas sem link.
@@ -2233,7 +2253,8 @@ Captura a lista de aulas e os vídeos (HLS, DASH, arquivo direto ou player de ho
                            com "usar 1,3" vale a qualquer momento e encerra a leitura
   --filtro TEXTO           Com --catalogo, só as trilhas com essas palavras no nome (ex.: "NLW 15")
   --eventos                Também escreve o progresso em linhas JSON (${EVENT_PREFIX}{...}), para o Studio
-  --parar-pela-entrada     Para e encerra a aba da captura quando a entrada padrão fechar (usado pelo Studio)
+  --parar-pela-entrada     Para e encerra a aba da captura quando a entrada padrão fechar (usado pelo Studio).
+                           As aulas que já tinham link são gravadas no JSON
   -h, --help               Mostra esta ajuda`;
 
 function parseCli(argv) {
@@ -2295,6 +2316,9 @@ async function main(argv = process.argv.slice(2)) {
     try { return await run(opts); } catch (error) { return reportFailure(error, opts); } finally { if (chooses) process.stdin.destroy(); }
   }
   const stop = async () => {
+    // Antes de fechar o navegador: o Studio pode encerrar o processo se o fechamento demorar.
+    try { if (savePartial) savePartial(); } catch (error) { log(`As aulas capturadas não foram gravadas: ${error.message}`); }
+    stopped = true;
     try { if (closeCapture) await closeCapture(); } catch { /* navegador já fechou */ }
     process.exit(130);
   };

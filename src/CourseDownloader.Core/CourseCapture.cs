@@ -71,6 +71,11 @@ public sealed record CaptureResult(CourseManifest Manifest, int Captured, int To
 {
     /// <summary>Só a lista de aulas e módulos foi lida: as aulas não têm link e servem para preencher os módulos da tabela.</summary>
     public bool ListOnly { get; init; }
+    /// <summary>A captura foi parada no meio: só as aulas que já tinham link. Entram na tabela se a pessoa pedir.</summary>
+    public bool Stopped { get; init; }
+    /// <summary>Botão que aparece na janela de captura depois de parar.</summary>
+    public string AddLabel => Captured == 1 ? "Adicionar 1 vídeo à tabela" : $"Adicionar {Captured} vídeos à tabela";
+    public string StoppedMessage => $"Parada com {Captured} de {Total} vídeos. Capturar de novo recomeça do início.";
     /// <summary>Ver <see cref="CaptureEvent.BestOnly"/>.</summary>
     public int BestOnly { get; init; }
     /// <summary>Detecção: numerar os módulos ao juntar os vídeos à tabela, que pode já ter outros.</summary>
@@ -92,7 +97,7 @@ public sealed record CaptureResult(CourseManifest Manifest, int Captured, int To
     {
         get
         {
-            var text = $"{Captured} de {Total} aulas capturadas de {Manifest.Curso}.";
+            var text = (Stopped ? "Captura parada antes do fim: " : "") + $"{Captured} de {Total} aulas capturadas de {Manifest.Curso}.";
             var modules = Manifest.Aulas.Select(a => a.Modulo).Where(n => !string.IsNullOrWhiteSpace(n)).Distinct().Count();
             text += modules > 1 ? $" {modules} módulos reconhecidos." : " O site não mostrou divisão em módulos.";
             if (Missing.Count > 0) text += " Sem link: " + string.Join(", ", Missing.Select(n => n.ToString("D3"))) + ".";
@@ -439,6 +444,7 @@ public static class CourseCapture
 
     // ------------------------------------------------------------------ captura
 
+    /// <summary>Ao parar pelo <paramref name="token"/>, devolve as aulas que já tinham link (<see cref="CaptureResult.Stopped"/>) ou, sem nenhuma, cancela.</summary>
     /// <param name="choice">Com <see cref="CaptureOptions.Detect"/>: a linha de <see cref="MediaDetection.Choice"/>, quando os vídeos forem escolhidos.</param>
     public static async Task<CaptureResult> RunAsync(CaptureOptions options, Version appVersion, bool removeDuplicateUrls,
         IProgress<string> log, IProgress<CaptureEvent> events, CancellationToken token, Task<string>? choice = null)
@@ -476,10 +482,11 @@ public static class CourseCapture
             catch (OperationCanceledException)
             {
                 await StopAsync(process);
-                throw;
+                if (!File.Exists(output)) throw;
             }
             process.WaitForExit(); // termina de ler a saída
-            if (process.ExitCode != 0 || !File.Exists(output))
+            var stopped = token.IsCancellationRequested;
+            if (!File.Exists(output) || process.ExitCode != 0 && !stopped)
             {
                 string[] lines; lock (tail) lines = tail.ToArray();
                 SaveFailure(Path.Combine(RootPath, "ultima-falha.txt"), appVersion, process.ExitCode, failure, lines);
@@ -495,13 +502,13 @@ public static class CourseCapture
                     _ => FailureMessage(process.ExitCode, failure, lines)
                 });
             }
-            var imported = JsonSerializer.Deserialize<CourseManifest>(await File.ReadAllTextAsync(output, token),
+            var imported = JsonSerializer.Deserialize<CourseManifest>(await File.ReadAllTextAsync(output, CancellationToken.None),
                 new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? throw new FormatException("JSON vazio.");
             var manifest = options.ListOnly || options.Catalog ? CourseManifest.Validate(imported, allowMissingUrls: true)
                 : CourseManifest.PreserveMetadata(imported, null, null, removeDuplicateUrls: removeDuplicateUrls);
             if (options.NumberModules && !options.Catalog && !options.Detect) manifest = manifest with { Aulas = CourseManifest.NumberModules(manifest.Aulas) };
             var total = finished?.Total ?? manifest.Aulas.Count;
-            return new(manifest, manifest.Aulas.Count, total, finished?.Missing ?? [], finished?.Expires) { ListOnly = options.ListOnly || options.Catalog, BestOnly = finished?.BestOnly ?? 0 };
+            return new(manifest, manifest.Aulas.Count, total, finished?.Missing ?? [], finished?.Expires) { Stopped = stopped && !options.ListOnly, ListOnly = options.ListOnly || options.Catalog, BestOnly = finished?.BestOnly ?? 0 };
         }
         finally { FinishOutput(output); } // o JSON tem cookies e links com token: o Studio guarda só o que importou
     }

@@ -50,6 +50,7 @@ SHARED = [
     ("Atalho de aba fechava o Studio", "Missing tabs are ignored"),
     ("a falha da captura mostrava o rastro interno em vez do motivo", "Capture failure shows the reason, never the internal trace"),
     ("Limite de pedidos do YouTube aparecia como login do vídeo", "Verificação anti-robô não é mostrada como login do vídeo"),
+    ("Parar a captura perdia as aulas já capturadas", "Stopping a capture returns the lessons already captured"),
     ("Fila inteira falhava quando o YouTube recusava os pedidos", "Fila do YouTube espera depois da recusa"),
 ]
 
@@ -98,6 +99,7 @@ SCREENS = [
     ("Pausa do YouTube sem horário na tabela", "YouTube pause cut in the table", "YouTube pause cut in the table"),
     ("Falhas voltavam para Aguardando ao verificar a pasta", "failure reason lost after checking the folder", "failure reason lost after checking the folder"),
     ("Aviso de possíveis correspondências por ter só o mesmo número", "only the missing video should be downloaded", "only the missing video should be downloaded"),
+    ("Parar a captura não deixava adicionar o que já tinha link", "captured lessons not added to the table", "captured lessons not added to the table"),
     ("Baixar sem autorização não avisava no Linux", "Confirme as autorizações antes de iniciar.", "download without authorization not explained"),
 ]
 
@@ -109,6 +111,7 @@ CAPTURE = [
     "aula não vira módulo, seja qual for o endereço das aulas na plataforma",
     "módulos: o cabeçalho de cada grupo de aulas é reconhecido em qualquer formato de página",
     "falha da captura: motivo em português, sem o rastro interno", "visit: página lenta não derruba a captura",
+    "parar no meio grava as aulas já capturadas, sem a que pode estar com o vídeo de outra",
     "Flatpak: acha o navegador instalado e a pasta de dados dele", "Flatpak: abre a janela própria, guarda o login e fecha o navegador",
 ]
 
