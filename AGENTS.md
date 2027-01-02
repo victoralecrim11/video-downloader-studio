@@ -73,6 +73,8 @@ python -m unittest discover -s tests/release -p "test_*.py"     # scripts, vers�
 cd tools/course-scraper && npm ci && npm test                   # captura de cursos; usa o Chrome instalado
 ```
 
+Os testes da captura com navegador rodam vários ao mesmo tempo, cada um no próprio processo (o dobro dos núcleos; `COURSE_SCRAPER_JOBS=1` roda um por vez). Para repetir só um, com a saída completa: `COURSE_SCRAPER_TEST="nome exato do teste" node course-scraper.test.js`. Teste novo deve ter servidor, pasta temporária e perfil próprios. Se um passar de um minuto, divida-o: o mais longo define o tempo de todos.
+
 Os testes da extensão estão no comando `node --test` do `README.md`; se mexer na detecção ou no download dela, rode também `tests/browser/extension-detect.cjs` (navegador real, fora do CI; o uso está no topo do arquivo). Enquanto corrige, repita só o que falhou; rode tudo uma vez no fim.
 
 ## Branch, PR e merge
