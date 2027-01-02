@@ -40,11 +40,24 @@ public static class CourseJson
     }
 
     /// <summary>Grava o JSON e devolve a frase para o resumo da captura. Uma falha aqui não desfaz a importação.</summary>
-    public static string SaveAndDescribe(Func<CourseManifest> manifest, Func<string> root, bool direct)
+    /// <param name="partial">Captura parada no meio: não troca um JSON do mesmo curso que tenha mais aulas.</param>
+    public static string SaveAndDescribe(Func<CourseManifest> manifest, Func<string> root, bool direct, bool partial = false)
     {
-        try { return $" JSON salvo em {Save(manifest(), root(), direct)}."; }
+        try
+        {
+            if (partial && SavedLessons(manifest(), root(), direct) > manifest().Aulas.Count) return " O JSON deste curso que já está na pasta tem mais vídeos e foi mantido.";
+            return $" JSON salvo em {Save(manifest(), root(), direct)}.";
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException or ArgumentException or NotSupportedException)
         { return $" As aulas estão na tabela, mas o JSON não foi salvo: {ex.Message} Use Exportar JSON."; }
+    }
+
+    private static int SavedLessons(CourseManifest manifest, string root, bool direct)
+    {
+        var path = PathFor(manifest.CourseDirectory(ExistingVideos.NormalizeRoot(root), direct), manifest.Curso);
+        if (!File.Exists(path)) return 0;
+        using var json = JsonDocument.Parse(File.ReadAllText(path)); // PathFor só devolve um arquivo existente se ele for deste curso
+        return json.RootElement.GetProperty("aulas") is { ValueKind: JsonValueKind.Array } lessons ? lessons.GetArrayLength() : 0;
     }
 
     /// <summary>Leva os módulos da tabela para o JSON do curso que já está na pasta, sem tocar nos links. Devolve o caminho, ou null se não há JSON desse curso.</summary>
