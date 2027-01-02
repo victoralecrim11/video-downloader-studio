@@ -124,6 +124,9 @@ public partial class YouTubePanel : UserControl
     internal Func<IEnumerable<UploadRow>>? Library { get; set; }
     internal Func<string>? Course { get; set; }
     internal bool IsBusy => operation != null;
+    /// <summary>Envio da fila em andamento; consultas rápidas ao canal não contam como trabalho de segundo plano.</summary>
+    internal bool IsUploading { get; private set; }
+    internal void CancelUpload() { if(IsUploading)operation?.Cancel(); }
     internal Func<string?>? Ffmpeg { get; set; }
     private readonly StackPanel Options=new(){Spacing=12,HorizontalAlignment=HorizontalAlignment.Stretch};
     private Expander? SettingsExpander;
@@ -306,7 +309,7 @@ public partial class YouTubePanel : UserControl
         if(yesLabel!="Sim")yes.Classes.Add("red");
         yes.Click+=(_,_)=>dialog.Close(true);no.Click+=(_,_)=>dialog.Close(false);
         dialog.Content=new StackPanel{Margin=new Thickness(18),Spacing=12,Children={new TextBlock{Text=message,TextWrapping=Avalonia.Media.TextWrapping.Wrap},new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Spacing=8,Children={no,yes}}}};
-        WindowResize.EnableNotice(dialog);return await dialog.ShowDialog<bool>(owner);
+        StudioTray.EnsureVisible(owner);WindowResize.EnableNotice(dialog);return await dialog.ShowDialog<bool>(owner);
     }
     public YouTubePanel()
     {
@@ -318,7 +321,7 @@ public partial class YouTubePanel : UserControl
         Audience.SelectionChanged+=(_,_)=>SaveQuietly();PlaylistName.LostFocus+=(_,_)=>SaveQuietly();
         LongVideos.IsCheckedChanged+=(_,_)=>SaveQuietly();AutoOrder.IsCheckedChanged+=(_,_)=>SaveQuietly();
     }
-    private void Busy(bool value) { Options.IsEnabled=Authorized.IsEnabled=!value;if(ToolbarHost!=null)ToolbarHost.IsEnabled=!value; Upload.IsEnabled=!value&&service!=null; foreach(var row in rows)row.SetBusy(value); Cancel.IsEnabled=value; }
+    private void Busy(bool value) { if(!value)IsUploading=false; Options.IsEnabled=Authorized.IsEnabled=!value;if(ToolbarHost!=null)ToolbarHost.IsEnabled=!value; Upload.IsEnabled=!value&&service!=null; foreach(var row in rows)row.SetBusy(value); Cancel.IsEnabled=value; }
     private int window=1;
     /// <summary>A janela extra usa as mesmas contas salvas, com fila própria.</summary>
     internal async void InitializePersistence(int windowNumber=1)
@@ -676,7 +679,7 @@ public partial class YouTubePanel : UserControl
         var dialog=new Window{Title="YouTube Studio",Width=480,SizeToContent=SizeToContent.Height,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var ok=new Button{Content="OK",IsDefault=true,IsCancel=true,HorizontalAlignment=HorizontalAlignment.Right};ok.Click+=(_,_)=>dialog.Close();
         dialog.Content=new StackPanel{Margin=new Thickness(18),Spacing=12,Children={new TextBlock{Text=reason,TextWrapping=Avalonia.Media.TextWrapping.Wrap},ok}};
-        WindowResize.EnableNotice(dialog);await dialog.ShowDialog(owner);
+        StudioTray.EnsureVisible(owner);WindowResize.EnableNotice(dialog);await dialog.ShowDialog(owner);
     }
     private async Task<string?> AskFolder()
     {
@@ -1288,7 +1291,7 @@ public partial class YouTubePanel : UserControl
         var mode=PlaylistMode.SelectedIndex;var name=mode==3?(ExistingPlaylists.SelectedItem as PlaylistChoice)?.Id??"":(PlaylistName.Text??"").Trim();var kids=Audience.SelectedIndex==1;
         if(mode==3&&string.IsNullOrWhiteSpace(name)){await Refuse("Selecione uma playlist existente e atualize a lista se necessário.");return;}
         if(!await Confirm($"Enviar {selected.Count} vídeos autorizados para {connectedAs}? Visibilidade: {privacy}. Confira se já existem no canal.","Confirmar publicação"))return;
-        operation=new();Busy(true);
+        operation=new();Busy(true);IsUploading=true;
         var token=operation.Token;
         string? stopped=null;
         try

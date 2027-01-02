@@ -179,6 +179,48 @@ public sealed partial class StudioWindow : Window
     private readonly List<StudioWindow> extraWindows=[];
     private StudioWindow Main=>primary??this;
     private bool Working=>operation!=null||youtube.IsBusy||captureDialog?.IsRunning==true||detectDialog?.IsRunning==true||reading;
+    // Segundo plano: o que continua quando a janela é fechada. Um ícone só para o Studio inteiro, cuidado pela principal.
+    private BackgroundWork OwnWork=>(captureDialog?.IsRunning==true?BackgroundWork.Capture:0)|(detectDialog?.IsSearching==true?BackgroundWork.Detection:0)
+        |(operation!=null?BackgroundWork.Download:0)|(youtube.IsUploading?BackgroundWork.Upload:0);
+    private BackgroundWork StudioWork=>extraWindows.Aggregate(OwnWork,(all,w)=>all|w.OwnWork);
+    private StudioTray? tray;
+    private StudioTray Tray=>Main.tray??=new(()=>Main.StudioWork,()=>_=Main.Quit());
+    private IEnumerable<Window> OwnWindows=>new Window?[]{detectDialog,captureDialog,this}.OfType<Window>();
+    /// <summary>Fechar com trabalho em andamento manda para o segundo plano: a principal leva o Studio inteiro; a janela extra, só ela.</summary>
+    private bool GoToBackground()
+    {
+        var windows=primary!=null?[this]:extraWindows.Append(this).ToList();
+        if(pendingInstall!=null||windows.Any(w=>w.reading)||windows.All(w=>w.OwnWork==BackgroundWork.None))return false;
+        _=Tray.Send(windows.SelectMany(w=>w.OwnWindows).ToList());return true;
+    }
+    /// <summary>"Encerrar o Studio" no ícone: com trabalho em andamento, pergunta, para tudo e só então fecha.</summary>
+    private async Task Quit()
+    {
+        Tray.Reopen();WindowFocus.BringToFront(this);
+        if(StudioWork is var running&&running!=BackgroundWork.None)
+        {
+            if(!await ConfirmAction(BackgroundMode.QuitTitle,BackgroundMode.QuitQuestion(running),BackgroundMode.QuitConfirm))return;
+            status.Text=BackgroundMode.Quitting;
+            foreach(var window in extraWindows.Append(this).ToList())
+            {
+                window.operation?.Cancel();window.captureDialog?.Abort();window.detectDialog?.Abort();window.youtube.CancelUpload();
+            }
+            for(var i=0;i<150&&StudioWork!=BackgroundWork.None;i++)await Task.Delay(200);
+            if(StudioWork!=BackgroundWork.None){status.Text=BackgroundMode.QuitBlocked;return;}
+        }
+        Close();
+    }
+    /// <summary>O programa foi aberto de novo: mostra este.</summary>
+    internal void ShowAgain(){tray?.Reopen();WindowFocus.BringToFront(this);}
+    /// <summary>A captura não tem mais dona, então não fecha sozinha com a janela que a abriu.</summary>
+    private void CloseSiteWindows(){captureDialog?.Close();detectDialog?.Close();}
+    private void OnFirstOpened(Action action)
+    {
+        // Opened se repete quando a janela volta do segundo plano.
+        void Once(object? sender,EventArgs e){Opened-=Once;action();}
+        Opened+=Once;
+    }
+    internal void VerifyWhenOpened(Action verify)=>OnFirstOpened(()=>Avalonia.Threading.Dispatcher.UIThread.Post(verify,Avalonia.Threading.DispatcherPriority.Background));
     private StudioWindow? BusyExtraWindow=>extraWindows.FirstOrDefault(w=>w.Working);
     private StudioWindow OpenExtraWindow(StudioWindow source)
     {
@@ -245,7 +287,7 @@ public sealed partial class StudioWindow : Window
                 var ok=new Button{Content="OK",MinHeight=40,MinWidth=112,IsDefault=true,HorizontalAlignment=HorizontalAlignment.Right};ok.Classes.Add("green");
                 var notice=new Window{Title="Instalação concluída",Width=480,SizeToContent=SizeToContent.Height,WindowStartupLocation=WindowStartupLocation.CenterOwner,
                     Content=new StackPanel{Margin=new Thickness(20),Spacing=16,Children={Help("Todas as dependências necessárias foram encontradas. Você já pode iniciar downloads autorizados."),ok}}};
-                ok.Click+=(_,_)=>notice.Close();WindowResize.EnableNotice(notice);await notice.ShowDialog(this);
+                ok.Click+=(_,_)=>notice.Close();StudioTray.EnsureVisible(this);WindowResize.EnableNotice(notice);await notice.ShowDialog(this);
             }catch(Exception ex){dependencyStatus.Text="Instalação não concluída: "+ex.Message;}
             finally{installing=false;dependencies.IsEnabled=true;RefreshDependencies();}
         };
@@ -416,7 +458,7 @@ public sealed partial class StudioWindow : Window
         if(primary==null&&!Program.VerifyUi&&OperatingSystem.IsLinux())
         {
             tableStore=OpenTableStore(LinuxSecrets.StateDirectory);
-            if(tableStore.Exists){tableLoading=true;Opened+=async (_,_)=>await RestoreTableOnOpen();}
+            if(tableStore.Exists){tableLoading=true;OnFirstOpened(async()=>await RestoreTableOnOpen());}
         }
         // Depois de uma falha (cofre bloqueado) só tenta de novo ao fechar, para não travar a janela a cada edição.
         var saveFailed=false;
@@ -440,18 +482,20 @@ public sealed partial class StudioWindow : Window
         };
         resume.Click+=(_,_)=>{if(list.SelectedItem is LessonRow row&&gates.TryGetValue(row,out var gate)){gate.Resume();row.Update("Aguardando",0);Refresh();}};
         Closing += (_, e) => {
+            // No fim da sessão do sistema não há segundo plano: valem os avisos de sempre.
+            if(e.CloseReason==WindowCloseReason.WindowClosing&&GoToBackground()){e.Cancel=true;return;}
             if(updateOperation!=null){updateOperation.Cancel();e.Cancel=true;return;}
             if(operation!=null){e.Cancel=true;if(pendingInstall==null)operation.Cancel();status.Text="Finalize a operação antes de fechar.";return;}
             if(reading||captureDialog?.IsRunning==true||detectDialog?.IsRunning==true)
             {
                 e.Cancel=true;status.Text=ExtraWindows.CaptureRunning;
-                if(OwnedWindows.FirstOrDefault(w=>w is CaptureDialog or DetectDialog or TracksDialog) is {} site)WindowFocus.BringToFront(site);
+                if(((Window?)captureDialog??detectDialog??OwnedWindows.FirstOrDefault(w=>w is TracksDialog)) is {} site)WindowFocus.BringToFront(site);
                 return;
             }
             if(primary!=null)
             {
                 if(youtube.IsBusy){e.Cancel=true;status.Text="Cancele ou aguarde a operação do YouTube antes de fechar.";return;}
-                if(!Program.VerifyUi&&!youtube.SaveForClose())e.Cancel=true;
+                if(!Program.VerifyUi&&!youtube.SaveForClose())e.Cancel=true;else CloseSiteWindows();
                 return;
             }
             if(BusyExtraWindow is {} busy)
@@ -466,6 +510,7 @@ public sealed partial class StudioWindow : Window
                 closeWithoutTable=true;e.Cancel=true;
                 status.Text=updateStatus.Text=SavedTableStore.SaveFailed+" Feche de novo para sair sem guardar.";return;
             }
+            CloseSiteWindows();
             foreach(var window in extraWindows.ToArray())window.Close();
             if(!Program.VerifyUi)SaveDestination();
             if(pendingInstall!=null)
@@ -480,7 +525,8 @@ public sealed partial class StudioWindow : Window
             :rows.Where(r=>r.LocalPath!=null&&ExistingVideos.IsUsable(r.LocalPath)&&!OutputFormats.IsAudioFile(r.LocalPath)&&LocalLibrary.IsInside(Root(),r.LocalPath)).Select(r=>new UploadRow(r.Lesson.Ordem,r.Lesson.Titulo,r.Lesson.Modulo??"",r.LocalPath!));
         youtube.LibraryPlace=()=>(rows.Count,root.Text?.Trim());
         youtube.Course=CourseName;youtube.Ffmpeg=()=>ffmpeg.Text;
-        if(!Program.VerifyUi)Opened+=(_,_)=>{youtube.InitializePersistence(windowNumber);if(primary==null)_=WatchUpdatesAsync();};
+        if(!Program.VerifyUi)OnFirstOpened(()=>{youtube.InitializePersistence(windowNumber);if(primary==null)_=WatchUpdatesAsync();});
+        if(primary==null)Closed+=(_,_)=>tray?.Dispose();
         var folderRow=new Grid{ColumnDefinitions=new ColumnDefinitions("*,Auto")};
         folderRow.Children.Add(Labeled("Pasta de destino",root));
         var browse=ActionButton("Procurar...",PickFolder);browse.VerticalAlignment=VerticalAlignment.Bottom;browse.Margin=new Thickness(10,0,0,0);
@@ -878,9 +924,9 @@ public sealed partial class StudioWindow : Window
         var dialog=captureDialog=new CaptureDialog(InstalledVersion,RemoveDuplicates,root.Text??"",direct.IsChecked==true,rows.Count>0,listOnly);
         var closed=new TaskCompletionSource();
         dialog.Closed+=(_,_)=>closed.TrySetResult();
-        WindowFocus.Track(this);WindowFocus.FitToScreen(dialog,this);
-        dialog.Show(this);
-        try{await closed.Task;}finally{captureDialog=null;}
+        WindowFocus.Track(this);WindowFocus.Track(dialog);WindowFocus.FitToScreen(dialog,this);
+        WindowFocus.ShowBeside(dialog,this);
+        try{await closed.Task;}finally{captureDialog=null;StudioTray.Forget(dialog);}
         WindowFocus.BringToFront(this); // com ou sem aulas capturadas: volta para o Studio, não para o navegador nem para a área de trabalho
         if(dialog.Result is not {} result)return;
         if(operation!=null){status.Text="Captura descartada: há uma operação em andamento. Capture de novo quando ela terminar.";return;}
@@ -919,9 +965,9 @@ public sealed partial class StudioWindow : Window
         WindowFocus.FitToScreen(dialog,this);
         var closed=new TaskCompletionSource();
         dialog.Closed+=(_,_)=>closed.TrySetResult();
-        WindowFocus.Track(this);
-        dialog.Show(this);
-        try{await closed.Task;}finally{detectDialog=null;}
+        WindowFocus.Track(this);WindowFocus.Track(dialog);
+        WindowFocus.ShowBeside(dialog,this);
+        try{await closed.Task;}finally{detectDialog=null;StudioTray.Forget(dialog);}
         WindowFocus.BringToFront(this);
         if(dialog.Result is {} result)AddDetected(result);
     }
@@ -1161,7 +1207,7 @@ public sealed partial class StudioWindow : Window
         yes.Classes.Add("green");no.Classes.Add("red");
         var dialog=new Window{Title=title,Width=520,SizeToContent=SizeToContent.Height,WindowStartupLocation=WindowStartupLocation.CenterOwner,
             Content=new StackPanel{Margin=new Thickness(20),Spacing=12,Children={Help(message),new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Spacing=10,Children={no,yes}}}}};
-        yes.Click+=(_,_)=>dialog.Close(true);no.Click+=(_,_)=>dialog.Close(false);WindowResize.EnableNotice(dialog);return dialog.ShowDialog<bool>(inboxWindow??this);
+        yes.Click+=(_,_)=>dialog.Close(true);no.Click+=(_,_)=>dialog.Close(false);StudioTray.EnsureVisible(this);WindowResize.EnableNotice(dialog);return dialog.ShowDialog<bool>(inboxWindow??this);
     }
     // Listas enviadas pela extensão ("Enviar ao Studio"): não têm aba; o botão da Biblioteca aparece quando chega uma.
     private readonly Avalonia.Threading.DispatcherTimer inboxTimer=new(){Interval=TimeSpan.FromSeconds(3)};
@@ -1323,7 +1369,7 @@ public sealed partial class StudioWindow : Window
     {
         if(rows.Count==0)return ListImportChoice.Replace;
         var dialog=new ListImportDialog(rows.Count,manifest.Aulas.Count,ListImport.ToAdd(rows.Select(r=>r.Lesson).ToList(),manifest).Count);
-        await dialog.ShowDialog(inboxWindow??this);return dialog.Choice;
+        StudioTray.EnsureVisible(this);await dialog.ShowDialog(inboxWindow??this);return dialog.Choice;
     }
     private bool ImportList(CourseManifest manifest,ListImportChoice choice,DateTimeOffset? expires=null)
     {
@@ -1356,7 +1402,7 @@ public sealed partial class StudioWindow : Window
         };
         proceed.Click+=(_,_)=>dialog.Close(true);
         cancelDialog.Click+=(_,_)=>dialog.Close(false);
-        WindowResize.EnableNotice(dialog);return dialog.ShowDialog<bool>(this);
+        StudioTray.EnsureVisible(this);WindowResize.EnableNotice(dialog);return dialog.ShowDialog<bool>(this);
     }
 
     private const string AuthorizationMissing="Nenhum vídeo começou a baixar. Se você tem autorização para baixar este conteúdo, marque a caixa \"Tenho autorização para baixar este conteúdo\", abaixo da tabela, e clique em Baixar de novo.";
@@ -1366,7 +1412,7 @@ public sealed partial class StudioWindow : Window
         var ok=new Button{Content="Entendi",IsDefault=true,IsCancel=true,MinWidth=110,HorizontalAlignment=HorizontalAlignment.Right};
         var notice=new Window{Title=title,Width=470,SizeToContent=SizeToContent.Height,WindowStartupLocation=WindowStartupLocation.CenterOwner,
             Content=new StackPanel{Margin=new Thickness(20),Spacing=16,Children={Help(message),ok}}};
-        ok.Click+=(_,_)=>notice.Close();WindowResize.EnableNotice(notice);return notice.ShowDialog(this);
+        ok.Click+=(_,_)=>notice.Close();StudioTray.EnsureVisible(this);WindowResize.EnableNotice(notice);return notice.ShowDialog(this);
     }
     private async Task StartDownloads()
     {
@@ -2008,7 +2054,7 @@ public sealed partial class StudioWindow : Window
             // Uma captura por janela, ao mesmo tempo; clicar de novo na mesma janela só traz a dela para a frente.
             _=CaptureCourse();_=second.CaptureCourse();
             var (mine,hers)=(captureDialog,second.captureDialog);_=second.CaptureCourse();
-            if(mine==null||hers==null||mine==hers||hers.Owner!=second||second.captureDialog!=hers)throw new InvalidOperationException("Extra window does not have its own capture.");
+            if(mine==null||hers==null||mine==hers||hers.Owner!=null||second.captureDialog!=hers)throw new InvalidOperationException("Extra window does not have its own capture.");
             mine.Close();hers.Close();Avalonia.Threading.Dispatcher.UIThread.RunJobs();
             if(captureDialog!=null||second.captureDialog!=null)throw new InvalidOperationException("Closed capture still tracked.");
             third.Close();second.operation=new();
@@ -2018,6 +2064,49 @@ public sealed partial class StudioWindow : Window
         }
         finally{root.Text=savedRoot;direct.IsChecked=savedDirect;Directory.Delete(folder,true);}
         Console.WriteLine("PASS: extra windows with independent lists, folders and folder reservation");
+    }
+    /// <summary>Minimizar o Studio não leva a captura junto, e fechar com trabalho em andamento não o interrompe.</summary>
+    private void VerifyBackground()
+    {
+        static void Require(bool ok,string message){if(!ok)throw new InvalidOperationException("Background: "+message);}
+        static void Pump(){for(var i=0;i<20;i++){Avalonia.Threading.Dispatcher.UIThread.RunJobs();Thread.Sleep(10);}}
+        var (state,opened,notices)=(WindowState,0,new List<string>());
+        OnFirstOpened(()=>opened++);
+        Tray.Notify=notices.Add;
+        try
+        {
+            WindowState=WindowState.Normal;
+            _=CaptureCourse();_=DetectVideos();Pump();
+            var capture=captureDialog!;
+            Require(capture.Owner==null&&detectDialog==null,"capture still tied to the Studio window");
+            WindowState=WindowState.Minimized;Pump();
+            Require(capture.IsVisible&&capture.WindowState==WindowState.Normal,"capture minimized with the Studio");
+            WindowState=WindowState.Normal;Pump();
+            capture.WindowState=WindowState.Minimized;Pump();
+            Require(WindowState==WindowState.Normal,"Studio minimized with the capture");
+            capture.WindowState=WindowState.Normal;Pump();
+
+            var work=operation=new();
+            Tray.Available=()=>Task.FromResult(false);Close();Pump();
+            Require(IsVisible&&!Tray.Active&&WindowState==WindowState.Minimized&&notices.Count==1,"Studio hidden on a system without tray icons");
+            WindowState=WindowState.Normal;capture.WindowState=WindowState.Normal;Pump();
+            Tray.Available=()=>Task.FromResult(true);Close();Pump();
+            Require(!IsVisible&&!capture.IsVisible&&Tray.Active&&!work.IsCancellationRequested,"closing the window interrupted the work");
+            Require(notices.Count==2&&notices[1]==BackgroundMode.Started(BackgroundWork.Download),"notice: "+string.Join(" | ",notices));
+            ShowAgain();Pump();
+            Require(IsVisible&&capture.IsVisible&&!Tray.Active&&WindowState==WindowState.Normal,"Studio did not come back from the background");
+            Require(opened==1,"opening steps repeated when the window came back: "+opened);
+            Close();Pump();capture.Close();Pump();
+            Require(IsVisible&&!Tray.Active&&captureDialog==null,"Studio still hidden after the capture ended");
+
+            var second=OpenExtraWindow(this);second.Show();second.operation=new();second.Close();Pump();
+            Require(IsVisible&&!second.IsVisible&&extraWindows.Contains(second),"closing an extra window must hide only that window");
+            second.operation.Dispose();second.operation=null;
+            ShowAgain();Pump();Require(second.IsVisible,"extra window did not come back");
+            second.Close();Pump();Require(extraWindows.Count==0,"idle extra window must close");
+        }
+        finally{operation?.Dispose();operation=null;captureDialog?.Close();tray?.Dispose();tray=null;WindowState=state;Pump();}
+        Console.WriteLine("PASS: independent capture window and work kept in the background");
     }
     // Baixa e une um curso sintético: as aulas ficam em .aulas até a união e só elas são apagadas.
     private void VerifyUnitedDownloads()
@@ -2346,6 +2435,7 @@ public sealed partial class StudioWindow : Window
         VerifyProgressCells();
         VerifyFailureColumn();
         VerifyExtraWindow();
+        VerifyBackground();
         Console.WriteLine("PASS: rounded selected tabs without underline in light/dark themes, spaced controls");
         youtube.VerifyPersistence();youtube.VerifyCleanupUi();youtube.VerifyPlaylistUi();youtube.VerifyUploadUi();
         Console.WriteLine("PASS: Avalonia UI import, progress, theme, encrypted persistence and upload states");

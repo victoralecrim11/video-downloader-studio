@@ -12,9 +12,19 @@ internal static class WindowFocus
 {
     private const int Restore = 9;
 
+    /// <summary>Abre no centro da janela de origem e depois solta a dona: com dona, minimizar o Studio levava a captura junto.</summary>
+    internal static void ShowBeside(Window window, Window studio)
+    {
+        window.Owner = studio;
+        window.Show();
+        window.Owner = null;
+        window.Activate();
+    }
+
     internal static void BringToFront(Window window)
     {
-        // A janela da captura pertence à do Studio: com a dona minimizada, ela fica escondida.
+        StudioTray.EnsureVisible(window); // em segundo plano: o Studio volta inteiro
+        // Uma janela com dona fica escondida enquanto a dona está minimizada.
         if (window.Owner is { } owner) RestoreMinimized(owner);
         RestoreMinimized(window);
         var topmost = window.Topmost;
@@ -54,6 +64,11 @@ internal static class WindowFocus
         return false;
     }
 
+    /// <summary>Na tela de verdade: janela com dona minimizada continua com IsVisible, mas o Windows a esconde (usado na regressão).</summary>
+    internal static bool IsShown(Window window) => new WindowInteropHelper(window).Handle is var handle && IsWindowVisible(handle) && !IsIconic(handle);
+
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr window);
     [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr window, int command);
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr window);

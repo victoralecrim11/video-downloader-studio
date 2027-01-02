@@ -65,7 +65,7 @@ internal sealed class YouTubeImportPanel : Grid
         results.Columns.Add(new DataGridTextColumn{Header="URL",Binding=new System.Windows.Data.Binding(nameof(Lesson.Url)),Width=new DataGridLength(1.4,DataGridLengthUnitType.Star),MinWidth=350});
         SetRow(results,1);Children.Add(results);SetRow(status,2);Children.Add(status);
         results.SelectionChanged+=(_,_)=>add.IsEnabled=operation==null&&results.SelectedItems.Count>0;
-        all.Click+=(_,_)=>results.SelectAll();cancel.Click+=(_,_)=>operation?.Cancel();owner.Closing+=(_,_)=>operation?.Cancel();
+        all.Click+=(_,_)=>results.SelectAll();cancel.Click+=(_,_)=>operation?.Cancel();owner.Closing+=(_,e)=>{if(!e.Cancel)operation?.Cancel();};
         query.Click+=async(_,_)=>{
             if(operation!=null)return;
             manifest=null;results.ItemsSource=null;all.IsEnabled=add.IsEnabled=false;

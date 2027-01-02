@@ -122,8 +122,11 @@ Windows (WPF):
 Janelas, nos dois sistemas:
 - Nos textos da tela, cada item é "vídeo", nunca "aula" (`tests/release/test_visible_texts.py` confere). O campo `aulas` do JSON, a pasta `.aulas` e os eventos do capturador não mudam.
 - Toda janela pode ser aumentada e reduzida. Depois de definir o conteúdo, chame `WindowResize.Enable` (ou `EnableNotice` nos avisos) e use `WindowResize.Body` no lugar de `Content`. `MinWidth` e `MinHeight` declarados são o tamanho em que nada rola.
+- As janelas de captura e de detecção não têm dona (`WindowFocus.ShowBeside`): com dona, minimizar o Studio leva as duas. Por isso, quem fecha o Studio precisa fechá-las (`CloseSiteWindows`).
+- Fechar com captura, detecção, download ou envio em andamento esconde as janelas (`StudioTray`) em vez de parar o trabalho. Aviso que pode surgir durante o trabalho no Linux chama `StudioTray.EnsureVisible` antes do `ShowDialog`, porque o Avalonia não abre diálogo sobre janela escondida.
 
 Linux (Avalonia):
+- `Opened` se repete quando a janela volta do segundo plano: o que deve rodar uma vez só vai em `OnFirstOpened`.
 - Trocar de aba com o cursor num campo de texto derruba o app. Dê foco ao `TabItem` antes de mudar o `SelectedIndex`.
 - Com o IBus, o Avalonia 11.3 perde as teclas de acento. `LinuxInputMethod` desliga essa ponte; para testar digitação de verdade, use `xdotool` com `ibus-daemon` e teclado `br`.
 - Lista suspensa usa `Placement=BottomEdgeAlignedLeft`; `Bottom` a deixa fora do lugar.
