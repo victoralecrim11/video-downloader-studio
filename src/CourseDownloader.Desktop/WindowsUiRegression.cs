@@ -133,12 +133,12 @@ internal static class WindowsUiRegression
         Require(measured>0&&last.GetCellContent(grid.Items[0])!=null,"No table text measured.");
         Save(window,name);
     }
-    private static IEnumerable<DataGrid> Tables(DependencyObject parent)
+    private static IEnumerable<T> Visuals<T>(DependencyObject parent) where T:DependencyObject
     {
         foreach(var child in LogicalTreeHelper.GetChildren(parent).OfType<DependencyObject>())
         {
-            if(child is DataGrid grid)yield return grid;
-            else foreach(var inner in Tables(child))yield return inner;
+            if(child is T grid)yield return grid;
+            else foreach(var inner in Visuals<T>(child))yield return inner;
         }
     }
     /// <summary>Inteira no tamanho de projeto; bem menor, a janela aceita o tamanho e rola até o último canto; maior, o conteúdo acompanha.</summary>
@@ -152,8 +152,15 @@ internal static class WindowsUiRegression
         Size(design.Width,design.Height);
         Require(host.ScrollableWidth<1&&host.ScrollableHeight<1,$"{window.Title} scrolls at its design size {design}: {host.ScrollableWidth} x {host.ScrollableHeight}");
         // Coluna que divide a largura não pode sumir quando as vizinhas crescem.
-        foreach(var column in Tables(window).SelectMany(g=>g.Columns).Where(c=>c.Width.IsStar))
+        foreach(var column in Visuals<DataGrid>(window).SelectMany(g=>g.Columns).Where(c=>c.Width.IsStar))
             Require(column.MinWidth>=80,$"{window.Title}: column without a readable minimum: {column.Header}");
+        // Botões vizinhos com margens diferentes ficavam em degrau no Linux, como "Cancelar" e "Aplicar módulos".
+        foreach(var line in Visuals<Button>(window).Where(b=>b.GetType()==typeof(Button)&&b.IsVisible&&b.Parent is WrapPanel or StackPanel{Orientation:Orientation.Horizontal}).GroupBy(b=>(Panel)b.Parent))
+            foreach(var (left,right) in line.Zip(line.Skip(1)))
+            {
+                double top=left.TranslatePoint(default,line.Key).Y,next=right.TranslatePoint(default,line.Key).Y;
+                Require(next>=top+left.ActualHeight||Math.Abs(top-next)<=0.6&&Math.Abs(top+left.ActualHeight-next-right.ActualHeight)<=0.6,$"{window.Title}: buttons out of line: {left.Content} {top}+{left.ActualHeight}, {right.Content} {next}+{right.ActualHeight}");
+            }
         Size(420,300);
         Require(window.ActualWidth<=421&&window.ActualHeight<=301,$"{window.Title} cannot shrink: {window.ActualWidth}x{window.ActualHeight}");
         Require(host.ScrollableWidth>0&&host.ScrollableHeight>0,$"{window.Title} cuts its content when small.");

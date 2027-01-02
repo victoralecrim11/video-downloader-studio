@@ -1397,6 +1397,14 @@ public partial class MainWindow : Window
             modules.UpdateLayout();
             if (modules.Result is not { Count: 2 } || modules.Result[0].Modulo != "Módulo 1" || modules.Result[1].Modulo != "Módulo 2")
                 throw new InvalidOperationException("Module preview failed.");
+            ((System.Windows.Controls.RadioButton)modules.FindName("Divide")).IsChecked = true;
+            var moduleTotal = (System.Windows.Controls.TextBox)modules.FindName("Total");
+            moduleTotal.Text = "1"; modules.UpdateLayout();
+            if (!moduleTotal.IsVisible || modules.Result is not { Count: 2 } || modules.Result.Any(a => a.Modulo != "Módulo 1"))
+                throw new InvalidOperationException("Videos not divided between modules.");
+            moduleTotal.Text = "3";
+            if (modules.Result != null || ((System.Windows.Controls.Button)modules.FindName("ApplyButton")).IsEnabled)
+                throw new InvalidOperationException("More modules than videos accepted.");
             modules.Close();
             var union = new ModulesWindow(manifest.Aulas.Select(a => a with { Modulo = null }).ToList(), forUnion: true) { Owner = this, ShowInTaskbar = false };
             union.Show(); union.UpdateLayout();

@@ -22,6 +22,7 @@ public partial class ModulesWindow : Window
         draft=this.lessons.ToList();
         InitializeComponent();
         WindowResize.Enable(this);
+        Total.Text=CourseManifest.ModuleCount(this.lessons).ToString();
         if(forUnion)
         {
             Title="Módulos para o MP4 único";Intro.Text=VideoCompiler.ModulesPrompt;ApplyButton.Content="Continuar";
@@ -49,8 +50,11 @@ public partial class ModulesWindow : Window
     }
     private void Refresh()
     {
-        if(Prefix==null||Start==null||PerModule==null||Preview==null||Message==null||ApplyButton==null||ManualActions==null||Manual==null)return;
-        bool manual=Manual.IsChecked==true;
+        if(Prefix==null||Start==null||PerModule==null||Preview==null||Message==null||ApplyButton==null||ManualActions==null||Manual==null||Divide==null||Total==null||TotalField==null||PerModuleField==null||StartLabel==null)return;
+        bool manual=Manual.IsChecked==true,dividing=Divide.IsChecked==true;
+        PerModuleField.Visibility=dividing?Visibility.Collapsed:Visibility.Visible;
+        TotalField.Visibility=dividing?Visibility.Visible:Visibility.Collapsed;
+        StartLabel.Text=manual?"Número do módulo":"Primeiro módulo";
         PerModule.IsEnabled=!manual;
         ManualActions.Visibility=manual?Visibility.Visible:Visibility.Collapsed;
         try
@@ -58,13 +62,13 @@ public partial class ModulesWindow : Window
             if(manual)Result=draft;
             else
             {
-                if(!int.TryParse(Start.Text,out var start)||!int.TryParse(PerModule.Text,out var per))
+                if(!int.TryParse(Start.Text,out var start)||!int.TryParse(dividing?Total.Text:PerModule.Text,out var amount))
                     throw new FormatException("Informe números inteiros positivos.");
-                Result=CourseManifest.ApplyModules(lessons,Prefix.Text,start,per);
+                Result=dividing?CourseManifest.DivideModules(lessons,Prefix.Text,start,amount):CourseManifest.ApplyModules(lessons,Prefix.Text,start,amount);
             }
             if(!ReferenceEquals(Preview.ItemsSource,Result))Preview.ItemsSource=Result;
             var assigned=Result.Count(a=>!string.IsNullOrWhiteSpace(a.Modulo));
-            Message.Text=$"{assigned}/{Result.Count} vídeos com módulo; {Result.Where(a=>!string.IsNullOrWhiteSpace(a.Modulo)).Select(a=>a.Modulo).Distinct().Count()} módulos."+(forUnion?"":" Arquivos não serão movidos automaticamente.");
+            Message.Text=$"{assigned}/{Result.Count} vídeos com módulo; {Result.Where(a=>!string.IsNullOrWhiteSpace(a.Modulo)).Select(a=>a.Modulo).Distinct().Count()} módulos{(dividing?CourseManifest.PerModuleText(Result):"")}."+(forUnion?"":" Arquivos não serão movidos automaticamente.");
             ApplyButton.IsEnabled=!forUnion||assigned==Result.Count;
         }
         catch(Exception ex) when(ex is FormatException or OverflowException)

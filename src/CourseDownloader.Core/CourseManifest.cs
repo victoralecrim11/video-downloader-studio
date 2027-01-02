@@ -286,6 +286,30 @@ public sealed record CourseManifest(string Curso, string? Modulo, List<Lesson> A
             Modulo = $"{prefix.Trim()} {checked(start + i / perModule)}"
         }).ToList();
     }
+    /// <summary>Divide todos os vídeos, em ordem, entre os módulos; a sobra vai um a um para os primeiros.</summary>
+    public static List<Lesson> DivideModules(IEnumerable<Lesson> lessons, string prefix, int start, int modules)
+    {
+        if (string.IsNullOrWhiteSpace(prefix) || start < 1 || modules < 1)
+            throw new FormatException("Informe um prefixo e números positivos.");
+        var ordered = lessons.OrderBy(a => a.Ordem).ToList();
+        if (modules > ordered.Count)
+            throw new FormatException($"A lista tem {ordered.Count} vídeo(s): informe no máximo {ordered.Count} módulo(s).");
+        int each = ordered.Count / modules, larger = ordered.Count % modules, inLarger = larger * (each + 1);
+        return ordered.Select((a, i) => a with {
+            Modulo = $"{prefix.Trim()} {checked(start + (i < inLarger ? i / (each + 1) : larger + (i - inLarger) / each))}"
+        }).ToList();
+    }
+    /// <summary>Quantos módulos a lista já tem; 1 quando ainda não tem nenhum.</summary>
+    public static int ModuleCount(IEnumerable<Lesson> lessons) =>
+        Math.Max(1, lessons.Where(a => !string.IsNullOrWhiteSpace(a.Modulo)).Select(a => a.Modulo).Distinct().Count());
+    /// <summary>Complemento da divisão, como ", de 6 a 7 vídeos cada".</summary>
+    public static string PerModuleText(IEnumerable<Lesson> lessons)
+    {
+        var sizes = lessons.GroupBy(a => a.Modulo).Select(g => g.Count()).ToList();
+        if (sizes.Count == 0) return "";
+        int low = sizes.Min(), high = sizes.Max();
+        return low == high ? $", {(high == 1 ? "1 vídeo" : $"{high} vídeos")} cada" : $", de {low} a {high} vídeos cada";
+    }
 }
 public static class CourseManifestText
 {

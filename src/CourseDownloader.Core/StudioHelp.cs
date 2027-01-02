@@ -33,7 +33,7 @@ public static class StudioHelp
         "Prefixo do módulo" => "Texto que precede o número do módulo.",
         "Número inicial" => "Número do primeiro módulo gerado.",
         "Vídeos por módulo" => "Quantidade de vídeos em cada módulo gerado.",
-        "Distribuir módulos" => "Selecione vídeos e atribua módulos manualmente ou distribua automaticamente por quantidade fixa.",
+        "Distribuir módulos" => "Selecione vídeos e atribua módulos manualmente, distribua por quantidade fixa ou divida o total pelo número de módulos.",
         "Exportar JSON" => "Salva a lista de vídeos em JSON, com as URLs e os vídeos já baixados da pasta; guarde o arquivo com cuidado.",
         LessonOrder.UpLabel => LessonOrder.UpTip,
         LessonOrder.DownLabel => LessonOrder.DownTip,
