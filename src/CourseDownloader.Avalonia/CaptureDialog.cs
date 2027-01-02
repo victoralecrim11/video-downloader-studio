@@ -116,6 +116,8 @@ internal sealed class CaptureDialog : Window
         partial=result;add.IsVisible=result!=null;
         // Enter não pode recomeçar a captura e perder o que já foi capturado.
         add.IsDefault=result!=null;start.IsDefault=result==null;
+        // Com fonte larga (DejaVu), três botões no tamanho normal não cabem na largura mínima da janela.
+        foreach(var button in new[]{close,start,add}){button.MinWidth=result==null?120:88;button.Padding=new Thickness(result==null?16:10,8);}
         if(result==null)return;
         add.Content=result.AddLabel;message.Text=result.StoppedMessage;start.Content="Capturar de novo";close.Content="Fechar";
     }

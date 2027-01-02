@@ -78,7 +78,7 @@ internal static class CourseCaptureTests
                 catch (OperationCanceledException) { return null; }
             }
             var half = Stop("https://x/com");
-            check(half is { Stopped: true, Captured: 1, Total: 3, Manifest.Aulas: [{ Titulo: "A" }] } && half.StoppedMessage.StartsWith("Captura parada: 1 de 3 vídeos", StringComparison.Ordinal) &&
+            check(half is { Stopped: true, Captured: 1, Total: 3, Manifest.Aulas: [{ Titulo: "A" }] } && half.StoppedMessage.StartsWith("Parada com 1 de 3 vídeos", StringComparison.Ordinal) &&
                   half.Summary.StartsWith("Captura parada antes do fim: 1 de 3", StringComparison.Ordinal), "Stopping a capture returns the lessons already captured");
             check(Stop("https://x/sem") == null, "Stopping before the first link cancels the capture");
         }

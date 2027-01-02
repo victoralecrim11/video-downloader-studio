@@ -75,7 +75,7 @@ public sealed record CaptureResult(CourseManifest Manifest, int Captured, int To
     public bool Stopped { get; init; }
     /// <summary>Botão que aparece na janela de captura depois de parar.</summary>
     public string AddLabel => Captured == 1 ? "Adicionar 1 vídeo à tabela" : $"Adicionar {Captured} vídeos à tabela";
-    public string StoppedMessage => $"Captura parada: {Captured} de {Total} vídeos com link. Adicione à tabela os que já foram capturados ou capture de novo desde o início.";
+    public string StoppedMessage => $"Parada com {Captured} de {Total} vídeos. Capturar de novo recomeça do início.";
     /// <summary>Ver <see cref="CaptureEvent.BestOnly"/>.</summary>
     public int BestOnly { get; init; }
     /// <summary>Detecção: numerar os módulos ao juntar os vídeos à tabela, que pode já ter outros.</summary>
