@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using CourseDownloader.Core;
@@ -10,7 +11,7 @@ internal sealed class StudioTray : IDisposable
 {
     private readonly Func<BackgroundWork> work;
     private readonly Action quit;
-    private readonly List<(Window Window,WindowState State)> hidden=[];
+    private readonly List<(Window Window,WindowState State,PixelPoint Position)> hidden=[];
     private readonly DispatcherTimer timer=new(){Interval=TimeSpan.FromSeconds(1)};
     private TrayIcon? icon;
     private bool finished;
@@ -41,7 +42,7 @@ internal sealed class StudioTray : IDisposable
         ShowIcon();finished=false;
         foreach(var window in open)
         {
-            hidden.Add((window,window.WindowState));
+            hidden.Add((window,window.WindowState,window.Position));
             window.WindowStartupLocation=WindowStartupLocation.Manual; // ao voltar, fica onde estava
             window.Hide();
         }
@@ -54,9 +55,10 @@ internal sealed class StudioTray : IDisposable
     {
         timer.Stop();
         var back=hidden.ToList();hidden.Clear();
-        foreach(var (window,state) in back)
+        foreach(var (window,state,position) in back)
         {
             window.Show();
+            if(state==WindowState.Normal)window.Position=position;
             window.WindowState=state==WindowState.Minimized?WindowState.Normal:state;
         }
         icon?.Dispose();icon=null;
