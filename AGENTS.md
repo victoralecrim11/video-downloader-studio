@@ -143,6 +143,8 @@ Captura de cursos:
 - O Chrome não aceita automação no perfil padrão. O capturador usa o navegador já aberto ou um perfil próprio.
 - O JSON sempre traz o módulo de cada aula. Usar subpastas é escolha da hora de baixar.
 - O formato do endereço não diz se ele é de um módulo ou de uma aula. Confira com a lista da página (`isListedLesson` e `addPage`, no `course-scraper.js`).
+- Não use os cliques do Playwright (`locator.click`, `page.mouse`): eles trazem o navegador para a frente do programa em uso. Clique por dentro da página (`press`, no `course-scraper.js`).
+- Na detecção automática, a aula em dúvida é conferida na hora (`settle`), e não numa segunda passada. `parar` encerra a procura, mas o capturador continua vivo com os links até a escolha.
 - Vídeo com DRM só recebe um aviso. Não procure alternativa sem proteção.
 
 ## Ao terminar

@@ -1739,6 +1739,25 @@ public sealed partial class StudioWindow : Window
                 Click(dialog.RemoveMarked);Require(dialog.List.Videos.Select(v=>v.Id).SequenceEqual([3])&&!dialog.Mark.IsEnabled,"remove marked");
                 Click(dialog.Grid.GetVisualDescendants().OfType<Button>().First(b=>Equals(b.Content,"✕")&&b.IsEffectivelyVisible&&b.DataContext is DetectedVideo));
                 Require(dialog.List.Videos.Count==0,"remove one row");
+                // Terminar ou parar mantém a lista e mostra que acabou; fechar sem querer no meio da procura não apaga nada.
+                foreach(var end in new CaptureEvent[]{new("pronto",2,2),new("parado",2)})
+                {
+                    var run=new DetectionRun();
+                    dialog.Simulate(run,new CaptureEvent("midias"){Items=[new(11,"A","hls","s",[],"",false,false,0),new(12,"B","hls","s",[],"",false,false,0)]});
+                    Require(dialog.Searching&&Equals(dialog.StopOrClose.Content,"Parar")&&!dialog.Start.IsEnabled,"detection in progress not shown");
+                    if(end.Kind=="parado"){Click(dialog.StopOrClose);Require(dialog.IsVisible&&run.Stop.IsCompleted&&!run.Token.IsCancellationRequested,"stop discarded the detection");}
+                    dialog.Simulate(run,end);dialog.UpdateLayout();
+                    Require(dialog.List.Videos.Count==2&&dialog.CanAdd&&!dialog.Searching,"videos lost when the detection ends: "+end.Kind);
+                    Require(Equals(dialog.StopOrClose.Content,"Fechar")&&Equals(dialog.Start.Content,MediaDetection.AgainLabel)&&dialog.Start.IsEnabled&&!dialog.Start.IsDefault,"detection can restart by accident: "+end.Kind);
+                    var boxes=dialog.Lines[^1].Concat(size=="tela baixa"?[]:dialog.Lines[0]).Select(c=>new Rect(c.TranslatePoint(new Point(),dialog)!.Value,c.Bounds.Size)).ToList();
+                    Require(boxes.All(b=>b.Right<=dialog.Bounds.Width-19&&b.Bottom<=dialog.Bounds.Height-19),"clipped after the detection: "+string.Join(" | ",boxes));
+                    if(!string.IsNullOrWhiteSpace(shots)&&end.Kind=="parado")
+                    {
+                        using var bitmap=new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize((int)dialog.Bounds.Width*2,(int)dialog.Bounds.Height*2),new Vector(192,192));
+                        bitmap.Render(dialog);bitmap.Save(Path.Combine(shots,$"linux-detect-stopped-{width:0}.png"));
+                    }
+                    dialog.EndSimulation();dialog.List.Clear();
+                }
                 dialog.Close();
             }
         }

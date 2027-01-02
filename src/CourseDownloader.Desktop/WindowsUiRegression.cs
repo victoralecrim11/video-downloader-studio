@@ -296,6 +296,20 @@ internal static class WindowsUiRegression
         static IEnumerable<DependencyObject> Below(DependencyObject parent){for(var i=0;i<VisualTreeHelper.GetChildrenCount(parent);i++){var child=VisualTreeHelper.GetChild(parent,i);yield return child;foreach(var inner in Below(child))yield return inner;}}
         var row=Below((DataGrid)window.FindName("VideoGrid")).OfType<Button>().Single(b=>Equals(b.Content,"✕"));
         Click(row);Require(window.List.Videos.Count==0,"Detect: remove one row.");
+        // Terminar ou parar mantém a lista e mostra que acabou; fechar sem querer no meio da procura não apaga nada.
+        Button start=(Button)window.FindName("StartButton"),close=(Button)window.FindName("CloseButton"),add=(Button)window.FindName("AddButton");var progress=(ProgressBar)window.FindName("Progress");
+        foreach(var end in new CourseDownloader.Core.CaptureEvent[]{new("pronto",2,2),new("parado",2)})
+        {
+            var run=new CourseDownloader.Core.DetectionRun();
+            window.Simulate(run,new CourseDownloader.Core.CaptureEvent("midias"){Items=[new(11,"A","hls","s",[],"",false,false,0),new(12,"B","hls","s",[],"",false,false,0)]});
+            Require(progress.IsIndeterminate&&Equals(close.Content,"Parar")&&!start.IsEnabled,"Detect: detection in progress not shown.");
+            if(end.Kind=="parado"){Click(close);Require(window.IsVisible&&run.Stop.IsCompleted&&!run.Token.IsCancellationRequested,"Detect: stop discarded the detection.");}
+            window.Simulate(run,end);Layout(window);
+            Require(window.List.Videos.Count==2&&add.IsEnabled&&!progress.IsIndeterminate,"Detect: videos lost when the detection ends: "+end.Kind);
+            Require(Equals(close.Content,"Fechar")&&Equals(start.Content,CourseDownloader.Core.MediaDetection.AgainLabel)&&start.IsEnabled&&!start.IsDefault,"Detect: detection can restart by accident: "+end.Kind);
+            if(end.Kind=="parado")Save(window,$"detect-stopped-{(dark?"dark":"light")}");
+            window.EndSimulation();window.List.Clear();
+        }
     }
     /// <summary>Marca as trilhas do exemplo, confere os controles nos dois tamanhos e clica em Montar JSON.</summary>
     internal static void VerifyTracks(TracksWindow window)

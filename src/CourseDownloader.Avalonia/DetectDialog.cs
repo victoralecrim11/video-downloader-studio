@@ -32,11 +32,15 @@ internal sealed class DetectDialog : Window
     private readonly Button add=Action(MediaDetection.AddLabel,"green",160);
     private readonly Button mark=Action(CourseTracks.MarkAllLabel,"blue",136);
     private readonly Button remove=Action(MediaDetection.RemoveLabel,"amber",136);
-    private CancellationTokenSource? running;
-    private TaskCompletionSource<string>? choice;
+    private DetectionRun? running;
+    private bool closing;
     internal bool IsRunning=>running!=null;
     internal DetectionList List=>list;
     internal bool CanAdd=>add.IsEnabled;
+    internal Button Start=>start;
+    internal Button StopOrClose=>close;
+    internal string? Message=>message.Text;
+    internal bool Searching=>progress.IsIndeterminate;
     internal DataGrid Grid=>grid;
     /// <summary>Controles de cada linha, que devem ficar alinhados (conferido em --verify-ui).</summary>
     internal Control[][] Lines=>[[url,start],[mode,browser,quality],[module,apply],[mark,remove,close,add]];
@@ -109,17 +113,22 @@ internal sealed class DetectDialog : Window
         mode.SelectionChanged+=(_,_)=>{if(running==null)message.Text=Automatic?MediaDetection.AutomaticHint:MediaDetection.ManualHint;};
         start.Click+=async(_,_)=>await Detect();
         add.Click+=(_,_)=>{
-            if(list.Marked.Count==0||choice?.TrySetResult(MediaDetection.Choice(list,quality.SelectedIndex))!=true)return;
+            if(list.Marked.Count==0||running?.Send(MediaDetection.Choice(list,quality.SelectedIndex))!=true)return;
             message.Text="Adicionando à tabela...";EnableAdd();
         };
         close.Click+=(_,_)=>Close();
-        Closing+=(_,e)=>{if(running!=null){e.Cancel=true;running.Cancel();message.Text="Encerrando a detecção...";}};
+        Closing+=(_,e)=>{
+            if(running is not {} run)return;
+            e.Cancel=true;
+            if(run.Waiting&&!run.Sent){closing=true;run.Cancel();} // a procura já acabou: fechar descarta a lista
+            else message.Text=run.RequestStop(list.Videos.Count,DateTime.UtcNow);
+        };
         Opened+=(_,_)=>url.Focus();
     }
 
     private string SelectedBrowser=>CourseCapture.Browsers[Math.Max(0,browser.SelectedIndex)];
     private bool Automatic=>mode.SelectedIndex==1;
-    private bool Sent=>choice?.Task.IsCompleted==true;
+    private bool Sent=>running?.Sent==true;
     private void EnableAdd()
     {
         add.IsEnabled=running!=null&&!Sent&&list.Marked.Count>0;
@@ -138,35 +147,53 @@ internal sealed class DetectDialog : Window
     }
     /// <summary>Módulos lidos do curso, ou o aviso de que a página não os informa.</summary>
     internal void ShowModules(){modules.Text=list.ModulesNote;modules.IsVisible=modules.Text.Length>0;ToolTip.SetTip(modules,list.ModulesTip);}
-    private void SetRunning(bool value)
+    private void ShowState()
     {
-        start.IsEnabled=url.IsEnabled=mode.IsEnabled=browser.IsEnabled=openBrowser.IsEnabled=!value;
-        close.Content=value?"Parar":"Fechar";progress.IsIndeterminate=value;
+        var waiting=running?.Waiting==true;var searching=running!=null&&!waiting;
+        start.IsEnabled=url.IsEnabled=mode.IsEnabled=browser.IsEnabled=openBrowser.IsEnabled=!searching&&!Sent;
+        // Com vídeos na lista, um Enter por engano não pode recomeçar a leitura e apagá-los.
+        start.Content=waiting?MediaDetection.AgainLabel:MediaDetection.OpenLabel;start.IsDefault=!waiting;ToolTip.SetTip(start,waiting?MediaDetection.AgainTip:null);
+        close.Content=searching?"Parar":"Fechar";progress.IsIndeterminate=searching;
         ShowSetup();EnableAdd();
     }
+    /// <summary>Um evento do capturador; "pronto" e "parado" encerram a procura e mantêm a lista.</summary>
+    private void Follow(DetectionRun run,CaptureEvent e,bool automatic)
+    {
+        if(running!=run)return;
+        var sent=run.Sent;
+        run.Follow(e);list.Follow(e);
+        if(e.Kind=="midias")list.Merge(e.Items,automatic);
+        ShowModules();
+        if(!sent)message.Text=MediaDetection.Text(e,automatic,list.Videos.Count);
+        if(run.Waiting)ShowState();
+    }
+    /// <summary>Detecção de mentira, sem navegador, para conferir a janela (--verify-ui).</summary>
+    internal void Simulate(DetectionRun run,params CaptureEvent[] events)
+    {
+        running=run;ShowState();
+        foreach(var e in events)Follow(run,e,true);
+    }
+    internal void EndSimulation(){running=null;ShowState();}
 
     private async Task Detect()
     {
-        if(running!=null)return;
+        if(running is {Waiting:false}||Sent)return;
         if(MediaDetection.Problem(url.Text) is {} problem){message.Text=problem;url.Focus();return;}
-        running=new CancellationTokenSource();choice=new(TaskCreationOptions.RunContinuationsAsynchronously);
-        list.Clear();ShowModules();message.Text="Preparando o navegador...";SetRunning(true);
+        if(running is {} previous){start.IsEnabled=false;previous.Cancel();await previous.Ended;if(running!=null||closing)return;}
+        var run=running=new DetectionRun();
+        list.Clear();ShowModules();message.Text="Preparando o navegador...";ShowState();
         var options=new CaptureOptions(url.Text!.Trim(),SelectedBrowser,UseOpenBrowser:openBrowser.IsChecked==true,Detect:true,Automatic:Automatic);
         try
         {
-            Result=(await CourseCapture.RunAsync(options,version,true,new Progress<string>(line=>{if(list.Videos.Count==0&&running!=null)message.Text=line;}),new Progress<CaptureEvent>(e=>{
-                if(running==null)return;
-                list.Follow(e);
-                if(e.Kind=="midias")list.Merge(e.Items,options.Automatic);
-                ShowModules();
-                if(choice?.Task.IsCompleted==false)message.Text=MediaDetection.Text(e,options.Automatic,list.Videos.Count);
-            }),running.Token,choice.Task)) with{NumberModules=number.IsChecked==true,CourseModules=list.CourseModules}; // vale o que estava marcado ao adicionar
-            running=null;Close();return;
+            Result=(await CourseCapture.RunAsync(options,version,true,new Progress<string>(line=>{if(list.Videos.Count==0&&running!=null)message.Text=line;}),new Progress<CaptureEvent>(e=>Follow(run,e,options.Automatic)),run.Token,run.Choice,run.Stop)) with{NumberModules=number.IsChecked==true,CourseModules=list.CourseModules}; // vale o que estava marcado ao adicionar
+            running=null;run.End();Close();return;
         }
         catch(OperationCanceledException){message.Text="Detecção encerrada. Nada foi adicionado.";}
         catch(Exception ex) when(ex is NodeMissingException or IOException or FormatException or HttpRequestException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or System.Text.Json.JsonException)
         {message.Text=ex.Message;}
-        running=null;choice=null;list.Clear();ShowModules();SetRunning(false);
-        WindowFocus.BringToFront(this); // o navegador estava na frente: mostra o motivo
+        var waited=run.Waiting&&run.Token.IsCancellationRequested; // você já estava no Studio: fechou ou mandou detectar de novo
+        running=null;list.Clear();ShowModules();ShowState();run.End();
+        if(closing){Close();return;}
+        if(!waited)WindowFocus.BringToFront(this); // o navegador estava na frente: mostra o motivo
     }
 }

@@ -122,6 +122,40 @@ public sealed class DetectionList
     private void Notify(object? sender, PropertyChangedEventArgs e) { if (e.PropertyName == nameof(DetectedVideo.Marcado)) Changed?.Invoke(); }
 }
 
+/// <summary>
+/// Uma detecção, igual nas duas interfaces. Parar, ou chegar ao fim, só encerra a procura: o capturador guarda os links e a lista
+/// continua valendo até você adicionar, fechar ou detectar de novo.
+/// </summary>
+public sealed class DetectionRun
+{
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(5);
+    private readonly CancellationTokenSource cancellation = new();
+    private readonly TaskCompletionSource<string> choice = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource stop = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private DateTime? stopping;
+    public CancellationToken Token => cancellation.Token;
+    public Task<string> Choice => choice.Task;
+    public Task Stop => stop.Task;
+    /// <summary>O capturador saiu e a janela já tratou o resultado.</summary>
+    public Task Ended => ended.Task;
+    public bool Sent => choice.Task.IsCompleted;
+    /// <summary>A procura acabou; falta só a escolha.</summary>
+    public bool Waiting { get; private set; }
+
+    public void Follow(CaptureEvent e) { if (e.Kind is "pronto" or "parado") Waiting = true; }
+    public bool Send(string line) => choice.TrySetResult(line);
+    public void Cancel() => cancellation.Cancel();
+    public void End() => ended.TrySetResult();
+    /// <summary>Botão Parar ou o X durante a procura. Sem nada na lista (ou se o capturador não responder), encerra de vez. Devolve o texto do andamento.</summary>
+    public string RequestStop(int listed, DateTime now)
+    {
+        if (listed > 0 && !Sent && (stopping == null || now - stopping < Patience)) { stopping ??= now; stop.TrySetResult(); return MediaDetection.Stopping; }
+        Cancel();
+        return "Encerrando a detecção...";
+    }
+}
+
 /// <summary>"Detectar vídeos de uma página": o Studio abre a página, você reproduz e escolhe na lista o que baixar.</summary>
 public static class MediaDetection
 {
@@ -165,8 +199,13 @@ public static class MediaDetection
     public const string NoList = "Não encontrei uma lista de vídeos nesta página. Use o endereço do curso ou de um vídeo com a lista visível, ou escolha a captura manual.";
     public static string Ready(int found, int total) => $"Leitura terminada: {found} de {total} {(total == 1 ? "página" : "páginas")} com vídeo. Confira a lista e clique em Adicionar à tabela.";
 
+    public const string AgainLabel = "Detectar de novo";
+    public const string AgainTip = "Recomeça a leitura do início e esvazia esta lista. Para guardar os vídeos dela, use antes \"" + AddLabel + "\".";
+    public const string Stopping = "Parando a detecção. Os vídeos já encontrados ficam na lista.";
+    public static string Stopped(int count) => $"Detecção parada com {(count == 1 ? "1 vídeo" : $"{count} vídeos")} na lista. Marque os que quiser e clique em {AddLabel}.";
+
     /// <summary>Mensagem para um evento, contando só os vídeos que continuam na lista. No automático, os textos são os da captura de cursos.</summary>
-    public static string Text(CaptureEvent e, bool automatic, int listed) => e.Kind == "midias" || (!automatic && listed > 0 && e.Kind is ("lendo" or "modulo" or "lista")) ? Found(listed) : automatic && e.Kind != "fim" ? e.Text : Text(e);
+    public static string Text(CaptureEvent e, bool automatic, int listed) => e.Kind == "parado" ? Stopped(listed) : e.Kind == "midias" || (!automatic && listed > 0 && e.Kind is ("lendo" or "modulo" or "lista")) ? Found(listed) : automatic && e.Kind != "fim" ? e.Text : Text(e);
 
     /// <summary>Texto do andamento; o da captura de cursos fala de aulas e de abas que aqui não existem.</summary>
     public static string Text(CaptureEvent e) => e.Kind == "navegador"

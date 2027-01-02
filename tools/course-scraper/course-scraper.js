@@ -732,6 +732,23 @@ function expandModules(page) {
   });
 }
 
+/**
+ * Clica por dentro da página. O clique do Playwright imita o mouse, e o navegador traz a janela dele para a frente a cada
+ * clique, por cima do programa que você está usando. Devolve false se outra coisa cobre o elemento.
+ */
+function press(el) {
+  el.scrollIntoView({ block: "center", behavior: "instant" });
+  const box = el.getBoundingClientRect(), x = box.left + box.width / 2, y = box.top + box.height / 2;
+  const top = el.getRootNode().elementFromPoint(x, y);
+  if (!top || !(el.contains(top) || top.contains(el))) return false;
+  const at = { bubbles: true, cancelable: true, composed: true, view: window, clientX: x, clientY: y };
+  for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup"]) top.dispatchEvent(new (type.startsWith("p") ? PointerEvent : MouseEvent)(type, at));
+  top.dispatchEvent(new MouseEvent("click", at));
+  // Os controles do próprio navegador ignoram cliques feitos pela página.
+  if (el.tagName === "VIDEO") setTimeout(() => { if (el.paused) el.play().catch(() => {}); }, 300);
+  return true;
+}
+
 /** Alguns players só pedem a playlist ao dar play: clica no botão de play dentro dos frames. */
 async function tryPlay(page, onlyPlayers = false) {
   for (const frame of page.frames()) {
@@ -741,7 +758,7 @@ async function tryPlay(page, onlyPlayers = false) {
     for (const selector of ["button[aria-label*='play' i]", ".plyr__control--overlaid", ".vjs-big-play-button", "video"]) {
       try {
         const loc = frame.locator(selector).first();
-        if ((await loc.count()) && (await loc.isVisible())) { await loc.click({ timeout: 1500 }); return; }
+        if ((await loc.count()) && (await loc.isVisible()) && (await loc.evaluate(press, null, { timeout: 1500 }))) return;
       } catch { /* tenta o próximo */ }
     }
   }
@@ -1088,12 +1105,14 @@ function repeatedMedia(results) {
 
 /**
  * Captura as aulas em várias abas ao mesmo tempo, cada uma pegando a próxima da fila. No fim, a aba principal refaz
- * sozinha as que falharam ou ficaram com o mesmo vídeo de outra. Devolve os resultados na ordem de lessons.
+ * sozinha as que falharam ou ficaram com o mesmo vídeo de outra. Na detecção, que você acompanha pela lista, essa conferência
+ * é feita na hora, aula por aula: quando a última termina, nada recomeça. opts.parado encerra a fila.
+ * Devolve os resultados na ordem de lessons.
  */
 async function captureAll(main, newTab, opts, pages, lessons, onResult = () => {}) {
   const results = new Array(lessons.length);
   const queue = lessons.map((_, i) => i);
-  let done = 0, strikes = 0, single = false;
+  let done = 0, strikes = 0, single = false, doubts = 0;
 
   const captureOne = async (tab, i) => {
     const lesson = lessons[i], started = now();
@@ -1120,13 +1139,35 @@ async function captureAll(main, newTab, opts, pages, lessons, onResult = () => {
     emit({ tipo: "aula", atual: n, total: lessons.length, ordem: result.ordem, titulo: lessons[i].titulo, ok: !!result.url, erro: result.erro || "", aviso: result.aviso || "" });
   };
 
+  /** Tenta de novo uma aula, sem aceitar o vídeo que já é de outra. */
+  const again = async (tab, i) => {
+    const mine = tab.taken;
+    tab.taken = results.filter((r, j) => j !== i && r?.url).map((r) => r.url);
+    tab.current = -1;
+    try { return await captureOne(tab, i); } finally { tab.taken = [...mine, ...tab.taken]; }
+  };
+  /** Confere na hora a aula sem link ou com o vídeo de outra. Três seguidas sem novidade: o site é assim mesmo, não insiste. */
+  const settle = async (tab, i, n) => {
+    const first = results[i], twin = first.url ? results.findIndex((r, j) => j !== i && r?.url && sameMediaPath(r.url, first.url)) : -1;
+    if (doubts >= 3 || (first.url ? twin < 0 : FINAL.has(first.erro))) return;
+    const second = await again(tab, i);
+    if (second.url) { results[i] = second; doubts = 0; return; }
+    if (twin >= 0 && !opts.parado) { // o vídeo é mesmo desta aula: a outra é que pode estar com o link errado
+      const other = await again(tab, twin);
+      if (other.url) { results[twin] = other; doubts = 0; report(twin, other, n); return; }
+    }
+    doubts++;
+  };
+
   const work = async (tab) => {
-    while (queue.length && !main.page.isClosed() && (tab === main || !single)) {
+    while (queue.length && !opts.parado && !main.page.isClosed() && (tab === main || !single)) {
       const i = queue.shift();
-      const result = await captureOne(tab, i);
+      let result = await captureOne(tab, i);
+      if (opts.parado) return;
       // Aba extra que não conseguiu abrir a lista ou foi fechada: outra aba faz esta aula.
       if (tab !== main && !result.url && (tab.page.isClosed() || (!lessons[i].link && tab.current < 0))) { queue.unshift(i); return; }
       results[i] = result;
+      if (opts.automatico) { await settle(tab, i, done + 1); if (opts.parado) return; result = results[i]; }
       strikes = result.url || FINAL.has(result.erro) ? 0 : strikes + 1;
       if (strikes >= STRIKES && !single && opts.abas > 1) { single = true; log("Várias aulas seguidas sem link: continuando com uma aba só."); }
       report(i, result, ++done);
@@ -1154,17 +1195,17 @@ async function captureAll(main, newTab, opts, pages, lessons, onResult = () => {
     log("A aba da captura foi fechada; as aulas restantes ficaram sem link.");
     return lessons.map((lesson, i) => results[i] || { ...lesson, erro: "a aba da captura foi fechada" });
   }
-  if (extras > 0) {
+  if (extras > 0 && !opts.automatico) {
     const repeated = repeatedMedia(results);
-    const again = results.flatMap((r, i) => (repeated.includes(i) || (!r.url && !FINAL.has(r.erro)) ? [i] : []));
-    if (again.length) log(`Conferindo ${again.length} aula(s) de novo, uma por vez.`);
+    const pending = results.flatMap((r, i) => (repeated.includes(i) || (!r.url && !FINAL.has(r.erro)) ? [i] : []));
+    if (pending.length) log(`Conferindo ${pending.length} aula(s) de novo, uma por vez.`);
     let failures = 0;
     main.current = -1;
-    for (const [n, i] of again.entries()) {
+    for (const [n, i] of pending.entries()) {
       // Três seguidas sem link de novo: não são falhas passageiras (aulas em texto, por exemplo).
       if (failures >= 3 && !repeated.includes(i)) continue;
       if (main.page.isClosed()) break;
-      main.taken = results.filter((r, j) => r.url && !again.slice(n).includes(j)).map((r) => r.url);
+      main.taken = results.filter((r, j) => r.url && !pending.slice(n).includes(j)).map((r) => r.url);
       const result = await captureOne(main, i);
       failures = result.url ? 0 : failures + 1;
       // Só troca um link por uma falha se outra aula já ficou com esse vídeo.
@@ -1815,7 +1856,7 @@ async function run(opts) {
   const finish = async () => { if (!closeCapture) return; closeCapture = null; await close(); };
   try {
     const capture = new NetworkCapture(page, source, extras);
-    if (opts.detectar) return await runDetect(opts, page, source, capture);
+    if (opts.detectar) return await runDetect(opts, page, source, capture, finish);
     log(`Abrindo ${opts.url}`);
     await visit(page, opts.url);
     let listTimeout = opts.tempoLista ?? 30;
@@ -1966,6 +2007,9 @@ function pickQuality(info, limit) {
   return fits[0]?.completa ? fits[0] : null;
 }
 
+/** Pedido do Studio para parar de procurar e continuar esperando a escolha. */
+const isStop = (line) => /^\s*parar\s*$/i.test(line || "");
+
 /** Um item por vídeo: some a qualidade que já está numa playlist principal e o player que mostrou a própria playlist. */
 function visibleMedia(items) {
   const children = items.flatMap((i) => i.info?.filhos || []);
@@ -2017,15 +2061,15 @@ async function runAutomatic(opts, course, captureLessons, finish) {
     site: new URL(r.url).hostname, alturas: r.info?.alturas || [], duracao: r.duracao || (r.info?.duracao && !r.info.aoVivo ? clock(r.info.duracao) : ""), aoVivo: !!r.info?.aoVivo, drm: false, bytes: 0, modulo: r.modulo || "" })) });
   let done = false, total = 0;
   const reading = captureLessons((result) => {
-    if (done) return;
+    if (done || opts.parado) return;
     if (result.url) found.set(result.ordem, result); else found.delete(result.ordem); // na segunda passada um link pode ser corrigido
     show();
-  }).then((results) => { total = results.filter((r) => r.erro !== NO_VIDEO).length; }, (error) => { if (!done) throw error; });
+  }).then((results) => { total = results.filter((r) => r.erro !== NO_VIDEO).length; }, (error) => { if (!done && !opts.parado) throw error; });
   let over = false;
   reading.then(() => { over = true; }, () => { over = true; });
   let told = false;
   for (;;) {
-    if (over && !told) {
+    if (over && !told && !opts.parado) {
       await reading;
       await finish(); // o navegador já fez a parte dele: a escolha não precisa dele aberto
       told = true;
@@ -2035,6 +2079,14 @@ async function runAutomatic(opts, course, captureLessons, finish) {
     }
     const line = commands.shift();
     if (line === undefined) { await sleep(200); continue; }
+    if (isStop(line)) {
+      if (told || opts.parado) continue; // a leitura já tinha terminado
+      opts.parado = true;
+      if (!found.size) { log("A detecção parou antes do primeiro vídeo."); return 4; }
+      emit({ tipo: "parado", ok: found.size });
+      await finish();
+      continue;
+    }
     const choice = parseChoice(line);
     const chosen = choice ? list().filter((r) => choice.ids.includes(r.ordem)) : [];
     if (!chosen.length) { if (line.trim()) log('Digite "usar 1,3" com os números da lista.'); if (choice && eventsOn) return 4; continue; }
@@ -2130,7 +2182,7 @@ function courseReader(opts) {
 }
 
 /** Você navega e reproduz; o Studio lista os vídeos que a página pedir e grava só os escolhidos. */
-async function runDetect(opts, page, source, capture) {
+async function runDetect(opts, page, source, capture, finish) {
   const items = [], tabs = new Set([page]), course = courseReader(opts);
   let shown = "", closed = false, nextDrm = 0;
   if (source === page) page.on("popup", (tab) => { tabs.add(tab); capture.listen(tab); }); // link que abre em outra aba
@@ -2195,7 +2247,7 @@ async function runDetect(opts, page, source, capture) {
   let failed = null;
   opening.then((error) => { failed = error; });
   for (;;) {
-    if (failed) return reportFailure(failed, opts);
+    if (failed && !opts.parado) return reportFailure(failed, opts);
     if (!closed) {
       if ([...tabs].every((tab) => tab.isClosed())) {
         closed = true;
@@ -2206,6 +2258,15 @@ async function runDetect(opts, page, source, capture) {
     }
     const line = commands.shift();
     if (line === undefined) { await sleep(300); continue; }
+    if (isStop(line)) {
+      if (opts.parado) continue;
+      opts.parado = closed = true;
+      const ok = visibleMedia(items).length;
+      if (!ok) { log("A detecção parou antes do primeiro vídeo."); return 5; }
+      emit({ tipo: "parado", ok });
+      await finish();
+      continue;
+    }
     const choice = parseChoice(line);
     if (!choice) { if (line.trim()) log('Digite "usar 1,3" com os números da lista.'); continue; }
     const allowed = new Set(list().filter((m) => !m.drm).map((m) => m.id));
@@ -2250,7 +2311,8 @@ Captura a lista de aulas e os vídeos (HLS, DASH, arquivo direto ou player de ho
   --detectar               Lista os vídeos da página que você abrir e reproduzir, sem procurar aulas. Digite "usar 1,3" (ou
                            "usar 1,3 720", para limitar a altura) e Enter para gravar os escolhidos no JSON
   --automatico             Com --detectar, abre as aulas da página uma por uma e lista os vídeos, sem você dar play. A escolha
-                           com "usar 1,3" vale a qualquer momento e encerra a leitura
+                           com "usar 1,3" vale a qualquer momento e encerra a leitura. "parar" encerra só a leitura: os
+                           vídeos já listados continuam esperando a escolha (vale também sem --automatico)
   --filtro TEXTO           Com --catalogo, só as trilhas com essas palavras no nome (ex.: "NLW 15")
   --eventos                Também escreve o progresso em linhas JSON (${EVENT_PREFIX}{...}), para o Studio
   --parar-pela-entrada     Para e encerra a aba da captura quando a entrada padrão fechar (usado pelo Studio).

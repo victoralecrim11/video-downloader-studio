@@ -43,6 +43,7 @@ O Studio usa este scraper no botão **Capturar curso pelo navegador**: roda `nod
 | `detectando` | Página aberta, à espera de vídeos (com `--detectar`) |
 | `midias` | `itens`: a lista completa a cada mudança, com `id`, `titulo`, `formato`, `site`, `alturas`, `duracao`, `aoVivo`, `drm`, `bytes`, `modulo` |
 | `pronto` | `ok`, `total`: a leitura automática terminou e espera a escolha (com `--detectar --automatico`) |
+| `parado` | `ok`: a procura foi encerrada por `parar` e os vídeos já listados esperam a escolha (com `--detectar`) |
 | `fechado` | O navegador foi fechado; a escolha ainda vale |
 | `fim` | `arquivo`, `ok`, `total`, `semLink` (ordens), `melhorQualidade` (com `--detectar`), `expira` (ISO, o primeiro link a expirar) |
 
@@ -151,6 +152,8 @@ Abre a página e lista cada vídeo que ela carregar (HLS, DASH, arquivo direto o
 Quando a página aberta mostra a lista de aulas, ele lê antes todos os módulos do curso (abrindo as seções recolhidas) e atribui cada vídeo por essa lista, pelo endereço ou pelo título da aula. Sem módulos na página, ou com o mesmo título em módulos diferentes e sem endereço próprio, o módulo fica vazio. Em curso com um módulo por página, a leitura manual conhece os módulos das páginas por onde você passar; a automática percorre todos.
 
 Com `--detectar --automatico`, em vez de esperar o seu play, ele percorre a lista de aulas da página como na captura de cursos, em várias abas, e acrescenta cada vídeo à lista. A escolha vale a qualquer momento; feita antes do fim, encerra a leitura. Precisa de uma página com lista de aulas.
+
+`parar` e Enter encerram só a procura: o navegador é liberado e os vídeos já listados continuam esperando o `usar`. Uma aula sem link ou com o vídeo de outra é conferida na hora; depois da última, a leitura não volta ao começo.
 
 Códigos de saída: 0 (JSON gravado), 1 (a página não abriu), 4 (nenhum dos escolhidos pode ser baixado, com `--eventos`), 5 (navegador fechado antes de achar vídeo) e 130 (parado).
 

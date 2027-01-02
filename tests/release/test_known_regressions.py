@@ -51,6 +51,7 @@ SHARED = [
     ("a falha da captura mostrava o rastro interno em vez do motivo", "Capture failure shows the reason, never the internal trace"),
     ("Limite de pedidos do YouTube aparecia como login do vídeo", "Verificação anti-robô não é mostrada como login do vídeo"),
     ("Parar a captura perdia as aulas já capturadas", "Stopping a capture returns the lessons already captured"),
+    ("Parar a detecção esvaziava a lista", "Stopping a detection keeps the videos ready to be added"),
     ("Fila inteira falhava quando o YouTube recusava os pedidos", "Fila do YouTube espera depois da recusa"),
 ]
 
@@ -66,6 +67,8 @@ SCREENS = [
     ("Janela de captura cortada ou desalinhada", "Capture control clipped", "control clipped at"),
     ("Janela de captura maior que a tela", "Capture control outside a low screen", "Dialog larger than a low screen"),
     ("Janela de trilhas desalinhada", "Tracks controls misaligned", "misaligned controls"),
+    ("Lista da detecção perdida ao parar", "videos lost when the detection ends", "videos lost when the detection ends"),
+    ("Detecção terminada parecia em andamento e recomeçava", "detection can restart by accident", "detection can restart by accident"),
     ("Progresso sem acompanhar o download", "Progress binding did not update.", "Progress column does not follow the download."),
     ("Barra geral sem porcentagem", "Overall progress without its figures", "Overall progress without its figures"),
     ("Texto fora do centro na tabela", "is not centered", "Text not centered in the table"),
@@ -113,6 +116,7 @@ CAPTURE = [
     "módulos: o cabeçalho de cada grupo de aulas é reconhecido em qualquer formato de página",
     "falha da captura: motivo em português, sem o rastro interno", "visit: página lenta não derruba a captura",
     "parar no meio grava as aulas já capturadas, sem a que pode estar com o vídeo de outra",
+    "a detecção automática não recomeça no fim, dá play sem o mouse e, parada, mantém o que achou",
     "Flatpak: acha o navegador instalado e a pasta de dados dele", "Flatpak: abre a janela própria, guarda o login e fecha o navegador",
 ]
 
@@ -187,6 +191,12 @@ class KnownRegressions(unittest.TestCase):
         source = text(SCRAPER)
         for marker in CAPTURE:
             self.check(source, marker, marker, "captura")
+
+    def test_capture_does_not_bring_the_browser_forward(self):
+        # Cada clique de mouse do Playwright traz a janela do navegador para a frente do programa em uso.
+        source = text("tools/course-scraper/course-scraper.js")
+        self.assertNotRegex(source, r"\.click\(\{|\.mouse\.|\.tap\(")
+        self.assertEqual(source.count("bringToFront()"), 1)
 
     def test_google_login_finds_flatpak_browsers(self):
         # Com o Chrome só no Flatpak, o login do YouTube dizia que o navegador escolhido não existia.
