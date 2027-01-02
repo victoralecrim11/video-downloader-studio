@@ -16,6 +16,10 @@ public partial class CaptureWindow : Window
     private CaptureResult? partial;
     private readonly (string Folder, bool Direct) initial;
     internal bool IsRunning => running != null;
+    /// <summary>Janela que abriu esta. Não é a dona: com dona, minimizar o Studio levava esta junto.</summary>
+    internal Window? Studio { get; set; }
+    /// <summary>O Studio está sendo encerrado: interrompe sem perguntar.</summary>
+    internal void Abort() => running?.Cancel();
     public CaptureResult? Result { get; private set; }
     /// <summary>Destino escolhido nesta janela; null quando não mudou (vale o que estiver na Biblioteca).</summary>
     public (string Folder, bool Direct)? NewDestination => Chosen == initial ? null : Chosen;
@@ -147,6 +151,6 @@ public partial class CaptureWindow : Window
         if (running != null) { e.Cancel = true; running.Cancel(); Message.Text = "Parando a captura..."; }
         base.OnClosing(e);
         // Passa o foco antes de fechar: senão o Windows ativa o navegador, que está logo abaixo, e o Studio some atrás dele.
-        if (!e.Cancel) Owner?.Activate();
+        if (!e.Cancel && Studio is { IsVisible: true } studio && studio.WindowState != WindowState.Minimized) studio.Activate();
     }
 }

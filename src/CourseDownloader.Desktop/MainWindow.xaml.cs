@@ -112,6 +112,42 @@ public partial class MainWindow : Window
     private readonly List<MainWindow> extraWindows=[];
     private MainWindow Main=>primary??this;
     private bool Working=>cancellation!=null||PublicationPanel.IsBusy||captureWindow?.IsRunning==true||detectWindow?.IsRunning==true||reading;
+    // Segundo plano: o que continua quando a janela é fechada. Um ícone só para o Studio inteiro, cuidado pela principal.
+    private BackgroundWork OwnWork=>(captureWindow?.IsRunning==true?BackgroundWork.Capture:0)|(detectWindow?.IsSearching==true?BackgroundWork.Detection:0)
+        |(cancellation!=null?BackgroundWork.Download:0)|(PublicationPanel.IsUploading?BackgroundWork.Upload:0);
+    private BackgroundWork StudioWork=>extraWindows.Aggregate(OwnWork,(all,w)=>all|w.OwnWork);
+    private StudioTray? tray;
+    private StudioTray Tray=>Main.tray??=new(()=>Main.StudioWork,()=>_=Main.Quit());
+    private IEnumerable<Window> OwnWindows=>new Window?[]{detectWindow,captureWindow,this}.OfType<Window>();
+    /// <summary>Fechar com trabalho em andamento manda para o segundo plano: a principal leva o Studio inteiro; a janela extra, só ela.</summary>
+    private bool GoToBackground()
+    {
+        var windows=primary!=null?[this]:extraWindows.Append(this).ToList();
+        if(pendingInstall!=null||App.SessionEnding||windows.Any(w=>w.reading)||windows.All(w=>w.OwnWork==BackgroundWork.None))return false;
+        Tray.Send(windows.SelectMany(w=>w.OwnWindows).ToList());return true;
+    }
+    /// <summary>"Encerrar o Studio" no ícone: com trabalho em andamento, pergunta, para tudo e só então fecha.</summary>
+    private async Task Quit()
+    {
+        Tray.Reopen();WindowFocus.BringToFront(this);
+        if(StudioWork is var running&&running!=BackgroundWork.None)
+        {
+            if(MessageBox.Show(this,BackgroundMode.QuitQuestion(running)+"\n\n"+BackgroundMode.QuitConfirm+"?",BackgroundMode.QuitTitle,MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+            Summary.Text=BackgroundMode.Quitting;
+            foreach(var window in extraWindows.Append(this).ToList())
+            {
+                window.cancellation?.Cancel();window.captureWindow?.Abort();window.detectWindow?.Abort();window.PublicationPanel.CancelUpload();
+            }
+            for(var i=0;i<150&&StudioWork!=BackgroundWork.None;i++)await Task.Delay(200);
+            if(StudioWork!=BackgroundWork.None){Summary.Text=BackgroundMode.QuitBlocked;return;}
+        }
+        Close();
+    }
+    internal void EndBackground(){tray?.Dispose();tray=null;}
+    /// <summary>O programa foi aberto de novo: mostra este.</summary>
+    internal void ShowAgain(){tray?.Reopen();WindowFocus.BringToFront(this);}
+    /// <summary>A captura não tem mais dona, então não fecha sozinha com a janela que a abriu.</summary>
+    private void CloseSiteWindows(){captureWindow?.Close();detectWindow?.Close();}
     private bool ExtraWindowBusy=>extraWindows.Any(w=>w.Working);
     private void NewWindowClick(object sender,RoutedEventArgs e)=>Try(()=>
     {
@@ -768,9 +804,9 @@ public partial class MainWindow : Window
             if (cancellation != null) { MessageBox.Show(this, "Aguarde o término dos downloads."); return; }
             if (ShowOpenCapture()) return;
             // Janela não modal: o Studio continua livre (mover, redimensionar) enquanto o navegador captura.
-            var dialog = captureWindow = new CaptureWindow(InstalledVersion, RemoveDuplicates, Destination.Text, Direct, rows.Count > 0, listOnly) { Owner = this };
-            dialog.Closed += (_, _) => { captureWindow = null; WindowFocus.BringToFront(this); Try(() => ImportCapture(dialog)); };
-            dialog.Show();
+            var dialog = captureWindow = new CaptureWindow(InstalledVersion, RemoveDuplicates, Destination.Text, Direct, rows.Count > 0, listOnly) { Studio = this };
+            dialog.Closed += (_, _) => { captureWindow = null; StudioTray.Forget(dialog); WindowFocus.BringToFront(this); Try(() => ImportCapture(dialog)); };
+            WindowFocus.ShowBeside(dialog, this);
         });
     }
     /// <summary>Já há uma captura ou uma detecção nesta janela: traz para a frente em vez de abrir outra.</summary>
@@ -784,9 +820,9 @@ public partial class MainWindow : Window
     {
         if (cancellation != null) { MessageBox.Show(this, "Aguarde o término dos downloads."); return; }
         if (ShowOpenCapture()) return;
-        var dialog = detectWindow = new DetectWindow(InstalledVersion) { Owner = this };
-        dialog.Closed += (_, _) => { detectWindow = null; WindowFocus.BringToFront(this); if (dialog.Result is { } result) Try(() => AddDetected(result)); };
-        dialog.Show();
+        var dialog = detectWindow = new DetectWindow(InstalledVersion) { Studio = this };
+        dialog.Closed += (_, _) => { detectWindow = null; StudioTray.Forget(dialog); WindowFocus.BringToFront(this); if (dialog.Result is { } result) Try(() => AddDetected(result)); };
+        WindowFocus.ShowBeside(dialog, this);
     });
     /// <summary>Os vídeos entram no fim da tabela; o que já estava nela continua.</summary>
     private void AddDetected(CaptureResult result)
@@ -1374,6 +1410,7 @@ public partial class MainWindow : Window
         try
         {
             VerifyExtraWindow(testRoot);
+            VerifyBackground();
             VerifySavedTable(testRoot);
             VerifyLessonOrder(testRoot);
             Destination.Text = testRoot;
@@ -1692,7 +1729,7 @@ public partial class MainWindow : Window
             // Uma captura por janela, ao mesmo tempo; clicar de novo na mesma janela só traz a dela para a frente.
             CaptureClick(this,new RoutedEventArgs());second.CaptureClick(second,new RoutedEventArgs());
             var (mine,hers)=(captureWindow,second.captureWindow);second.CaptureClick(second,new RoutedEventArgs());
-            if(mine==null||hers==null||mine==hers||hers.Owner!=second||second.captureWindow!=hers)throw new InvalidOperationException("Extra window does not have its own capture.");
+            if(mine==null||hers==null||mine==hers||hers.Owner!=null||second.captureWindow!=hers)throw new InvalidOperationException("Extra window does not have its own capture.");
             mine.Close();hers.Close();
             if(captureWindow!=null||second.captureWindow!=null)throw new InvalidOperationException("Closed capture still tracked.");
             // A leitura do site bloqueia só a janela que a abriu.
@@ -1711,6 +1748,50 @@ public partial class MainWindow : Window
         }
         finally{Destination.Text=savedDestination;DirectDestination.IsChecked=savedDirect;themeReady=true;}
         Console.WriteLine("PASS: extra windows with independent lists, folders and folder reservation");
+    }
+    /// <summary>Minimizar o Studio não leva a captura junto, e fechar com trabalho em andamento não o interrompe.</summary>
+    private void VerifyBackground()
+    {
+        static void Require(bool ok,string message){if(!ok)throw new InvalidOperationException("Background: "+message);}
+        void Pump(){for(var i=0;i<10;i++){Dispatcher.Invoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle,new Action(()=>{}));Thread.Sleep(20);}}
+        var (state,notices)=(WindowState,new List<string>());
+        using(var native=new NotifyIcon(()=>{},()=>{}))Require(native.Show(),"Windows refused the notification area icon");
+        var show=Tray.ShowIcon;Tray.Notify=notices.Add;
+        try
+        {
+            WindowState=WindowState.Normal;Pump();
+            CaptureClick(this,new RoutedEventArgs());DetectClick(this,new RoutedEventArgs());Pump();
+            var capture=captureWindow!;
+            Require(capture.Owner==null&&detectWindow==null,"capture still tied to the Studio window");
+            var center=new Point(capture.Left+capture.ActualWidth/2-Left-ActualWidth/2,capture.Top+capture.ActualHeight/2-Top-ActualHeight/2);
+            Require(Math.Abs(center.X)<60&&Math.Abs(center.Y)<60,"capture not opened over the Studio: "+center);
+            WindowState=WindowState.Minimized;Pump();
+            Require(WindowFocus.IsShown(capture)&&capture.WindowState==WindowState.Normal,"capture minimized with the Studio");
+            WindowState=WindowState.Normal;Pump();
+            capture.WindowState=WindowState.Minimized;Pump();
+            Require(WindowState==WindowState.Normal&&WindowFocus.IsShown(this),"Studio minimized with the capture");
+            capture.WindowState=WindowState.Normal;Pump();
+
+            var work=cancellation=new();
+            Tray.ShowIcon=()=>false;Close();Pump();
+            Require(IsVisible&&!Tray.Active&&WindowState==WindowState.Minimized,"Studio hidden on a system without tray icons");
+            WindowState=WindowState.Normal;capture.WindowState=WindowState.Normal;Pump();
+            Tray.ShowIcon=()=>true;Close();Pump();
+            Require(!IsVisible&&!capture.IsVisible&&Tray.Active&&!work.IsCancellationRequested,"closing the window interrupted the work");
+            Require(notices.SequenceEqual([BackgroundMode.Started(BackgroundWork.Download)]),"notice: "+string.Join(" | ",notices));
+            ShowAgain();Pump();
+            Require(IsVisible&&capture.IsVisible&&!Tray.Active&&WindowState==WindowState.Normal,"Studio did not come back from the background");
+            Close();Pump();capture.Close();Pump();
+            Require(IsVisible&&!Tray.Active&&captureWindow==null,"Studio still hidden after the capture ended");
+
+            var second=OpenExtraWindow(this);second.ShowInTaskbar=false;second.Show();second.cancellation=new();second.Close();Pump();
+            Require(IsVisible&&!second.IsVisible&&extraWindows.Contains(second),"closing an extra window must hide only that window");
+            second.cancellation.Dispose();second.cancellation=null;
+            ShowAgain();Pump();Require(second.IsVisible,"extra window did not come back");
+            second.Close();Pump();Require(extraWindows.Count==0,"idle extra window must close");
+        }
+        finally{cancellation?.Dispose();cancellation=null;captureWindow?.Close();Tray.ShowIcon=show;tray?.Dispose();tray=null;WindowState=state;Pump();}
+        Console.WriteLine("PASS: independent capture window and work kept in the background");
     }
     private static System.Windows.Controls.ProgressBar? FindProgressBar(DependencyObject element)
     {
@@ -2308,16 +2389,17 @@ public partial class MainWindow : Window
     internal void InitializeYouTube()=>PublicationPanel.InitializePersistence();
     private void WindowClosing(object? sender, CancelEventArgs e)
     {
+        if(GoToBackground()){e.Cancel=true;return;}
         if(updateOperation!=null){updateOperation.Cancel();e.Cancel=true;return;}
         if (PublicationPanel.IsBusy) { e.Cancel = true; MessageBox.Show("Cancele ou aguarde a operação do YouTube."); return; }
         if (cancellation != null) { e.Cancel = true; if(pendingInstall==null)cancellation.Cancel(); Summary.Text = "Finalize a operação antes de fechar."; return; }
         if(reading||captureWindow?.IsRunning==true||detectWindow?.IsRunning==true)
         {
             e.Cancel=true;Summary.Text=ExtraWindows.CaptureRunning;
-            if(OwnedWindows.OfType<Window>().FirstOrDefault(w=>w is CaptureWindow or DetectWindow or TracksWindow) is { } site)WindowFocus.BringToFront(site);
+            if(((Window?)captureWindow??detectWindow??OwnedWindows.OfType<Window>().FirstOrDefault(w=>w is TracksWindow)) is { } site)WindowFocus.BringToFront(site);
             return;
         }
-        if(primary!=null){if(!PublicationPanel.SaveForClose())e.Cancel=true;return;}
+        if(primary!=null){if(!PublicationPanel.SaveForClose())e.Cancel=true;else CloseSiteWindows();return;}
         if(extraWindows.FirstOrDefault(w=>w.Working) is { } busy)
         {
             e.Cancel=true;Summary.Text=UpdateStatus.Text=ExtraWindows.CloseBlocked;
@@ -2331,6 +2413,7 @@ public partial class MainWindow : Window
             if(MessageBox.Show(this,SavedTableStore.SaveFailed+"\n\nFechar mesmo assim?","Guardar tabela",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes){e.Cancel=true;return;}
             closeWithoutTable=true;
         }
+        CloseSiteWindows();
         foreach(var window in extraWindows.ToArray())window.Close();
         SaveDestination();
         if(pendingInstall!=null)

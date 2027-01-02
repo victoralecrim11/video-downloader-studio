@@ -116,6 +116,9 @@ public partial class YouTubePanel : UserControl
     internal Func<IEnumerable<UploadRow>>? Library { get; set; }
     internal Func<string>? Course { get; set; }
     internal bool IsBusy => operation != null;
+    /// <summary>Envio da fila em andamento; consultas rápidas ao canal não contam como trabalho de segundo plano.</summary>
+    internal bool IsUploading { get; private set; }
+    internal void CancelUpload() { if(IsUploading)operation?.Cancel(); }
     public YouTubePanel()
     {
         InitializeComponent(); QueueActions.SizeChanged+=(_,_)=>ResizeOptions();
@@ -251,7 +254,7 @@ public partial class YouTubePanel : UserControl
             SetTableHidden(false);FocusQueue.IsChecked=originalFocus;AccountSettingsExpander.IsExpanded=originalExpanded;RefreshCounters();UpdateLayout();
         }
     }
-    private void Busy(bool value) { Options.IsEnabled=Authorized.IsEnabled=!value; Upload.IsEnabled=!value&&service!=null; Queue.IsReadOnly=value; Cancel.IsEnabled=value; }
+    private void Busy(bool value) { if(!value)IsUploading=false; Options.IsEnabled=Authorized.IsEnabled=!value; Upload.IsEnabled=!value&&service!=null; Queue.IsReadOnly=value; Cancel.IsEnabled=value; }
     private int window=1;
     /// <summary>A janela extra usa as mesmas contas salvas, com fila própria.</summary>
     internal async void InitializePersistence(int windowNumber=1)
@@ -1214,7 +1217,7 @@ public partial class YouTubePanel : UserControl
         var mode=PlaylistMode.SelectedIndex;var name=mode==3?(ExistingPlaylists.SelectedItem as PlaylistChoice)?.Id??"":PlaylistName.Text.Trim();var kids=Audience.SelectedIndex==1;
         if(mode==3&&string.IsNullOrWhiteSpace(name)){Refuse("Selecione uma playlist existente e atualize a lista se necessário.");return;}
         if(MessageBox.Show(Window.GetWindow(this),$"Enviar {selected.Count} vídeos autorizados para {connectedAs}? Visibilidade: {privacy}. Confira se já existem no canal.", "Confirmar publicação",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
-        operation=new();Busy(true);
+        operation=new();Busy(true);IsUploading=true;
         var token=operation.Token;
         string? stopped=null;
         try
