@@ -7,6 +7,10 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+# Um commit novo na mesma PR dispensa o teste do anterior. Na main, toda execução vai até o fim.
+concurrency:
+  group: studio-windows-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 jobs:
   build:
     runs-on: windows-latest

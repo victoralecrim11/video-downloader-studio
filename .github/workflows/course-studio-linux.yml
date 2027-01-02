@@ -29,6 +29,10 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+# Um commit novo na mesma PR dispensa o teste do anterior. Na main, toda execução vai até o fim.
+concurrency:
+  group: studio-linux-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 jobs:
   linux:
     runs-on: ubuntu-24.04
@@ -50,14 +54,6 @@ jobs:
           python3 -m unittest discover -s tests/release -p 'test_*.py'
           bash scripts/release-version.sh
           bash tests/release/package-version-test.sh
-      - name: Validate capture in Playwright Firefox against loopback fixtures
-        working-directory: tools/course-scraper
-        env:
-          COURSE_SCRAPER_FIREFOX: "1"
-        run: |
-          npm ci
-          npx playwright-core install --with-deps firefox
-          node --test course-scraper.test.js
       - name: Build Avalonia
         run: dotnet build src/CourseDownloader.Avalonia/CourseDownloader.Avalonia.csproj -c Release --nologo
       - name: Shared core tests on Linux
@@ -126,6 +122,21 @@ jobs:
           path: ${{ runner.temp }}/course-studio-linux/video-downloader-studio-linux-x64-preview.tar.gz
           if-no-files-found: error
           retention-days: 30
+
+  # Não depende do programa: roda ao lado dos pacotes e continua obrigatório para a release.
+  firefox-capture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate capture in Playwright Firefox against loopback fixtures
+        working-directory: tools/course-scraper
+        env:
+          COURSE_SCRAPER_FIREFOX: "1"
+        run: |
+          npm ci
+          npx playwright-core install --with-deps firefox
+          node --test course-scraper.test.js
 
   arch:
     needs: linux
