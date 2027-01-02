@@ -121,6 +121,7 @@ CAPTURE = [
     "módulos: o cabeçalho de cada grupo de aulas é reconhecido em qualquer formato de página",
     "falha da captura: motivo em português, sem o rastro interno", "visit: página lenta não derruba a captura",
     "parar no meio grava as aulas já capturadas, sem a que pode estar com o vídeo de outra",
+    "playlist que demora a responder ou some do navegador ainda mostra as qualidades",
     "a detecção automática não recomeça no fim, dá play sem o mouse e, parada, mantém o que achou",
     "Flatpak: acha o navegador instalado e a pasta de dados dele", "Flatpak: abre a janela própria, guarda o login e fecha o navegador",
 ]
