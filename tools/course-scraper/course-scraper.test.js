@@ -404,6 +404,22 @@ test("ponta a ponta: lista de botões, player em outra origem que exige o Refere
   assert.equal(await cs.main([...base, "--somente-lista", "--login", "--tempo-lista", "5"]), 0);
 });
 
+test("recusa do site descarta o arquivo de vídeo, mas não o player incorporado, que é baixado de outro jeito", () => {
+  const page = Object.assign(new (require("node:events"))(), { url: () => "https://escola.test/aula/1", frames: () => [] });
+  const capture = new cs.NetworkCapture(page);
+  capture.reset();
+  const top = { page: () => page, parentFrame: () => null, url: () => page.url() };
+  const inner = { page: () => page, parentFrame: () => top, url: () => "https://player.vimeo.com/video/1" };
+  const visit = (url, frame, type) => {
+    const request = { url: () => url, frame: () => frame, resourceType: () => type, isNavigationRequest: () => type === "document" };
+    page.emit("request", request);
+    page.emit("response", { url: () => url, status: () => 403, headers: () => ({}), request: () => request });
+  };
+  visit("https://player.vimeo.com/video/1", inner, "document");
+  visit("https://escola.test/v/1.mp4", top, "media");
+  assert.deepEqual(capture.fresh([]).map((c) => c.url), ["https://player.vimeo.com/video/1"]);
+});
+
 test("ponta a ponta: arquivo direto, players incorporados e DRM", { skip: !hasPlaywright() && "playwright-core não instalado" }, async (t) => {
   const lessons = ["Arquivo MP4", "Sem extensão", "Com redirecionamento", "Várias qualidades", "YouTube", "Vimeo", "HLS com pedaços MP4", "Protegido", "Só texto"];
   const media = (n) => ({

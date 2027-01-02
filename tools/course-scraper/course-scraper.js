@@ -389,8 +389,9 @@ class NetworkCapture {
    * nenhuma outra aparecer em 4 s (há plataformas que trocam o vídeo dentro do mesmo iframe).
    */
   fresh(taken) {
-    // Vídeo que o próprio site recusou não serve: o link iria quebrado para a lista.
-    const open = this.candidates.filter((c) => !(c.response && c.response.status() >= 400) && !taken.some((t) => sameMediaPath(c.url, t)));
+    // Vídeo que o próprio site recusou não serve: o link iria quebrado para a lista. O player incorporado é só a página da hospedagem,
+    // que pode recusar este navegador e ainda assim ser baixada.
+    const open = this.candidates.filter((c) => !(!c.embed && c.response && c.response.status() >= 400) && !taken.some((t) => sameMediaPath(c.url, t)));
     const own = open.filter((c) => !c.stale);
     return own.length ? own : open.filter((c) => now() - c.seen > 4);
   }
@@ -2606,7 +2607,7 @@ async function main(argv = process.argv.slice(2)) {
 }
 
 module.exports = {
-  mediaKind, directKind, embedSource, sameMediaPath, isMasterPlaylist, hasDrm, pickHeaders, cookieHeader, tokenExpiry, normalizeTitle,
+  NetworkCapture, mediaKind, directKind, embedSource, sameMediaPath, isMasterPlaylist, hasDrm, pickHeaders, cookieHeader, tokenExpiry, normalizeTitle,
   courseFromTitle, parseRange, buildManifest, cleanModules, isListedLesson, lessonIds, overlap, isLessonPage, moduleNames, moduleSummary, moduleOfLesson, safeFileName, parseCli, main, EVENT_PREFIX, pageModule, sameCourse, moduleKey, orderModules, menuOrder,
   trackName, filterCards, userDataDir, userDataDirs, flatpakBrowser, launchFlatpak, activePort, openBrowsers, sameSite, tabRank, claim, release, othersCapturing, freeProfile, courseModules, repeatedMedia, browserExecutable, defaultProfile, supportsOpenBrowser,
   playlistInfo, pickQuality, visibleMedia, parseChoice, retryAfter, failureReason, failureDetail, visit, evaluateList, readPage, readBody, waitForMedia, loadPlaywright,
