@@ -43,7 +43,7 @@ A edição Linux tem as mesmas abas. As capturas das duas interfaces são gerada
 
 ## Instalação rápida
 
-A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.129 em 02/01/2027<!-- versao:fim -->). Cada release traz:
+A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.130 em 02/01/2027<!-- versao:fim -->). Cada release traz:
 
 | Asset | Para quem |
 | --- | --- |
@@ -67,6 +67,10 @@ Os motores externos FFmpeg e N_m3u8DL-RE (e o yt-dlp para YouTube e outros sites
 As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGELOG.md).
 
 <!-- novidades:inicio -->
+### 1.1.130 - 02/01/2027
+
+- Melhora o tempo de publicação: a captura no Firefox é testada ao lado dos pacotes do Linux ([#148](https://github.com/victoralecrim11/video-downloader-studio/pull/148))
+
 ### 1.1.129 - 02/01/2027
 
 - No Linux, a lista de vídeos detectados não mostra mais linhas sobrepostas ou sem os botões enquanto cresce. ([#147](https://github.com/victoralecrim11/video-downloader-studio/pull/147))
@@ -86,16 +90,6 @@ As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGE
 ### 1.1.125 - 02/01/2027
 
 - Melhora o tempo de publicação: os testes da captura rodam em paralelo e a versão nova sai mais cedo depois de cada mudança ([#143](https://github.com/victoralecrim11/video-downloader-studio/pull/143))
-
-### 1.1.124 - 02/01/2027
-
-- Corrige a detecção de vídeos, que voltava ao começo depois de terminar ([#142](https://github.com/victoralecrim11/video-downloader-studio/pull/142))
-- Corrige o navegador, que passava para a frente do Studio durante a detecção e a captura de cursos ([#142](https://github.com/victoralecrim11/video-downloader-studio/pull/142))
-- Melhora o botão Parar da detecção: os vídeos já encontrados continuam na lista, prontos para adicionar à tabela ([#142](https://github.com/victoralecrim11/video-downloader-studio/pull/142))
-- Adiciona o botão Detectar de novo quando a detecção termina ou é parada ([#142](https://github.com/victoralecrim11/video-downloader-studio/pull/142))
-- Renomeia o botão de captura para "Capturar vídeos pelo navegador" ([#141](https://github.com/victoralecrim11/video-downloader-studio/pull/141))
-- Melhora a edição em lote, com instruções mais claras, exemplo de títulos no campo e aviso de quantos títulos faltam ou sobram ([#140](https://github.com/victoralecrim11/video-downloader-studio/pull/140))
-- Melhora o "Distribuir módulos" da edição em lote no Linux, que já abre dividido pela quantidade de vídeos por módulo ([#140](https://github.com/victoralecrim11/video-downloader-studio/pull/140))
 <!-- novidades:fim -->
 
 ## Visualização das tabelas
