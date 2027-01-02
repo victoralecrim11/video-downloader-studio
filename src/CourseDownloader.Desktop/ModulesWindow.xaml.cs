@@ -64,7 +64,7 @@ public partial class ModulesWindow : Window
             }
             if(!ReferenceEquals(Preview.ItemsSource,Result))Preview.ItemsSource=Result;
             var assigned=Result.Count(a=>!string.IsNullOrWhiteSpace(a.Modulo));
-            Message.Text=$"{assigned}/{Result.Count} aulas com módulo; {Result.Where(a=>!string.IsNullOrWhiteSpace(a.Modulo)).Select(a=>a.Modulo).Distinct().Count()} módulos."+(forUnion?"":" Arquivos não serão movidos automaticamente.");
+            Message.Text=$"{assigned}/{Result.Count} vídeos com módulo; {Result.Where(a=>!string.IsNullOrWhiteSpace(a.Modulo)).Select(a=>a.Modulo).Distinct().Count()} módulos."+(forUnion?"":" Arquivos não serão movidos automaticamente.");
             ApplyButton.IsEnabled=!forUnion||assigned==Result.Count;
         }
         catch(Exception ex) when(ex is FormatException or OverflowException)

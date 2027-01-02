@@ -139,11 +139,11 @@ public static class MediaDetection
     public const string ApplyModuleLabel = "Aplicar aos marcados";
     public const string ApplyModuleTip = "Põe os vídeos marcados neste módulo. Vazio deixa sem módulo. Também dá para escrever direto na coluna Módulo.";
     public static string ModuleApplied(string? name, int count) => (string.IsNullOrWhiteSpace(name) ? "Módulo retirado de " : $"Módulo \"{name.Trim()}\" aplicado a ") + (count == 1 ? "1 vídeo." : $"{count} vídeos.");
-    public const string ReadingModules = "Lendo os módulos do curso na página aberta. As seções da lista de aulas abrem sozinhas por alguns segundos.";
+    public const string ReadingModules = "Lendo os módulos do curso na página aberta. As seções da lista de vídeos abrem sozinhas por alguns segundos.";
     public const string NoModules = "Esta página não informa os módulos do curso. A coluna Módulo fica vazia: escreva o nome nela ou use \"" + ApplyModuleLabel + "\".";
-    public static string Module(CourseModule m) => $"{m.Nome} ({m.Aulas} {(m.Aulas == 1 ? "aula" : "aulas")})";
+    public static string Module(CourseModule m) => $"{m.Nome} ({m.Aulas} {(m.Aulas == 1 ? "vídeo" : "vídeos")})";
     public static string ModulesFound(CaptureEvent e) => e.CourseModules.Count == 0 ? NoModules
-        : $"Módulos do curso ({e.CourseModules.Count}, com {e.CourseModules.Sum(m => m.Aulas)} aulas{(e.CourseModules.Count > 6 ? "; passe o mouse para ver todos" : "")}): " + string.Join(" · ", e.CourseModules.Select(Module)) +
+        : $"Módulos do curso ({e.CourseModules.Count}, com {e.CourseModules.Sum(m => m.Aulas)} vídeos{(e.CourseModules.Count > 6 ? "; passe o mouse para ver todos" : "")}): " + string.Join(" · ", e.CourseModules.Select(Module)) +
             (e.Total - e.CourseModules.Sum(m => m.Aulas) is > 0 and var loose ? $" · {loose} sem módulo" : "");
     public const string AddLabel = "Adicionar à tabela";
     public const string RemoveLabel = "Remover marcados";
@@ -159,11 +159,11 @@ public static class MediaDetection
     public static string Removed(int count) => (count == 1 ? "1 vídeo removido" : $"{count} vídeos removidos") + " da lista. Para trazer de volta, abra a página de novo.";
 
     public static readonly string[] ModeLabels = ["Manual", "Automática"];
-    public const string ModeTip = "Manual: você abre a página e dá play. Automática: o Studio abre as aulas da página uma por uma, como na captura de cursos.";
+    public const string ModeTip = "Manual: você abre a página e dá play. Automática: o Studio abre os vídeos da página um por um, como na captura de cursos.";
     public const string ManualHint = "Manual: reproduza o vídeo no navegador, e ele aparece na lista.";
-    public const string AutomaticHint = "Automática: o Studio abre as aulas da página uma por uma e já marca os vídeos que achar. Precisa de uma página com lista de aulas.";
-    public const string NoList = "Não encontrei uma lista de aulas nesta página. Use o endereço do curso ou de uma aula com a lista visível, ou escolha a captura manual.";
-    public static string Ready(int found, int total) => $"Leitura terminada: {found} de {total} {(total == 1 ? "aula" : "aulas")} com vídeo. Confira a lista e clique em Adicionar à tabela.";
+    public const string AutomaticHint = "Automática: o Studio abre os vídeos da página um por um e já marca os vídeos que achar. Precisa de uma página com lista de vídeos.";
+    public const string NoList = "Não encontrei uma lista de vídeos nesta página. Use o endereço do curso ou de um vídeo com a lista visível, ou escolha a captura manual.";
+    public static string Ready(int found, int total) => $"Leitura terminada: {found} de {total} {(total == 1 ? "página" : "páginas")} com vídeo. Confira a lista e clique em Adicionar à tabela.";
 
     /// <summary>Mensagem para um evento, contando só os vídeos que continuam na lista. No automático, os textos são os da captura de cursos.</summary>
     public static string Text(CaptureEvent e, bool automatic, int listed) => e.Kind == "midias" || (!automatic && listed > 0 && e.Kind is ("lendo" or "modulo" or "lista")) ? Found(listed) : automatic && e.Kind != "fim" ? e.Text : Text(e);

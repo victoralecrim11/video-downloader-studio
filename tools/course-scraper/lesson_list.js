@@ -98,7 +98,7 @@
       anchors = request.lessonSelector
         ? [...document.querySelectorAll(request.lessonSelector)].map((n) => (n.matches("a[href]") ? n : n.querySelector("a[href]"))).filter(Boolean)
         : [...document.querySelectorAll("a[href]")];
-    } catch { throw Error("Seletor CSS das aulas inválido."); }
+    } catch { throw Error("Seletor CSS dos vídeos inválido."); }
     const unique = [];
     const seen = new Set();
     for (const a of anchors) {
@@ -157,7 +157,7 @@
       player: !!document.querySelector("video") || [...document.querySelectorAll("iframe[src]")].some((f) =>
         /mediadelivery\.net|b-cdn\.net|vimeo\.com|youtube(-nocookie)?\.com|pandavideo|wistia|jwplayer|vdocipher|cloudflarestream|mux\.com|vturb|scaleup|spotlightr|kinescope|brightcove|kaltura|dailymotion|loom\.com|streamable|vidyard|sproutvideo|drive\.google\.com/i.test(f.getAttribute("src") || "")),
       locked: /desbloquear agora|assine para assistir|conte[uú]do bloqueado/i.test((document.querySelector("main") || document.body).innerText || ""),
-      aulas: aulas.map((a, i) => ({ ...a, titulo: a.titulo || "Aula " + (i + 1) })),
+      aulas: aulas.map((a, i) => ({ ...a, titulo: a.titulo || "Vídeo " + (i + 1) })),
     };
   }
 

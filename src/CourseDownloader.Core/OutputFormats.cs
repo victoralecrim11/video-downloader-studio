@@ -63,7 +63,7 @@ public static class OutputFormats
     public static void EnsureCompatible(OutputFormat format, CompilationMode mode, IEnumerable<string> urls)
     {
         if (IsAudio(format) && mode != CompilationMode.Separate)
-            throw new FormatException("Formatos de áudio geram um arquivo por aula. Escolha \"MP4 por aula\" para baixar só o áudio.");
+            throw new FormatException("Formatos de áudio geram um arquivo por vídeo. Escolha \"MP4 por vídeo\" para baixar só o áudio.");
         if (!IsAudio(format) && urls.Any(u => !string.IsNullOrWhiteSpace(u) && IsAudioSource(u)))
             throw new FormatException("A lista contém fontes somente de áudio. Escolha MP3, M4A ou Opus como formato do download.");
     }

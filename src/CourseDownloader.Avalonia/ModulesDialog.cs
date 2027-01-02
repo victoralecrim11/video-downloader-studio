@@ -46,15 +46,15 @@ internal sealed class ModulesDialog : Window
         prefix.Text=initialPrefix;number.Value=initialNumber;quantity.Value=initialQuantity;move.IsChecked=moveExisting;
         if(forUnion){move.IsVisible=false;apply.Content="Continuar";}
         preview.Columns.Add(new DataGridTextColumn{Header="Ordem",Binding=new Binding(nameof(Lesson.Ordem)),Width=new DataGridLength(65)});
-        preview.Columns.Add(new DataGridTextColumn{Header="Aula",Binding=new Binding(nameof(Lesson.Titulo)),Width=new DataGridLength(1,DataGridLengthUnitType.Star),MinWidth=160});
+        preview.Columns.Add(new DataGridTextColumn{Header="Vídeo",Binding=new Binding(nameof(Lesson.Titulo)),Width=new DataGridLength(1,DataGridLengthUnitType.Star),MinWidth=160});
         preview.Columns.Add(new DataGridTextColumn{Header="Módulo",Binding=new Binding(nameof(Lesson.Modulo)),Width=new DataGridLength(160)});
-        var select=Action("Selecionar todas","blue");var reset=Action("Restaurar original","amber");var cancel=Action("Cancelar","red");cancel.IsCancel=true;
+        var select=Action("Selecionar todos","blue");var reset=Action("Restaurar original","amber");var cancel=Action("Cancelar","red");cancel.IsCancel=true;
         apply.IsDefault=true;apply.FontWeight=FontWeight.SemiBold;apply.Margin=new Thickness(0);
         var fields=new Grid{ColumnDefinitions=new ColumnDefinitions("2*,*,*"),ColumnSpacing=10};
-        var a=Field("Prefixo",prefix);var b=Field("Número do módulo",number);var c=Field("Aulas por módulo",quantity);
+        var a=Field("Prefixo",prefix);var b=Field("Número do módulo",number);var c=Field("Vídeos por módulo",quantity);
         Grid.SetColumn(b,1);Grid.SetColumn(c,2);fields.Children.Add(a);fields.Children.Add(b);fields.Children.Add(c);
         manualActions.Children.Add(select);manualActions.Children.Add(assign);manualActions.Children.Add(reset);
-        var header=new StackPanel{Spacing=10,Children={new TextBlock{Text=forUnion?VideoCompiler.ModulesPrompt:"Selecione aulas com Ctrl/Shift e atribua um módulo por vez. Ou use a distribuição automática por quantidade fixa.",TextWrapping=TextWrapping.Wrap},new WrapPanel{Children={manual,automatic}},fields,manualActions}};
+        var header=new StackPanel{Spacing=10,Children={new TextBlock{Text=forUnion?VideoCompiler.ModulesPrompt:"Selecione vídeos com Ctrl/Shift e atribua um módulo por vez. Ou use a distribuição automática por quantidade fixa.",TextWrapping=TextWrapping.Wrap},new WrapPanel{Children={manual,automatic}},fields,manualActions}};
         var footer=new StackPanel{Spacing=8,Children={message,move,new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right,Children={fetch,cancel,apply}}}};
         var grid=new Grid{Margin=new Thickness(20),RowDefinitions=new RowDefinitions("Auto,*,Auto"),RowSpacing=10};
         Grid.SetRow(preview,1);Grid.SetRow(footer,2);grid.Children.Add(header);grid.Children.Add(preview);grid.Children.Add(footer);Content=grid;WindowResize.Enable(this);
@@ -79,7 +79,7 @@ internal sealed class ModulesDialog : Window
             if(!ReferenceEquals(preview.ItemsSource,Result))preview.ItemsSource=Result;
             assign.IsEnabled=preview.SelectedItems.Count>0;
             var assigned=Result.Count(a=>!string.IsNullOrWhiteSpace(a.Modulo));
-            message.Text=$"{assigned}/{Result.Count} aulas com módulo; {Result.Where(a=>!string.IsNullOrWhiteSpace(a.Modulo)).Select(a=>a.Modulo).Distinct().Count()} módulos."+(forUnion?"":" Arquivos não serão movidos automaticamente.");
+            message.Text=$"{assigned}/{Result.Count} vídeos com módulo; {Result.Where(a=>!string.IsNullOrWhiteSpace(a.Modulo)).Select(a=>a.Modulo).Distinct().Count()} módulos."+(forUnion?"":" Arquivos não serão movidos automaticamente.");
             apply.IsEnabled=!forUnion||assigned==Result.Count;
         }
         catch(Exception ex) when(ex is FormatException or OverflowException){Result=null;preview.ItemsSource=null;message.Text=ex.Message;apply.IsEnabled=false;}

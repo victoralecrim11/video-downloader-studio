@@ -70,7 +70,7 @@ internal static class SpeedTests
         check(mixed.Frames.Length == originals.Length + 120 && mixed.Frames.Take(60).SequenceEqual(originals.Take(60)) && Math.Abs(mixed.Seconds - 9) < 0.3,
             "União refazendo o áudio copia o vídeo e mantém a duração");
         var adjusting = sound.Where(s => s.Message.StartsWith("Ajustando o áudio")).SkipWhile(s => s.Pace == null).ToList();
-        check(adjusting.Any(s => s.Message.Contains("aula 4/4")) && adjusting.All(s => s.Pace > 0 && !s.Metrics.Contains("Velocidade: —")), "União refazendo o áudio informa a velocidade em todas as aulas");
+        check(adjusting.Any(s => s.Message.Contains("vídeo 4/4")) && adjusting.All(s => s.Pace > 0 && !s.Metrics.Contains("Velocidade: —")), "União refazendo o áudio informa a velocidade em todas as aulas");
 
         var (larger, matrix) = (await Lesson(5, "1920x1080", 1, 1), await Lesson(6, "320x180", 1, 1, "bt709"));
         check(await Plan(720, larger) == null && await Plan(1080, larger) != null, "Vídeo maior que a qualidade escolhida é recodificado");
@@ -88,7 +88,7 @@ internal static class SpeedTests
         string[][] pieces = [await Frames(ffmpeg, a.Path), await Frames(ffmpeg, fast.Path), await Frames(ffmpeg, matrix.Path), await Frames(ffmpeg, b.Path)];
         check(hybrid.Frames.Length == 60 + 60 + 30 + 30 + 90 && hybrid.Frames[..120].SequenceEqual(pieces[0].Concat(pieces[1])) && hybrid.Frames[150..].SequenceEqual(pieces[2].Concat(pieces[3]))
             && Math.Abs(hybrid.Seconds - 8) < 0.3, "União mista mantém idênticos os quadros das aulas copiadas, em ordem");
-        check(samples.Any(s => s.Message.StartsWith("Convertendo aula 1/1") && s is { Pace: > 0, Eta: not null }) && samples.Any(s => s.BytesPerSecond > 0) && samples.All(s => s.Percent is null or >= 0 and <= 100),
+        check(samples.Any(s => s.Message.StartsWith("Convertendo vídeo 1/1") && s is { Pace: > 0, Eta: not null }) && samples.Any(s => s.BytesPerSecond > 0) && samples.All(s => s.Percent is null or >= 0 and <= 100),
             "União informa velocidade e tempo restante");
         var silentMix = await Compile("curso-mudo", 720, null, a, silent, small, b);
         check(silentMix.Frames.Length == 60 + 60 + 30 + 90 && silentMix.Frames[..60].SequenceEqual(pieces[0]) && Math.Abs(silentMix.Seconds - 8) < 0.3, "União mista também refaz o áudio que falta");

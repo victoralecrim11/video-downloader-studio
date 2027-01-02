@@ -60,9 +60,9 @@ internal static class CourseTracksTests
                   built.Aulas[3].Titulo == "Os 3 pilares do React" && built.Aulas[4].ArquivoLocal == files[5].Path && built.PastaLocal == folder, "List follows the chosen sequence and skips lessons without a file");
 
             java.Marcada = true;
-            check(tracks.Blocker!.StartsWith("2 aulas em dúvida") && Throws(() => tracks.Build(null)), "Doubtful lessons block the list until decided");
+            check(tracks.Blocker!.StartsWith("2 vídeos em dúvida") && Throws(() => tracks.Build(null)), "Doubtful lessons block the list until decided");
             var situations = TrackSituation.List(); string Counts() { tracks.Count(situations); return string.Join(", ", situations.Select(s => s.Text)); }
-            check(Counts() == "Todas as aulas (8), Em dúvida (2), Sem arquivo (1), Com arquivo (5)" && java.Resumo == "0 de 2, 2 dúvidas", "Lessons are counted by file situation");
+            check(Counts() == "Todos os vídeos (8), Em dúvida (2), Sem arquivo (1), Com arquivo (5)" && java.Resumo == "0 de 2, 2 dúvidas", "Lessons are counted by file situation");
             tracks.Filter(situations[1]); check(tracks.Shown.SequenceEqual(java.Lessons) && tracks.Lessons.Count == 8, "Only the doubtful lessons are shown, without changing the list");
             java.Lessons[0].Selected = java.Lessons[0].Options.First(o => o.File == files[1]);
             java.Lessons[1].Selected = java.Lessons[1].Options.First(o => o.File == files[5]);

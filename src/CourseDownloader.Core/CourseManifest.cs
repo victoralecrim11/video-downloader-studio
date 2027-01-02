@@ -82,7 +82,7 @@ public sealed record CourseManifest(string Curso, string? Modulo, List<Lesson> A
         var titles = text.Split('\n').Select(t => t.Trim().TrimStart('\uFEFF')).Where(t => t.Length > 0)
             .Select(t => Regex.Replace(t, @"\s+\d{1,3}:\d{2}:\d{2}$", "").Trim()).ToArray();
         if (ordered.Count == 0 || titles.Length != ordered.Count)
-            throw new FormatException($"Quantidade diferente: {ordered.Count} aulas e {titles.Length} títulos. Nada foi alterado.");
+            throw new FormatException($"Quantidade diferente: {ordered.Count} vídeos e {titles.Length} títulos. Nada foi alterado.");
         if (ordered.Any(a => a.Ordem <= 0) || ordered.Select(a => a.Ordem).Distinct().Count() != ordered.Count)
             throw new FormatException("Corrija as ordens repetidas ou inválidas antes de aplicar títulos.");
         if (titles.Any(string.IsNullOrWhiteSpace)) throw new FormatException("Há um título vazio.");
@@ -104,11 +104,11 @@ public sealed record CourseManifest(string Curso, string? Modulo, List<Lesson> A
             if (reverse.Success)
                 lessons.Add(new(lessons.Count + 1, reverse.Groups[2].Value.Trim(), reverse.Groups[1].Value.Trim()));
             else if (line.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || line.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
-                lessons.Add(new(lessons.Count + 1, $"Aula {lessons.Count + 1:D3}", line));
+                lessons.Add(new(lessons.Count + 1, $"Vídeo {lessons.Count + 1:D3}", line));
             else if (pair.Length == 2)
                 lessons.Add(new(lessons.Count + 1, pair[0].Trim(), pair[1].Trim()));
             else if (BatchInputParser.TryParse(line, out var entry) && entry != null)
-                lessons.Add(new(lessons.Count + 1, entry.HasCustomTitle ? entry.Title.Trim() : $"Aula {lessons.Count + 1:D3}", entry.Url));
+                lessons.Add(new(lessons.Count + 1, entry.HasCustomTitle ? entry.Title.Trim() : $"Vídeo {lessons.Count + 1:D3}", entry.Url));
             else throw new FormatException($"Linha {lineNumber} inválida.");
         }
         return Validate(new(course, null, lessons), removeDuplicateUrls: removeDuplicateUrls);
@@ -138,7 +138,7 @@ public sealed record CourseManifest(string Curso, string? Modulo, List<Lesson> A
     public static CourseManifest Validate(CourseManifest manifest, bool allowMissingUrls = false, bool organizeOnly = false, bool removeDuplicateUrls = false)
     {
         if (string.IsNullOrWhiteSpace(manifest.Curso) || manifest.Aulas is not { Count: > 0 })
-            throw new FormatException("Informe o curso e pelo menos uma aula.");
+            throw new FormatException("Informe o curso e pelo menos um vídeo.");
         manifest = manifest with { Formato = OutputFormats.Normalize(manifest.Formato) };
         var orders = new HashSet<int>();
         var urls = new HashSet<string>(StringComparer.Ordinal);
@@ -162,11 +162,11 @@ public sealed record CourseManifest(string Curso, string? Modulo, List<Lesson> A
                 if(MediaSources.Classify(url,tipo)==MediaKind.YouTube)url=MediaSources.YouTubeUrl(url,false);
                 headers=RequestHeaders.Normalize(lesson.Cabecalhos);
             }
-            catch(FormatException ex){throw new FormatException($"Aula {lesson.Ordem}: {ex.Message}");}
+            catch(FormatException ex){throw new FormatException($"Vídeo {lesson.Ordem}: {ex.Message}");}
             if (!urls.Add(url))
             {
                 if (removeDuplicateUrls) { removed++; continue; }
-                throw new FormatException($"URL repetida na aula {lesson.Ordem}. Marque \"Remover links repetidos\" para importar só a primeira ocorrência.");
+                throw new FormatException($"URL repetida no vídeo {lesson.Ordem}. Marque \"Remover links repetidos\" para importar só a primeira ocorrência.");
             }
             normalized.Add(lesson with { Url = url, Tipo = tipo, Cabecalhos = headers });
         }
@@ -179,9 +179,9 @@ public sealed record CourseManifest(string Curso, string? Modulo, List<Lesson> A
     private static List<Lesson> Renumber(List<Lesson> lessons) => lessons.Select((a, i) =>
     {
         var title = a.Titulo;
-        var auto = Regex.Match(title, @"^Aula (\d{3,})$", RegexOptions.None, TimeSpan.FromSeconds(1));
+        var auto = Regex.Match(title, @"^(?:Aula|Vídeo) (\d{3,})$", RegexOptions.None, TimeSpan.FromSeconds(1));
         if (auto.Success && int.TryParse(auto.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out int n) && n == a.Ordem)
-            title = $"Aula {i + 1:D3}";
+            title = $"Vídeo {i + 1:D3}";
         return a with { Ordem = i + 1, Titulo = title };
     }).ToList();
 
@@ -206,7 +206,7 @@ public sealed record CourseManifest(string Curso, string? Modulo, List<Lesson> A
         var ordered=lessons.OrderBy(a=>a.Ordem).ToList();
         var selected=selectedOrders.ToHashSet();
         if(selected.Count==0||!selected.IsSubsetOf(ordered.Select(a=>a.Ordem)))
-            throw new FormatException("Selecione aulas válidas na tabela.");
+            throw new FormatException("Selecione vídeos válidos na tabela.");
         return ordered.Select(a=>selected.Contains(a.Ordem)?a with {Modulo=$"{prefix.Trim()} {number}"}:a).ToList();
     }
 

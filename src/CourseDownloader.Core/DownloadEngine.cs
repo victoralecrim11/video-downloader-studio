@@ -24,7 +24,7 @@ public sealed class DownloadEngine(string executable, string ffmpeg, string? ytD
             (kind,audioSource,sourceExtension)=(probe.Kind,probe.Audio,probe.Extension);
         }
         if(audioSource&&!OutputFormats.IsAudio(format))
-            throw new FormatException("Esta aula é somente áudio. Escolha MP3, M4A ou Opus como formato do download.");
+            throw new FormatException("Este item é somente áudio. Escolha MP3, M4A ou Opus como formato do download.");
         var motor=kind switch {MediaKind.Hls=>executable,MediaKind.YouTube or MediaKind.Page=>ytDlp,_=>ffmpeg};
         if (kind==MediaKind.Page&&(string.IsNullOrWhiteSpace(motor)||!File.Exists(motor)))
             throw new FileNotFoundException("yt-dlp não encontrado. Ele é necessário para baixar vídeos de páginas de sites.");
@@ -43,7 +43,7 @@ public sealed class DownloadEngine(string executable, string ffmpeg, string? ytD
         {
             // DASH VOD usa FFmpeg; a live DASH (MPD dinâmico) é gravada pelo N_m3u8DL-RE, como a HLS.
             if (kind == MediaKind.Dash && (string.IsNullOrWhiteSpace(executable) || !File.Exists(executable)))
-                throw new FileNotFoundException("Esta aula é uma transmissão ao vivo em DASH (.mpd). Para gravá-la, instale o N_m3u8DL-RE e configure o caminho em Configurações.");
+                throw new FileNotFoundException("Este vídeo é uma transmissão ao vivo em DASH (.mpd). Para gravá-la, instale o N_m3u8DL-RE e configure o caminho em Configurações.");
             return await RecordLiveAsync(kind, kind == MediaKind.Dash ? executable : motor, lesson, directory, work, stem, target, format, live, token, progress, headers).ConfigureAwait(false);
         }
         // Direct sources are encoded straight to the final format. HLS and YouTube keep the

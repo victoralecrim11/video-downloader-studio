@@ -35,9 +35,9 @@ internal static class StudioCounters
     }
     private static string Tone(string part)
     {
-        if(part.StartsWith("Falhas")||part.StartsWith("Canceladas")||part.StartsWith("Não confirmados"))return "#B91C1C";
-        if(part.StartsWith("Processados")||part.StartsWith("Concluídas")||part.StartsWith("Existentes"))return "#047857";
-        if(part.StartsWith("Aguardando")||part.StartsWith("Pausadas")||part.StartsWith("Playlists pendentes"))return "#92400E";
+        if(part.StartsWith("Falhas")||part.StartsWith("Cancelad")||part.StartsWith("Não confirmados"))return "#B91C1C";
+        if(part.StartsWith("Processados")||part.StartsWith("Concluíd")||part.StartsWith("Existentes"))return "#047857";
+        if(part.StartsWith("Aguardando")||part.StartsWith("Pausad")||part.StartsWith("Playlists pendentes"))return "#92400E";
         if(part.StartsWith("Selecionad")||part.StartsWith("Recebidos"))return "#6D28D9";
         return "#1D4ED8";
     }

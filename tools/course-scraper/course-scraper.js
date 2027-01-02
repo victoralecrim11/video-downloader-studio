@@ -30,10 +30,10 @@ const DEFAULT_TABS = 3;
 const MAX_TABS = 6;
 /** Falhas seguidas que fazem a captura voltar a uma aba só (a plataforma pode limitar aulas abertas ao mesmo tempo). */
 const STRIKES = 4;
-const LOCKED = "aula bloqueada (sem acesso)";
+const LOCKED = "vídeo bloqueado (sem acesso)";
 const PROTECTED = "vídeo protegido por DRM (não pode ser baixado)";
 const NOT_FOUND = "nenhum vídeo reconhecido (HLS, DASH, arquivo de vídeo ou player de hospedagem)";
-const NO_VIDEO = "aula sem vídeo (texto ou documento), ignorada";
+const NO_VIDEO = "item sem vídeo (texto ou documento), ignorado";
 /** Motivos que não mudam ao tentar de novo. */
 const FINAL = new Set([LOCKED, PROTECTED, NO_VIDEO]);
 /** Segundos que um arquivo direto ou um player incorporado espera por uma playlist, que tem preferência. */
@@ -936,7 +936,7 @@ async function openLesson(page, opts, lesson, index, arrived = () => false) {
   if (lesson.link) { await page.goto(lesson.link, { waitUntil: "domcontentloaded" }); return; }
   if (lesson.secao && (await evaluateList(page, opts, "expand", { label: lesson.secao })) === "aberta") await sleep(800);
   if (!(await evaluateList(page, opts, "click", { title: lesson.titulo, index })))
-    throw new Error("não encontrei a linha da aula na lista para clicar");
+    throw new Error("não encontrei a linha do vídeo na lista para clicar");
   const deadline = now() + 10;
   while (now() < deadline) {
     await sleep(100);
@@ -1008,7 +1008,7 @@ async function openPage(tab, opts, url) {
   await visit(page, url);
   if (opts.expandirModulos && (await expandModules(page))) await sleep(1500);
   const listing = await waitForList(page, { ...opts, login: false }, 30);
-  if (!(listing.aulas || []).length) throw new Error("a lista de aulas não apareceu");
+  if (!(listing.aulas || []).length) throw new Error("a lista de vídeos não apareceu");
   const limit = now() + 5;
   while (now() < limit && !capture.candidates.length && (await hasPlayer(page, listing))) await sleep(100);
   tab.titles = listing.aulas.map((a) => normalizeTitle(a.titulo));
@@ -1193,7 +1193,7 @@ function trackName(card, section, several) {
 function shortfall(tracks) {
   const shown = tracks.reduce((n, t) => n + t.aulas.length, 0);
   const announced = tracks.reduce((n, t) => n + (t.anunciadas || t.aulas.length), 0);
-  return shown === announced ? "" : `a página anuncia ${announced} aulas, mas mostra ${shown}`;
+  return shown === announced ? "" : `a página anuncia ${announced} vídeos, mas mostra ${shown}`;
 }
 
 /** Cartões cujo nome tem todas as palavras do filtro. */
@@ -1365,7 +1365,7 @@ async function runCatalog(opts, page, newTab, timeoutSeconds) {
         try { await tab.goto(card.link, { waitUntil: "domcontentloaded" }); results[i] = await readTracks(tab, opts, card.nome, 10); }
         catch (error) { if (page.isClosed()) throw error; erro = String(error.message || error).split("\n")[0].slice(0, 200); }
         const aulas = (results[i] || []).reduce((n, t) => n + t.aulas.length, 0);
-        if (!aulas && !erro) erro = "sem lista de aulas";
+        if (!aulas && !erro) erro = "sem lista de vídeos";
         else if (aulas) erro = shortfall(results[i]);
         log(`[${++done}/${chosen.length}] ${card.nome}: ${aulas ? `${aulas} aulas${erro ? ` (${erro})` : ""}` : erro}`);
         emit({ tipo: "trilha", atual: done, total: chosen.length, nome: card.nome, aulas, erro });
@@ -2260,7 +2260,7 @@ function parseCli(argv) {
     },
   });
   if (values.help) return { help: true };
-  if (positionals.length !== 1) throw new Error("Informe a URL da aula (uma só).");
+  if (positionals.length !== 1) throw new Error("Informe a URL do vídeo (uma só).");
   const number = (name, fallback) => {
     if (values[name] === undefined) return fallback;
     const n = Number(values[name]);

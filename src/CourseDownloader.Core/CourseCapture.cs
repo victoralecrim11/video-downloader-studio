@@ -36,23 +36,23 @@ public sealed record CaptureEvent(string Kind, int Current = 0, int Total = 0, s
         "midias" => MediaDetection.Found(Items.Count),
         "pronto" => MediaDetection.Ready(Current, Total),
         "fechado" => "O navegador foi fechado. Você ainda pode adicionar os vídeos da lista.",
-        "login" => "Procurando as aulas do curso. Se a plataforma pedir login, entre na janela do navegador.",
+        "login" => "Procurando os vídeos do curso. Se a plataforma pedir login, entre na janela do navegador.",
         "espera" => $"A plataforma pediu {Title}: resolva na janela do navegador. A leitura continua sozinha.",
         "permissao" => $"Procurando seu login no {Title} já aberto. Se ele perguntar \"Permitir a depuração remota?\" (Allow remote debugging?), clique em Permitir (Allow).",
         "navegador" => Ok ? $"Usando o {Title} que já estava aberto, " + (ExistingTab ? "na sua aba do curso. Não use nem feche essa aba até o fim; depois ela volta para a página em que estava. Outras duas abas abrem em segundo plano para acelerar e fecham sozinhas."
                 : NewWindow ? "numa janela nova, porque há outra captura em andamento. Não feche essa janela até o fim. Outras duas abas abrem em segundo plano para acelerar e fecham sozinhas."
                 : "numa aba nova, porque não havia aba da plataforma aberta. Não feche essa aba até o fim. Outras duas abrem em segundo plano para acelerar e fecham sozinhas.")
             : $"Não deu para usar o navegador já aberto: {Error}. Abrindo uma janela própria.",
-        "modulo" when Modules > 1 => $"{Modules} módulos encontrados, com {Total} aulas.",
-        "modulo" when Title.Length == 0 => $"{Total} aulas encontradas.",
-        "modulo" => $"Módulo {Current}: {Title} ({Total} aulas).",
-        "trilhas" => Total == 1 ? "Lendo as aulas..." : $"Lendo as aulas de {Total} cursos ou trilhas...",
-        "trilha" => $"[{Current}/{Total}] {Title}: " + (Ok ? "aulas lidas" + (Error.Length > 0 ? " (" + Error + ")" : "") : Error),
-        "lista" when Modules > 1 => $"{Total} aulas em {Modules} módulos encontradas em {Title}.",
-        "lista" => $"{Total} aulas encontradas em {Title}.",
-        "inicio" => $"Capturando {Total} aulas...",
+        "modulo" when Modules > 1 => $"{Modules} módulos encontrados, com {Total} vídeos.",
+        "modulo" when Title.Length == 0 => $"{Total} vídeos encontrados.",
+        "modulo" => $"Módulo {Current}: {Title} ({Total} vídeos).",
+        "trilhas" => Total == 1 ? "Lendo os vídeos..." : $"Lendo os vídeos de {Total} cursos ou trilhas...",
+        "trilha" => $"[{Current}/{Total}] {Title}: " + (Ok ? "vídeos lidos" + (Error.Length > 0 ? " (" + Error + ")" : "") : Error),
+        "lista" when Modules > 1 => $"{Total} vídeos em {Modules} módulos encontrados em {Title}.",
+        "lista" => $"{Total} vídeos encontrados em {Title}.",
+        "inicio" => $"Capturando {Total} vídeos...",
         "aula" => $"[{Current}/{Total}] {Title}: " + (Ok ? "link capturado" : "sem link (" + Error + ")"),
-        "fim" => $"{Current} de {Total} aulas com link.",
+        "fim" => $"{Current} de {Total} vídeos com link.",
         _ => Kind
     };
 }
@@ -88,16 +88,16 @@ public sealed record CaptureResult(CourseManifest Manifest, int Captured, int To
     {
         var modules = filled.Select(a => a.Modulo?.Trim()).Where(m => !string.IsNullOrEmpty(m)).Distinct().Count();
         if (matched == 0) return Manifest.Aulas.All(a => string.IsNullOrWhiteSpace(a.Modulo))
-            ? $"O site mostrou {Manifest.Aulas.Count} aulas de {Manifest.Curso}, mas sem divisão em módulos. A tabela não mudou."
-            : $"Nenhuma aula da tabela tem o mesmo título das aulas de {Manifest.Curso}. Confira se é o mesmo curso; a tabela não mudou.";
-        return $"Módulo preenchido em {matched} de {filled.Count} aulas ({modules} {(modules == 1 ? "módulo" : "módulos")}). Nenhum vídeo foi baixado nem movido.";
+            ? $"O site mostrou {Manifest.Aulas.Count} vídeos de {Manifest.Curso}, mas sem divisão em módulos. A tabela não mudou."
+            : $"Nenhum vídeo da tabela tem o mesmo título dos vídeos de {Manifest.Curso}. Confira se é o mesmo curso; a tabela não mudou.";
+        return $"Módulo preenchido em {matched} de {filled.Count} vídeos ({modules} {(modules == 1 ? "módulo" : "módulos")}). Nenhum vídeo foi baixado nem movido.";
     }
 
     public string Summary
     {
         get
         {
-            var text = (Stopped ? "Captura parada antes do fim: " : "") + $"{Captured} de {Total} aulas capturadas de {Manifest.Curso}.";
+            var text = (Stopped ? "Captura parada antes do fim: " : "") + $"{Captured} de {Total} vídeos capturados de {Manifest.Curso}.";
             var modules = Manifest.Aulas.Select(a => a.Modulo).Where(n => !string.IsNullOrWhiteSpace(n)).Distinct().Count();
             text += modules > 1 ? $" {modules} módulos reconhecidos." : " O site não mostrou divisão em módulos.";
             if (Missing.Count > 0) text += " Sem link: " + string.Join(", ", Missing.Select(n => n.ToString("D3"))) + ".";
@@ -132,8 +132,8 @@ public static class CourseCapture
     public const int MinimumNodeMajor = 20;
     public const string NumberModulesLabel = "Numerar os módulos (01 - , 02 - ...)";
     public const string NumberModulesTip = "Ex.: \"01 - Fundamentos de Microsserviços\", \"02 - Comunicação entre microsserviços\". Assim os módulos ficam na ordem do curso, na tabela e nas pastas. Para baixar em subpastas, marque a opção na Biblioteca.";
-    public const string ListOnlyLabel = "Só buscar os módulos das aulas que já estão na tabela";
-    public const string ListOnlyTip = "Lê a lista do curso e preenche a coluna Módulo da aula. Não captura links, não baixa e não move nada. Serve para um curso que você já baixou.";
+    public const string ListOnlyLabel = "Só buscar os módulos dos vídeos que já estão na tabela";
+    public const string ListOnlyTip = "Lê a lista do curso e preenche a coluna Módulo do vídeo. Não captura links, não baixa e não move nada. Serve para um curso que você já baixou.";
     public const string OpenBrowserLabel = "Usar o Chrome ou o Edge já aberto, com o meu login";
     public const string OpenBrowserTip = "O Studio procura um Chrome ou Edge aberto com a depuração remota ativada e captura na aba do curso que já estiver aberta (sem nenhuma, abre uma nova), sem novo login. O navegador pede sua permissão a cada captura. Capturas em janelas diferentes do Studio rodam ao mesmo tempo, cada uma na sua aba. Se não encontrar, abre a janela própria do Studio.";
     public const string OpenBrowserSetup = "Ative uma vez: cole este endereço na barra do navegador e marque \"Allow remote debugging for this browser instance\". Permita só capturas que você iniciou.";
@@ -449,7 +449,7 @@ public static class CourseCapture
     public static async Task<CaptureResult> RunAsync(CaptureOptions options, Version appVersion, bool removeDuplicateUrls,
         IProgress<string> log, IProgress<CaptureEvent> events, CancellationToken token, Task<string>? choice = null)
     {
-        if (!IsValidUrl(options.Url, out _)) throw new FormatException("Cole o endereço (https://...) do curso ou de uma aula.");
+        if (!IsValidUrl(options.Url, out _)) throw new FormatException("Cole o endereço (https://...) do curso ou de um vídeo.");
         var node = await FindSupportedNodeAsync(NodeCandidates(), token);
         var folder = await PrepareAsync(appVersion, log, token);
         var captures = Path.Combine(RootPath, "capturas");
@@ -493,12 +493,12 @@ public static class CourseCapture
                 throw new IOException(process.ExitCode switch
                 {
                     3 when options.Automatic => MediaDetection.NoList,
-                    4 when options.Automatic => "Nenhum vídeo para adicionar: as aulas não mostraram vídeo (sem acesso, protegido por DRM ou player não reconhecido). Tente a captura manual.",
+                    4 when options.Automatic => "Nenhum vídeo para adicionar: as páginas não mostraram vídeo (sem acesso, protegido por DRM ou player não reconhecido). Tente a captura manual.",
                     4 when options.Detect => "Nenhum dos vídeos marcados pode ser baixado.",
                     5 when options.Detect => "O navegador foi fechado antes de aparecer um vídeo.",
-                    3 when options.Catalog => "Não encontrei a lista de aulas nesta página. Use o endereço da página do curso que mostra os módulos e as aulas. Se o site só mostra a lista depois do login, entre na janela do navegador que abre durante a leitura. Se usou o filtro, confira o nome.",
-                    3 => "A lista de aulas não apareceu. Use o endereço da página do curso (a que mostra os módulos) ou de uma aula com a lista visível.",
-                    4 => "Nenhuma aula teve link capturado (sem acesso, vídeo protegido por DRM ou player não reconhecido).",
+                    3 when options.Catalog => "Não encontrei a lista de vídeos nesta página. Use o endereço da página do curso que mostra os módulos e os vídeos. Se o site só mostra a lista depois do login, entre na janela do navegador que abre durante a leitura. Se usou o filtro, confira o nome.",
+                    3 => "A lista de vídeos não apareceu. Use o endereço da página do curso (a que mostra os módulos) ou de um vídeo com a lista visível.",
+                    4 => "Nenhum vídeo teve link capturado (sem acesso, vídeo protegido por DRM ou player não reconhecido).",
                     _ => FailureMessage(process.ExitCode, failure, lines)
                 });
             }

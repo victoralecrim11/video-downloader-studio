@@ -366,7 +366,7 @@ test("ponta a ponta: lista de botões, player em outra origem que exige o Refere
   // Com várias abas, a ordem de chegada varia; a contagem segue o que já terminou.
   assert.deepEqual(events.slice(2, 4).map((e) => e.atual), [1, 2]);
   const [locked, opened] = events.slice(2, 4).sort((a, b) => a.ordem - b.ordem);
-  assert.deepEqual({ ...locked, atual: 0 }, { tipo: "aula", atual: 0, total: 2, ordem: 3, titulo: "Aula bloqueada", ok: false, erro: "aula bloqueada (sem acesso)", aviso: "" });
+  assert.deepEqual({ ...locked, atual: 0 }, { tipo: "aula", atual: 0, total: 2, ordem: 3, titulo: "Aula bloqueada", ok: false, erro: "vídeo bloqueado (sem acesso)", aviso: "" });
   assert.equal(opened.ok, true);
   assert.deepEqual([events[4].ok, events[4].total, events[4].semLink, events[4].arquivo], [1, 2, [3], path.join(tmp, "eventos.json")]);
   assert.ok(!JSON.parse(fs.readFileSync(path.join(tmp, "eventos.json"), "utf8")).aulas[0].modulo);
@@ -731,7 +731,7 @@ test("ponta a ponta: PDF, documentos e aulas de texto ficam de fora, sem virar f
   const events = lines.filter((l) => l.startsWith(cs.EVENT_PREFIX)).map((l) => JSON.parse(l.slice(cs.EVENT_PREFIX.length)));
   const end = events.find((e) => e.tipo === "fim");
   assert.deepEqual([end.ok, end.total, end.semLink], [2, 3, [5]], lines.join("\n"));
-  for (const n of [2, 3, 4]) assert.deepEqual(events.filter((e) => e.tipo === "aula" && e.ordem === n).map((e) => e.erro), ["aula sem vídeo (texto ou documento), ignorada"]);
+  for (const n of [2, 3, 4]) assert.deepEqual(events.filter((e) => e.tipo === "aula" && e.ordem === n).map((e) => e.erro), ["item sem vídeo (texto ou documento), ignorado"]);
 });
 
 test("repeatedMedia: aulas diferentes com o mesmo vídeo", () => {

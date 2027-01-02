@@ -110,7 +110,7 @@ public partial class CaptureWindow : Window
     private async void StartClick(object sender, RoutedEventArgs e)
     {
         if (running != null) return;
-        if (!CourseCapture.IsValidUrl(Url.Text, out _)) { Message.Text = "Cole o endereço (https://...) do curso ou de uma aula."; return; }
+        if (!CourseCapture.IsValidUrl(Url.Text, out _)) { Message.Text = "Cole o endereço (https://...) do curso ou de um vídeo."; return; }
         try { ExistingVideos.NormalizeRoot(Destination.Text); }
         catch (Exception ex) when (ex is FormatException or ArgumentException or IOException or NotSupportedException) { Message.Text = ex.Message; Destination.Focus(); return; }
         running = new CancellationTokenSource();

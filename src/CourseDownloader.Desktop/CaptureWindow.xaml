@@ -4,14 +4,14 @@
     <!-- Em tela baixa os campos rolam; andamento, registro e botões continuam sempre à vista. -->
     <ScrollViewer x:Name="HeaderScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
     <StackPanel>
-      <TextBlock Foreground="{DynamicResource StudioText}" TextWrapping="Wrap" Text="Cole o endereço da página do curso ou de uma aula. O Studio captura o link de vídeo e o módulo de cada aula e coloca todas na tabela, prontas para baixar. O JSON do curso fica salvo na pasta de destino."/>
+      <TextBlock Foreground="{DynamicResource StudioText}" TextWrapping="Wrap" Text="Cole o endereço da página do curso ou de um vídeo. O Studio captura o link e o módulo de cada vídeo e coloca todos na tabela, prontos para baixar. O JSON do curso fica salvo na pasta de destino."/>
       <TextBlock Foreground="{DynamicResource StudioText}" TextWrapping="Wrap" Margin="0,5,0,0" FontSize="12" Text="Se o navegador pedir login, entre: a captura volta para o curso e começa sozinha. Use só em cursos que você tem direito de acessar."/>
-      <TextBlock Foreground="{DynamicResource StudioText}" Text="Endereço do curso ou da aula" FontWeight="SemiBold" Margin="0,10,0,3"/>
-      <TextBox x:Name="Url" Background="{DynamicResource StudioSurface}" Foreground="{DynamicResource StudioText}" BorderBrush="{DynamicResource StudioBorder}" Padding="6" AutomationProperties.Name="Endereço do curso ou da aula" ToolTip="https://... (página do curso ou de uma aula)"/>
+      <TextBlock Foreground="{DynamicResource StudioText}" Text="Endereço do curso ou do vídeo" FontWeight="SemiBold" Margin="0,10,0,3"/>
+      <TextBox x:Name="Url" Background="{DynamicResource StudioSurface}" Foreground="{DynamicResource StudioText}" BorderBrush="{DynamicResource StudioBorder}" Padding="6" AutomationProperties.Name="Endereço do curso ou do vídeo" ToolTip="https://... (página do curso ou de um vídeo)"/>
       <DockPanel Margin="0,8,0,0">
         <TextBlock DockPanel.Dock="Left" Foreground="{DynamicResource StudioText}" Text="Pasta de destino" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,8,0"/>
         <Button x:Name="BrowseDestination" DockPanel.Dock="Right" Content="Procurar..." Click="BrowseClick" Padding="10,4" Margin="8,0,0,0" AutomationProperties.Name="Procurar pasta de destino"/>
-        <TextBox x:Name="Destination" Background="{DynamicResource StudioSurface}" Foreground="{DynamicResource StudioText}" BorderBrush="{DynamicResource StudioBorder}" Padding="6,4" AutomationProperties.Name="Pasta de destino" ToolTip="Onde ficam os vídeos e o JSON do curso. É a mesma Pasta de destino da Biblioteca: se você mudar aqui, muda lá quando as aulas entrarem na tabela."/>
+        <TextBox x:Name="Destination" Background="{DynamicResource StudioSurface}" Foreground="{DynamicResource StudioText}" BorderBrush="{DynamicResource StudioBorder}" Padding="6,4" AutomationProperties.Name="Pasta de destino" ToolTip="Onde ficam os vídeos e o JSON do curso. É a mesma Pasta de destino da Biblioteca: se você mudar aqui, muda lá quando os vídeos entrarem na tabela."/>
       </DockPanel>
       <CheckBox x:Name="DirectDestination" Foreground="{DynamicResource StudioText}" Content="Pasta escolhida já é a pasta do curso" Margin="0,8,0,0" ToolTip="Marcado: tudo fica direto na pasta escolhida. Desmarcado: o Studio cria dentro dela uma pasta com o nome do curso."/>
       <WrapPanel Margin="0,8,0,0">

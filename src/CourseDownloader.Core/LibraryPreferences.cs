@@ -9,7 +9,7 @@ public sealed record LibraryDestination(string Path,bool Direct,string? Course,b
 public static class LibraryPreferences
 {
     public const string ModuleFoldersLabel="Separar os downloads em subpastas por módulo";
-    public const string ModuleFoldersTip="Desmarcado (padrão): as aulas ficam soltas na pasta do curso. Marcado: uma subpasta por módulo. O módulo de cada aula continua na tabela, no JSON e no MP4 único por módulo. Mudar aqui não move nem baixa de novo o que já existe.";
+    public const string ModuleFoldersTip="Desmarcado (padrão): os vídeos ficam soltos na pasta do curso. Marcado: uma subpasta por módulo. O módulo de cada vídeo continua na tabela, no JSON e no MP4 único por módulo. Mudar aqui não move nem baixa de novo o que já existe.";
     /// <summary>A escolha guardada; na primeira abertura depois de atualizar, segue o que a tabela antiga fazia (módulo preenchido = subpasta).</summary>
     public static bool UseModuleFolders(LibraryDestination? saved,SavedTable? table)=>saved?.ModuleFolders??
         (table!=null&&(!string.IsNullOrWhiteSpace(table.Modulo)||table.Rows.Any(r=>!string.IsNullOrWhiteSpace(r.Lesson.Modulo))));

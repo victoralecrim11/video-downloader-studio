@@ -27,7 +27,7 @@ public partial class PasteWindow : Window
         {
             Result = CourseManifest.FromText(Input.Text, course, removeDuplicateUrls);
             Preview.ItemsSource = Result.Aulas;
-            Message.Text = $"{Result.Aulas.Count} aulas válidas{CourseManifestText.DuplicatesRemoved(Result)}. A sequência das linhas define a ordem.";
+            Message.Text = $"{Result.Aulas.Count} vídeos válidos{CourseManifestText.DuplicatesRemoved(Result)}. A sequência das linhas define a ordem.";
             ImportButton.IsEnabled = true;
         }
         catch (FormatException ex)

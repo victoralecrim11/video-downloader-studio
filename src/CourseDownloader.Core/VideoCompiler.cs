@@ -15,7 +15,7 @@ public static class VideoCompiler
     {
         if (mode == CompilationMode.Separate) return [];
         if (inputs.Count == 0 || inputs.Select(i => i.Lesson.Ordem).Distinct().Count() != inputs.Count)
-            throw new FormatException("Informe aulas com ordens únicas.");
+            throw new FormatException("Informe vídeos com ordens únicas.");
         var folder = Path.Combine(manifest.CourseDirectory(root, direct), ".compilados");
         var ordered = inputs.OrderBy(i => i.Lesson.Ordem).ToList();
         if (mode == CompilationMode.WholeCourse)
@@ -31,9 +31,9 @@ public static class VideoCompiler
     private static string Unnumbered(string module) => System.Text.RegularExpressions.Regex.Replace(module, @"^\d{1,2}\s*[-.)_]\s*(?=\S)", "");
 
     public const string FetchModulesLabel = "Buscar no site do curso";
-    public const string FetchModulesTip = "Lê a lista do curso no navegador e preenche o módulo de cada aula, sem baixar nem capturar os vídeos de novo.";
-    public const string ModulesPrompt = "A lista não diz a que módulo cada aula pertence. Clique em Buscar no site do curso para o Studio preencher sozinho. Ou selecione as aulas de um módulo (clique na primeira e Shift+clique na última), clique em Atribuir à seleção e repita para os outros. Serve só para gerar os MP4 por módulo: nenhum arquivo muda de pasta.";
-    public const string ModulesMissing = "Nenhuma aula da lista tem módulo. Informe os módulos para gerar um MP4 por módulo, ou escolha MP4 único do curso.";
+    public const string FetchModulesTip = "Lê a lista do curso no navegador e preenche o módulo de cada vídeo, sem baixar nem capturar nada de novo.";
+    public const string ModulesPrompt = "A lista não diz a que módulo cada vídeo pertence. Clique em Buscar no site do curso para o Studio preencher sozinho. Ou selecione os vídeos de um módulo (clique no primeiro e Shift+clique no último), clique em Atribuir à seleção e repita para os outros. Serve só para gerar os MP4 por módulo: nenhum arquivo muda de pasta.";
+    public const string ModulesMissing = "Nenhum vídeo da lista tem módulo. Informe os módulos para gerar um MP4 por módulo, ou escolha MP4 único do curso.";
 
     /// <summary>Sem nenhum módulo na lista, "por módulo" juntaria o curso inteiro num MP4: é preciso perguntar antes.</summary>
     public static bool NeedsModules(CourseManifest manifest, CompilationMode mode) =>
@@ -44,7 +44,7 @@ public static class VideoCompiler
     {
         if (mode != CompilationMode.PerModule) return "1 MP4 do curso inteiro";
         var groups = manifest.Aulas.OrderBy(a => a.Ordem).GroupBy(a => manifest.CompilationModule(a) ?? "Sem módulo")
-            .Select(g => $"{Unnumbered(g.Key)} ({g.Count()} {(g.Count() == 1 ? "aula" : "aulas")})").ToList();
+            .Select(g => $"{Unnumbered(g.Key)} ({g.Count()} {(g.Count() == 1 ? "vídeo" : "vídeos")})").ToList();
         return $"{groups.Count} MP4, um por módulo: " + string.Join(", ", groups.Take(12)) + (groups.Count > 12 ? $" e mais {groups.Count - 12}" : "");
     }
 
@@ -129,7 +129,7 @@ public static class VideoCompiler
         var probes = await ForEachLessonAsync(job, async path =>
         {
             var found = await StreamInfo.ProbeFileAsync(ffmpeg, path, token);
-            progress?.Report(new($"Analisando aulas: {Interlocked.Increment(ref analysed)}/{job.Inputs.Count}..."));
+            progress?.Report(new($"Analisando vídeos: {Interlocked.Increment(ref analysed)}/{job.Inputs.Count}..."));
             return (Path: path, Found: found);
         }, token);
         foreach (var (path, found) in probes)
@@ -184,8 +184,8 @@ public static class VideoCompiler
             await EachAsync(Enumerable.Range(0, files.Length).Where(i => plan.Convert[i] || !plan.SameAudio), converter?.Parallel ?? 1, async (i, stop) =>
             {
                 var title = job.Inputs[i].Lesson.Titulo;
-                tracker.Start(i, plan.Convert[i] ? $"Convertendo aula {Interlocked.Increment(ref converted)}/{converting} de formato diferente — {title}"
-                    : $"Ajustando o áudio da aula {i + 1}/{files.Length} — {title}", plan.Seconds[i]);
+                tracker.Start(i, plan.Convert[i] ? $"Convertendo vídeo {Interlocked.Increment(ref converted)}/{converting} de formato diferente — {title}"
+                    : $"Ajustando o áudio do vídeo {i + 1}/{files.Length} — {title}", plan.Seconds[i]);
                 var video = Path.Combine(work, $"{i:D6}-video.mp4");
                 string[] sound = plan.SameAudio ? ["-map", "0:a:0", "-c:a", "copy"] : ["-an"];
                 string[] scale = ["-video_track_timescale", plan.VideoScale.ToString(System.Globalization.CultureInfo.InvariantCulture)];
@@ -223,7 +223,7 @@ public static class VideoCompiler
         // Normalize each input to a consistent video/audio layout, including silent inputs.
         await EachAsync(Enumerable.Range(0, files.Length), converter.Parallel, async (i, stop) =>
         {
-            tracker.Start(i, $"Preparando aula {i + 1}/{files.Length} — {job.Inputs[i].Lesson.Titulo}", seconds[i]);
+            tracker.Start(i, $"Preparando vídeo {i + 1}/{files.Length} — {job.Inputs[i].Lesson.Titulo}", seconds[i]);
             var source = Path.GetFullPath(job.Inputs[i].Path);
             // Encode video first, without an audio stream. Its actual normalized
             // duration is the authority, even if the original audio is shorter/longer.
@@ -259,7 +259,7 @@ public static class VideoCompiler
         IProgress<CompilationProgress>? progress)
     {
         var tracker = new CompilationTracker(progress, [files.Sum(f => new FileInfo(f).Length)]);
-        tracker.Start(0, files.Count == 1 ? "Gravando o compilado..." : $"Unindo {files.Count} aulas...", 0);
+        tracker.Start(0, files.Count == 1 ? "Gravando o compilado..." : $"Unindo {files.Count} vídeos...", 0);
         if (await Mp4Joiner.TryJoinAsync(files, partial, token, tracker.Bytes)) return;
         // Formato que o Studio não emenda sozinho (sem áudio, fragmentado...): o FFmpeg junta quadro a quadro.
         var list = Path.Combine(work,"concat.txt");

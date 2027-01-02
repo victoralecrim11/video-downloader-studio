@@ -49,7 +49,7 @@ public static class CourseJson
             return $" JSON salvo em {Save(manifest(), root(), direct)}.";
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException or ArgumentException or NotSupportedException)
-        { return $" As aulas estão na tabela, mas o JSON não foi salvo: {ex.Message} Use Exportar JSON."; }
+        { return $" Os vídeos estão na tabela, mas o JSON não foi salvo: {ex.Message} Use Exportar JSON."; }
     }
 
     private static int SavedLessons(CourseManifest manifest, string root, bool direct)
