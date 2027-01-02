@@ -1433,3 +1433,61 @@ test("ponta a ponta: detecção automática percorre as aulas e grava só as esc
   assert.deepEqual(saved.aulas.map((a) => a.modulo), ["Começo", "Fim"]);
   assert.ok(saved.aulas.every((a) => a.url.includes("/360/") && a.cabecalhos.Referer));
 });
+
+test("ponta a ponta: a detecção automática não recomeça no fim, dá play sem o mouse e, parada, mantém o que achou", { skip: !hasPlaywright() && "playwright-core não instalado" }, async (t) => {
+  // A aula 3 recebe o vídeo da 1 na primeira vez; a 4 só pede o vídeo depois do play; a 5 nunca mostra o dela; no endereço /lento, a 3 em diante não responde.
+  const names = ["Um", "Dois", "Três", "Quatro", "Cinco", "Seis"], asked = {}, visits = [], trusted = [];
+  const site = await listen((req, res) => {
+    const url = new URL(req.url, "http://x"), [, course, , number] = url.pathname.split("/"), n = +number;
+    if (url.pathname === "/play") { trusted.push(url.searchParams.get("t")); return res.end(); }
+    res.setHeader("Content-Type", n ? "text/html; charset=utf-8" : "application/vnd.apple.mpegurl");
+    if (!n) return res.end(url.pathname.endsWith("master.m3u8") ? MASTER : VOD);
+    if (course === "lento" && n >= 3) return undefined;
+    const key = `${course}${n}`;
+    asked[key] = (asked[key] || 0) + 1;
+    if (course === "curso") visits.push(n);
+    const load = `fetch("/v${n === 3 && asked[key] === 1 ? 1 : n}/master.m3u8")`;
+    return res.end(`<!doctype html><title>${names[n - 1]} | Violão | Escola</title><main><h1>${names[n - 1]}</h1><video width="640" height="360"></video>${n === 4 ? '<button aria-label="Play">Assistir</button>' : ""}
+      <script>${n === 5 ? "" : n === 4 ? `document.querySelector("button").onclick = (e) => { fetch("/play?t=" + e.isTrusted); ${load}; };` : load}</script></main>
+      <aside>${names.map((l, i) => `<a href="/${course}/aula/${i + 1}"><span>Aula ${l}</span><span>00:0${i + 1}:00</span></a>`).join("")}</aside>`);
+  });
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "recomeco-"));
+  t.after(() => { site.closeAllConnections(); site.close(); fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 }); });
+  const start = (name, course, ...more) => {
+    const out = path.join(tmp, name + ".json"), events = [];
+    const args = [path.join(__dirname, "course-scraper.js"), `http://127.0.0.1:${site.address().port}/${course}/aula/1`, "--detectar", "--headless", "--eventos", "--parar-pela-entrada", "--tempo", "5", "--saida", out, "--perfil", path.join(tmp, name), ...more];
+    if (chromium) args.push("--navegador", "chromium", "--executavel", chromium);
+    const child = spawn(process.execPath, args);
+    t.after(() => child.kill());
+    let text = "";
+    child.stdout.setEncoding("utf8").on("data", (d) => {
+      const lines = (text += d).split("\n"); text = lines.pop();
+      for (const l of lines) if (l.startsWith(cs.EVENT_PREFIX)) events.push(JSON.parse(l.slice(cs.EVENT_PREFIX.length)));
+    });
+    return { child, events, exit: new Promise((r) => child.on("exit", r)), titles: () => JSON.parse(fs.readFileSync(out, "utf8")).aulas.map((a) => [a.titulo, new URL(a.url).pathname]), items: () => events.filter((e) => e.tipo === "midias").at(-1)?.itens || [] };
+  };
+  const wait = async (check) => { for (let i = 0; i < 300 && !check(); i++) await new Promise((r) => setTimeout(r, 200)); assert.ok(check(), "tempo esgotado"); };
+  const full = start("tudo", "curso", "--automatico", "--abas", "1"), slow = start("parada", "lento", "--automatico", "--abas", "1"), manual = start("manual", "lento");
+
+  // Parar: os vídeos já achados continuam valendo, com o navegador já fechado.
+  await wait(() => slow.items().length === 2 && manual.items().length === 1);
+  slow.child.stdin.write("parar\n"); manual.child.stdin.write("parar\n");
+  await wait(() => [slow, manual].every((r) => r.events.some((e) => e.tipo === "parado")));
+  assert.deepEqual([slow, manual].map((r) => r.events.find((e) => e.tipo === "parado").ok), [2, 1]);
+  await new Promise((r) => setTimeout(r, 1500)); // nada muda depois de parar
+  assert.ok([slow, manual].every((r) => r.events.at(-1).tipo === "parado" && r.child.exitCode === null));
+  slow.child.stdin.write("usar 1,2\n"); manual.child.stdin.write("usar 1\n");
+  assert.deepEqual([await slow.exit, await manual.exit], [0, 0]);
+  assert.deepEqual(slow.titles(), [["Aula Um", "/v1/master.m3u8"], ["Aula Dois", "/v2/master.m3u8"]]);
+  assert.equal(manual.titles().length, 1);
+
+  await wait(() => full.events.some((e) => e.tipo === "pronto"));
+  const ended = full.events.findIndex((e) => e.tipo === "aula" && e.atual === 6);
+  assert.deepEqual(full.events.slice(ended).map((e) => e.tipo).filter((k) => k === "aula"), ["aula"]); // a última aula é a última
+  assert.equal(visits.at(-1), 6);
+  assert.equal(visits.filter((n) => n === 2).length, 1); // só volta à aula em dúvida
+  assert.deepEqual([...new Set(trusted)], ["false"]); // clique de mouse traria o navegador para a frente do Studio
+  full.child.stdin.write("usar 1,2,3,4,6\n");
+  assert.equal(await full.exit, 0);
+  assert.deepEqual(full.titles().map(([, file]) => file), [1, 2, 3, 4, 6].map((n) => `/v${n}/master.m3u8`));
+});

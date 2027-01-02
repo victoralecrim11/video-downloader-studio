@@ -35,6 +35,7 @@ public sealed record CaptureEvent(string Kind, int Current = 0, int Total = 0, s
         "lendo" => MediaDetection.ReadingModules,
         "midias" => MediaDetection.Found(Items.Count),
         "pronto" => MediaDetection.Ready(Current, Total),
+        "parado" => MediaDetection.Stopped(Current),
         "fechado" => "O navegador foi fechado. Você ainda pode adicionar os vídeos da lista.",
         "login" => "Procurando os vídeos do curso. Se a plataforma pedir login, entre na janela do navegador.",
         "espera" => $"A plataforma pediu {Title}: resolva na janela do navegador. A leitura continua sozinha.",
@@ -200,6 +201,7 @@ public static class CourseCapture
                     Expires = DateTimeOffset.TryParse(Str("expira"), System.Globalization.CultureInfo.InvariantCulture,
                         System.Globalization.DateTimeStyles.AssumeUniversal, out var at) ? at : null },
                 "pronto" => new(kind, Int("ok"), Int("total")),
+                "parado" => new(kind, Int("ok")),
                 "erro" => new(kind, Error: Str("motivo")) { Detail = Str("detalhe") },
                 "detectando" or "lendo" or "fechado" => new(kind),
                 "midias" => new(kind) { Items = root.TryGetProperty("itens", out var items) && items.ValueKind == JsonValueKind.Array
@@ -447,7 +449,7 @@ public static class CourseCapture
     /// <summary>Ao parar pelo <paramref name="token"/>, devolve as aulas que já tinham link (<see cref="CaptureResult.Stopped"/>) ou, sem nenhuma, cancela.</summary>
     /// <param name="choice">Com <see cref="CaptureOptions.Detect"/>: a linha de <see cref="MediaDetection.Choice"/>, quando os vídeos forem escolhidos.</param>
     public static async Task<CaptureResult> RunAsync(CaptureOptions options, Version appVersion, bool removeDuplicateUrls,
-        IProgress<string> log, IProgress<CaptureEvent> events, CancellationToken token, Task<string>? choice = null)
+        IProgress<string> log, IProgress<CaptureEvent> events, CancellationToken token, Task<string>? choice = null, Task? stop = null)
     {
         if (!IsValidUrl(options.Url, out _)) throw new FormatException("Cole o endereço (https://...) do curso ou de um vídeo.");
         var node = await FindSupportedNodeAsync(NodeCandidates(), token);
@@ -477,7 +479,7 @@ public static class CourseCapture
             process.Start();
             process.BeginOutputReadLine();
             process.BeginErrorReadLine();
-            if (choice != null) _ = SendAsync(process, choice, token);
+            if (choice != null) _ = SendAsync(process, choice, stop, token);
             try { await process.WaitForExitAsync(token); }
             catch (OperationCanceledException)
             {
@@ -532,9 +534,15 @@ public static class CourseCapture
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } // o registro não pode esconder o motivo
     }
 
-    private static async Task SendAsync(Process process, Task<string> choice, CancellationToken token)
+    /// <summary>Envia a escolha dos vídeos. <paramref name="stop"/> antes dela só encerra a procura: o capturador guarda os links e continua esperando.</summary>
+    private static async Task SendAsync(Process process, Task<string> choice, Task? stop, CancellationToken token)
     {
-        try { await process.StandardInput.WriteLineAsync((await choice.WaitAsync(token)).AsMemory(), token); await process.StandardInput.FlushAsync(token); }
+        async Task Send(string line) { await process.StandardInput.WriteLineAsync(line.AsMemory(), token); await process.StandardInput.FlushAsync(token); }
+        try
+        {
+            if (stop != null && await Task.WhenAny(choice, stop).WaitAsync(token) == stop) await Send("parar");
+            await Send(await choice.WaitAsync(token));
+        }
         catch (Exception ex) when (ex is OperationCanceledException or IOException or InvalidOperationException) { } // parado ou já terminou: quem espera o processo avisa
     }
 

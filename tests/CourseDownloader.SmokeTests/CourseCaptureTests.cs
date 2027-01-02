@@ -85,6 +85,46 @@ internal static class CourseCaptureTests
         finally { Environment.SetEnvironmentVariable(CourseCapture.DirectoryOverride, previous); Directory.Delete(folder, true); }
     }
 
+    // Parar a detecção não encerra o capturador: ele guarda os links e espera a escolha.
+    private static void StoppedDetectionKeepsVideos(Action<bool, string> check)
+    {
+        var folder = Directory.CreateTempSubdirectory("stopped-detection-").FullName;
+        var previous = Environment.GetEnvironmentVariable(CourseCapture.DirectoryOverride);
+        try
+        {
+            Environment.SetEnvironmentVariable(CourseCapture.DirectoryOverride, folder);
+            Directory.CreateDirectory(Path.Combine(folder, "node_modules"));
+            foreach (var file in CourseCapture.Files) File.WriteAllText(Path.Combine(folder, file), "{}");
+            File.WriteAllText(Path.Combine(folder, "course-scraper.js"), """
+                const say = (e) => console.log("::studio::" + JSON.stringify(e)), args = process.argv, got = [];
+                say({ tipo: "midias", itens: [{ id: 1, titulo: "A", formato: "hls" }] });
+                require("readline").createInterface({ input: process.stdin }).on("line", (line) => {
+                  got.push(line);
+                  if (line === "parar") return say({ tipo: "parado", ok: 1 });
+                  require("fs").writeFileSync(args[args.indexOf("--saida") + 1], JSON.stringify({ curso: got.join("|"), aulas: [{ ordem: 1, titulo: "A", url: "https://x/a.m3u8" }] }));
+                  process.exit(0);
+                }).on("close", () => process.exit(130));
+                """);
+            CaptureResult Detect(DetectionRun run, Action<CaptureEvent> follow) => CourseCapture.RunAsync(new("https://x/a", Detect: true), new Version(1, 0), true, new Now<string>(_ => { }),
+                new Now<CaptureEvent>(e => { run.Follow(e); follow(e); }), run.Token, run.Choice, run.Stop).GetAwaiter().GetResult();
+            var stopped = new DetectionRun();
+            var kept = Detect(stopped, e => { if (e.Kind == "midias") stopped.RequestStop(1, DateTime.UtcNow); else if (e.Kind == "parado") stopped.Send("usar 1"); });
+            check(kept is { Stopped: false, Manifest: { Curso: "parar|usar 1", Aulas: [{ Titulo: "A" }] } } && stopped.Waiting, "Stopping a detection keeps the videos ready to be added");
+            var direct = new DetectionRun();
+            check(Detect(direct, e => { if (e.Kind == "midias") direct.Send("usar 1"); }).Manifest.Curso == "usar 1", "Adding without stopping sends only the choice");
+            var now = DateTime.UtcNow;
+            DetectionRun empty = new(), stuck = new();
+            empty.RequestStop(0, now); stuck.RequestStop(2, now); stuck.RequestStop(2, now.AddSeconds(1));
+            check(empty.Token.IsCancellationRequested && !stuck.Token.IsCancellationRequested && stuck.Stop.IsCompleted, "A double click on Stop does not throw the list away");
+            stuck.RequestStop(2, now.AddSeconds(6));
+            var done = new DetectionRun(); done.Follow(new("parado", 2), now); done.Follow(new("midias"), now.AddSeconds(1));
+            check(!done.CanDiscard(now.AddSeconds(1)) && done.CanDiscard(now.AddSeconds(3)), "The second click of a double click on Stop does not close the window");
+            check(stuck.Token.IsCancellationRequested, "A detection that does not answer can still be closed");
+            check(MediaDetection.Text(CourseCapture.ParseEvent("::studio::{\"tipo\":\"parado\",\"ok\":3}")!, true, 2).StartsWith("Detecção parada com 2 vídeos na lista.", StringComparison.Ordinal), "Stopped detection message counts the list");
+        }
+        finally { Environment.SetEnvironmentVariable(CourseCapture.DirectoryOverride, previous); Directory.Delete(folder, true); }
+    }
+
     // Reproduces a desktop PATH without NVM and multiple installed versions.
     private static void FindsNodeOutsideDesktopPath(Action<bool, string> check)
     {
@@ -193,6 +233,7 @@ internal static class CourseCaptureTests
     public static void Run(Action<bool, string> check)
     {
         DetectsVideos(check);
+        StoppedDetectionKeepsVideos(check);
         check(CourseCapture.IsValidUrl("https://app.rocketseat.com.br/curso/aula/x", out _) && !CourseCapture.IsValidUrl("file:///etc/passwd", out _) &&
               !CourseCapture.IsValidUrl("https://user:pw@x.com/a", out _) && !CourseCapture.IsValidUrl("   ", out _), "Capture accepts only http(s) lesson URLs");
         var numbered = CourseManifest.NumberModules([new(1, "a", "u1", Modulo: "Fundamentos"), new(2, "b", "u2", Modulo: "Fundamentos"),
