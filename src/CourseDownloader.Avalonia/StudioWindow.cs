@@ -373,14 +373,15 @@ public sealed partial class StudioWindow : Window
     private InboxItem? inboxMessage;
     private Button? inboxAccept,inboxRemove;
     private readonly TextBlock inboxStatus = new(){TextWrapping=Avalonia.Media.TextWrapping.Wrap};
-    private readonly TextBox batchTitles = new(){AcceptsReturn=true,Height=95,Watermark="Um título por linha"};
+    private readonly TextBox batchTitles = new(){AcceptsReturn=true,Height=104,Watermark=BatchEdit.TitlesExample};
+    private readonly TextBlock batchCount=new(){TextWrapping=Avalonia.Media.TextWrapping.Wrap,FontWeight=Avalonia.Media.FontWeight.SemiBold};
     private Button? distributeModules,importBatchTitles;
     private YouTubeImportPanel? youtubeImportPanel;
     private readonly TextBox groupPrefix = new(){Text="Módulo"};
     private readonly NumericUpDown groupStart = new(){Minimum=1,Maximum=9999,Value=1};
     private readonly NumericUpDown groupSize = new(){Minimum=1,Maximum=9999,Value=7};
-    private readonly CheckBox selectedOnly=new(){Content="Aplicar apenas aos vídeos selecionados"};
-    private readonly CheckBox renameLocal = new(){Content="Renomear/mover MP4 locais (sem sobrescrever)"};
+    private readonly CheckBox selectedOnly=new(){Content=BatchEdit.SelectedOnly};
+    private readonly CheckBox renameLocal = new(){Content=BatchEdit.RenameFiles};
     private readonly CheckBox removeDuplicateUrls=new(){Content="Remover links repetidos ao importar",IsChecked=true,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(8,0)};
     private bool RemoveDuplicates=>removeDuplicateUrls.IsChecked==true;
 
@@ -506,19 +507,24 @@ public sealed partial class StudioWindow : Window
         pasteSettings.PropertyChanged+=(_,e)=>{if(e.Property==Expander.IsExpandedProperty)ResizeLibrarySettings();};
         editSettings=Section("Editar vídeo selecionado",new StackPanel{Spacing=6,Children={Help("Selecione um vídeo na tabela para alterar seu título e módulo. Aplicar edição atualiza a lista sem renomear o MP4 local."),Pair(Labeled("Título",editTitle),Labeled("Módulo",editModule)),ActionButton("Aplicar edição",()=>RunSync(EditLesson))}},false);
         importBatchTitles=ActionButton("Importar TXT",ImportBatchTitles);
-        ToolTip.SetTip(importBatchTitles,"Importa e aplica imediatamente os títulos do TXT aos vídeos escolhidos, após validar a quantidade.");
-        distributeModules=ActionButton("Distribuir módulos",BatchModules);
+        ToolTip.SetTip(importBatchTitles,BatchEdit.ImportTip);
+        distributeModules=ActionButton("Distribuir módulos",()=>BatchModules(automatic:true));
         distributeModules.VerticalAlignment=VerticalAlignment.Bottom;
         distributeModules.HorizontalAlignment=HorizontalAlignment.Left;
         distributeModules.Margin=new Thickness(0);
         groupSize.MinHeight=38;
         ScrollViewer.SetVerticalScrollBarVisibility(batchTitles,Avalonia.Controls.Primitives.ScrollBarVisibility.Auto);
-        batchSettings=Section("Edição em lote e módulos",new StackPanel{Spacing=8,Children={
-            Help("Importar TXT aplica os títulos automaticamente, um por linha e na ordem dos vídeos. Para títulos colados no editor, use Aplicar títulos."),
-            Pair(Labeled("Um título por linha",batchTitles),new StackPanel{Spacing=5,Children={selectedOnly,renameLocal,new WrapPanel{Children={importBatchTitles,ActionButton("Aplicar títulos",()=>RunSync(BatchTitles))}}}}),
-            Pair(Labeled("Prefixo do módulo",groupPrefix),Labeled("Número inicial",groupStart)),
-            Pair(Labeled("Vídeos por módulo",groupSize),distributeModules)
+        batchTitles.PropertyChanged+=(_,e)=>{if(e.Property==TextBox.TextProperty)ShowBatchCount();};selectedOnly.IsCheckedChanged+=(_,_)=>ShowBatchCount();
+        rows.CollectionChanged+=(_,_)=>ShowBatchCount();ShowBatchCount();
+        var moduleFields=new Grid{ColumnDefinitions=new ColumnDefinitions("2*,*,*,Auto"),ColumnSpacing=10,Children={Labeled("Nome do módulo",groupPrefix),Labeled("Começar no número",groupStart),Labeled("Vídeos por módulo",groupSize),distributeModules}};
+        for(var i=0;i<moduleFields.Children.Count;i++)Grid.SetColumn(moduleFields.Children[i],i);
+        batchSettings=Section(BatchEdit.SectionTitle,new StackPanel{Spacing=8,Children={
+            Heading(BatchEdit.TitlesHeading),Help(BatchEdit.TitlesHelp),
+            Pair(Labeled(BatchEdit.TitlesLabel,batchTitles),new StackPanel{Spacing=5,Children={batchCount,selectedOnly,renameLocal,new WrapPanel{Children={ActionButton("Aplicar títulos",()=>RunSync(BatchTitles)),importBatchTitles}},Help(BatchEdit.ImportHelp)}}),
+            new Separator(),
+            Heading(BatchEdit.ModulesHeading),Help(BatchEdit.ModulesHelp),moduleFields
         }},false);
+        batchSettings.PropertyChanged+=(_,e)=>{if(e.Property==Expander.IsExpandedProperty)ResizeLibrarySettings();};
         settingsScroll=new ScrollViewer{MaxHeight=260,VerticalAlignment=VerticalAlignment.Top,HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,VerticalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
             Content=new StackPanel{Spacing=8,Children={courseSettings,pasteSettings,editSettings,batchSettings}}};
         focusLibrary.Classes.Add("blue");hideLibrary.Classes.Add("purple");pause.Classes.Add("amber");stopLive.Classes.Add("red");resume.Classes.Add("green");cancel.Classes.Add("red");
@@ -547,7 +553,7 @@ public sealed partial class StudioWindow : Window
             ActionButton("Associar por ordem",AssociateExisting),
             ActionButton("Editar vídeo",()=>RunSync(()=>OpenSection(editSettings))),
             ActionButton("Edição em lote",()=>RunSync(()=>OpenSection(batchSettings))),
-            ActionButton("Distribuir módulos",BatchModules),
+            ActionButton("Distribuir módulos",()=>BatchModules()),
             ActionButton("Exportar JSON", ExportFile),
             ActionButton("Remover selecionados",()=>RunSync(RemoveSelected)),
             ActionButton("Limpar tabela",ClearTableConfirmed),
@@ -561,8 +567,8 @@ public sealed partial class StudioWindow : Window
         ToolTip.SetTip(direct,"Marque se a pasta de destino já corresponde ao curso; evita criar outra pasta com o nome do curso.");
         ToolTip.SetTip(moduleFolders,LibraryPreferences.ModuleFoldersTip);
         ToolTip.SetTip(keepLessons,UnitedDownloads.KeepLessonsTip);
-        ToolTip.SetTip(selectedOnly,"Restringe a edição em lote aos vídeos selecionados.");
-        ToolTip.SetTip(renameLocal,"Renomeia ou move também os MP4 existentes sem sobrescrever.");
+        ToolTip.SetTip(selectedOnly,BatchEdit.SelectedOnlyTip);
+        ToolTip.SetTip(renameLocal,BatchEdit.RenameFilesTip);
         ToolTip.SetTip(authorized,"Confirme que você tem autorização antes de iniciar downloads.");
         ToolTip.SetTip(pause,StudioHelp.Describe("Pausar download"));ToolTip.SetTip(resume,StudioHelp.Describe("Retomar download"));ToolTip.SetTip(stopLive,StudioHelp.Describe("Parar e salvar"));
         ToolTip.SetTip(cancel,StudioHelp.Describe("Cancelar operação"));
@@ -662,7 +668,7 @@ public sealed partial class StudioWindow : Window
         var height=libraryGrid.Bounds.Height;
         if(height<=0)return;
         var available=Math.Max(48,height-libraryTools.Bounds.Height-libraryTools.Margin.Top-libraryTools.Margin.Bottom-libraryFooter.Bounds.Height);
-        var limit=!libraryTableArea.IsVisible?available:pasteSettings?.IsExpanded==true?Math.Min(Math.Clamp(height*0.55,160,420),Math.Max(76,available-MinimumTableHeight)):Math.Min(Math.Clamp(height*0.34,76,300),Math.Max(76,available-MinimumTableHeight));
+        var limit=!libraryTableArea.IsVisible?available:pasteSettings?.IsExpanded==true||batchSettings?.IsExpanded==true?Math.Min(Math.Clamp(height*0.55,160,420),Math.Max(76,available-MinimumTableHeight)):Math.Min(Math.Clamp(height*0.34,76,300),Math.Max(76,available-MinimumTableHeight));
         if(Math.Abs(settingsScroll.MaxHeight-limit)>0.5||double.IsPositiveInfinity(settingsScroll.MaxHeight))settingsScroll.MaxHeight=limit;
         if(libraryUpper!=null)
         {
@@ -789,6 +795,7 @@ public sealed partial class StudioWindow : Window
         var g = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*") };
         a.Margin = new Thickness(0,0,10,0); Grid.SetColumn(b,1); g.Children.Add(a); g.Children.Add(b); return g;
     }
+    private static TextBlock Heading(string text)=>new(){Text=text,FontSize=15,FontWeight=Avalonia.Media.FontWeight.Bold,TextWrapping=Avalonia.Media.TextWrapping.Wrap};
     private static TextBlock Help(string text)=>new(){Text=text,TextWrapping=Avalonia.Media.TextWrapping.Wrap,FontSize=12};
     private static StackPanel Labeled(string label, Control c) { c.HorizontalAlignment=HorizontalAlignment.Stretch;ToolTip.SetTip(c,CourseDownloader.Core.StudioHelp.Describe(label));return new(){Spacing=5,Children={new TextBlock{Text=label,FontWeight=Avalonia.Media.FontWeight.SemiBold},c}}; }
     private Button ActionButton(string label, Func<Task> action)
@@ -811,7 +818,12 @@ public sealed partial class StudioWindow : Window
         StudioCounters.Render(counters,$"Vídeos: {rows.Count} | Selecionados: {list.SelectedItems.Count} | Ativos: {rows.Count(r=>r.State=="Baixando"||LiveStreams.IsRecordingStatus(r.State))} | Concluídos/locais: {rows.Count(r => r.Percent == 100)} | Falhas: {rows.Count(r => FailureReport.IsFailure(r.State))} | Pausados: {rows.Count(r=>r.State=="Pausado")}",
             part=>part.StartsWith("Falhas")?FailureReport.Downloads(rows.Select(r=>(r.Order,r.Title,r.State))):null);
         ShowTotal(OverallProgress.Of(rows.Select(r=>(r.Percent,r.State))));
-        FitTextColumns();FitStatusColumn();
+        FitTextColumns();FitStatusColumn();ShowBatchCount();
+    }
+    private void ShowBatchCount()
+    {
+        var selected=selectedOnly.IsChecked==true;
+        batchCount.Text=BatchEdit.Count(selected?list.SelectedItems.Count:rows.Count,batchTitles.Text,selected);
     }
     private void ShowTotal(OverallProgress total){totalProgress.Value=total.Percent;totalProgressText.Text=total.Text;totalProgressBox.IsVisible=total.Text.Length>0;}
     private string Root() => ExistingVideos.NormalizeRoot(root.Text ?? "");
@@ -1250,10 +1262,12 @@ public sealed partial class StudioWindow : Window
         if(operation!=null||selected.FirstOrDefault()?.TryGetLocalPath() is not string path)return;
         ApplyBatchTitlesText(StudioHelp.ReadTextList(path));
     }
-    private async Task BatchModules()
+    private async Task BatchModules(bool automatic=false)
     {
         var manifest=BatchSnapshot();
         var dialog=new ModulesDialog(manifest.Aulas,groupPrefix.Text??"Módulo",decimal.ToInt32(groupStart.Value??1),decimal.ToInt32(groupSize.Value??1),false);
+        // Quem preencheu "Vídeos por módulo" espera ver essa divisão pronta, não a atribuição à mão.
+        if(automatic)dialog.UseAutomatic();
         if(!await dialog.ShowDialog<bool>(this)||dialog.Result==null)return;
         if(dialog.MoveFiles&&!await ConfirmAction("Organizar arquivos existentes","Mover os MP4 correspondentes para as novas pastas de módulo, sem sobrescrever?"))return;
         var old=renameLocal.IsChecked;
@@ -2234,11 +2248,16 @@ public sealed partial class StudioWindow : Window
             try{ApplyBatchTitlesText(StudioHelp.ReadTextList(titlesFixture));throw new InvalidOperationException("Mismatched title count accepted.");}
             catch(FormatException){}
             if(rows[0].Title!="Novo A"||rows[1].Title!="Novo B")throw new InvalidOperationException("Invalid TXT altered titles.");
-            list.SelectedItems.Clear();list.SelectedItems.Add(rows[1]);batchTitles.Text="Manual B";BatchTitles();
+            list.SelectedItems.Clear();list.SelectedItems.Add(rows[1]);batchTitles.Text="Manual B";
+            if(batchCount.Text!="1 título para 1 vídeo selecionado. Pronto para aplicar.")throw new InvalidOperationException("Batch title count does not follow the selection: "+batchCount.Text);
+            BatchTitles();
             if(rows[0].Title!="Novo A"||rows[1].Title!="Manual B")throw new InvalidOperationException("Manual selected title regression.");
         }
         finally{File.Delete(titlesFixture);}
         selectedOnly.IsChecked=false;
+        if(batchCount.Text!="1 título para 2 vídeos na tabela. Falta 1 título.")throw new InvalidOperationException("Batch title count does not follow the selection: "+batchCount.Text);
+        batchTitles.Text="";
+        if(batchTitles.Watermark!=BatchEdit.TitlesExample)throw new InvalidOperationException("Batch titles without an example.");
         if(importBatchTitles?.Content as string!="Importar TXT"||distributeModules?.VerticalAlignment!=VerticalAlignment.Bottom)
             throw new InvalidOperationException("Batch action layout regression.");
         VerifyReceivedLists();

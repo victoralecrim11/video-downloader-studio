@@ -101,6 +101,7 @@ SCREENS = [
     ("Aviso de possíveis correspondências por ter só o mesmo número", "only the missing video should be downloaded", "only the missing video should be downloaded"),
     ("Parar a captura não deixava adicionar o que já tinha link", "captured lessons not added to the table", "captured lessons not added to the table"),
     ("Botões vizinhos em degrau", "buttons out of line", "buttons out of line"),
+    ("Edição em lote sem exemplo nem contagem de títulos", "Batch titles without an example", "Batch titles without an example"),
     ("Baixar sem autorização não avisava no Linux", "Confirme as autorizações antes de iniciar.", "download without authorization not explained"),
 ]
 
