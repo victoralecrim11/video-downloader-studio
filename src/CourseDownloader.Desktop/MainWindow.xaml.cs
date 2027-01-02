@@ -366,16 +366,16 @@ public partial class MainWindow : Window
     private bool ImportReceived(Window owner, CourseManifest manifest)
     {
         if (cancellation != null) { MessageBox.Show(owner, "Aguarde o término dos downloads."); return false; }
-        var choice = ListImportChoice.Replace;
-        if (rows.Count > 0)
-        {
-            CommitTable();
-            var dialog = new ListImportWindow(rows.Count, manifest.Aulas.Count, ListImport.ToAdd(rows.Select(r => r.ToLesson()).ToList(), manifest).Count) { Owner = owner };
-            dialog.ShowDialog(); choice = dialog.Choice;
-        }
-        return ImportList(manifest, choice);
+        return ImportList(manifest, AskListImport(owner, manifest));
     }
-    private bool ImportList(CourseManifest manifest, ListImportChoice choice)
+    private ListImportChoice AskListImport(Window owner, CourseManifest manifest)
+    {
+        if (rows.Count == 0) return ListImportChoice.Replace;
+        CommitTable();
+        var dialog = new ListImportWindow(rows.Count, manifest.Aulas.Count, ListImport.ToAdd(rows.Select(r => r.ToLesson()).ToList(), manifest).Count) { Owner = owner };
+        dialog.ShowDialog(); return dialog.Choice;
+    }
+    private bool ImportList(CourseManifest manifest, ListImportChoice choice, DateTimeOffset? expires = null)
     {
         if (choice == ListImportChoice.Cancel) return false;
         if (choice == ListImportChoice.Replace) LoadManifest(ListImport.WithoutRepeated(manifest));
@@ -384,7 +384,7 @@ public partial class MainWindow : Window
             CommitTable();
             var lessons = ListImport.ToAdd(rows.Select(r => r.ToLesson()).ToList(), manifest);
             AppendLessons(lessons);
-            Summary.Text = MediaDetection.Summary(lessons.Count, manifest.Aulas.Count - lessons.Count, null);
+            Summary.Text = MediaDetection.Summary(lessons.Count, manifest.Aulas.Count - lessons.Count, expires);
         }
         StudioTabs.SelectedIndex = 0; return true;
     }
@@ -840,7 +840,10 @@ public partial class MainWindow : Window
                 Summary.Text = result.ModulesSummary(filled, matched) + (matched > 0 ? CourseJson.UpdateAndDescribe(CourseName.Text, filled, Root, Direct) : "");
                 return;
             }
-            if (rows.Count > 0 && MessageBox.Show(this, $"Substituir a lista atual por {result.Manifest.Aulas.Count} vídeos de {result.Manifest.Curso}? Nenhum vídeo será excluído.", "Importar captura", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
+            // Parada no meio, a captura pode completar a lista que já está na tabela em vez de trocá-la.
+            var choice = result.Stopped ? AskListImport(this, result.Manifest) : ListImportChoice.Replace;
+            if (choice == ListImportChoice.Add) { ImportList(result.Manifest, choice, result.Expires); return; }
+            if (choice == ListImportChoice.Cancel || !result.Stopped && rows.Count > 0 && MessageBox.Show(this, $"Substituir a lista atual por {result.Manifest.Aulas.Count} vídeos de {result.Manifest.Curso}? Nenhum vídeo será excluído.", "Importar captura", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
             { Summary.Text = "Captura descartada; a lista atual foi mantida."; return; }
             if (dialog.NewDestination is { } destination)
             {
@@ -850,7 +853,7 @@ public partial class MainWindow : Window
                 finally { scanningDestination = false; }
             }
             LoadManifest(result.Manifest);
-            Summary.Text = result.Summary + CourseJson.SaveAndDescribe(() => Current(), Root, Direct);
+            Summary.Text = result.Summary + CourseJson.SaveAndDescribe(() => Current(), Root, Direct, result.Stopped);
         }
     }
     private void ImportClick(object sender, RoutedEventArgs e)
@@ -958,13 +961,14 @@ public partial class MainWindow : Window
                     finally { dialog.Close(); }
                 }
                 var capture = new CaptureWindow(InstalledVersion, RemoveDuplicates, Destination.Text, Direct) { Owner = this, ShowInTaskbar = false };
-                try { capture.Show(); WindowsUiRegression.VerifyResize(capture); WindowsUiRegression.VerifyCapture(capture, dark); }
+                try { capture.Show(); WindowsUiRegression.VerifyResize(capture); WindowsUiRegression.VerifyCapture(capture, dark); WindowsUiRegression.VerifyStopped(capture, StoppedCapture("a", "b") with { Captured = 638 }, dark); }
                 finally { capture.Close(); }
                 var detect = new DetectWindow(InstalledVersion) { Owner = this, ShowInTaskbar = false };
                 try { detect.Show(); WindowsUiRegression.VerifyResize(detect); WindowsUiRegression.VerifyDetect(detect, dark); }
                 finally { detect.Close(); }
             }
             VerifyDetected();
+            VerifyStoppedCapture();
             WindowsUiRegression.VerifyBringToFront(this);
             WindowsUiRegression.VerifyCaptureClose(this, () => { CaptureClick(this, new RoutedEventArgs()); return captureWindow!; });
         }
@@ -1009,6 +1013,37 @@ public partial class MainWindow : Window
         {
             CourseName.Text = course; ModuleName.Text = module; rows.Clear(); foreach (var row in before) rows.Add(row);
             (localLibraryLoaded, localFolderLoaded) = (local, folder); ScanExisting();
+        }
+    }
+
+    private static CaptureResult StoppedCapture(params string[] names) => new(new("Curso parado", null, names.Select((n, i) => new Lesson(i + 1, n, $"https://site.com/{n}.m3u8")).ToList()), names.Length, 638, [], null) { Stopped = true };
+    /// <summary>Parar a captura no meio não perde o que já foi capturado: entra na tabela quando a pessoa pede, e só aí.</summary>
+    private void VerifyStoppedCapture()
+    {
+        void Require(bool ok, string message) { if (!ok) throw new InvalidOperationException("Stopped capture: " + message); }
+        var (place, direct, course, module, before, local, folder) = (Destination.Text, DirectDestination.IsChecked, CourseName.Text, ModuleName.Text, rows.ToList(), localLibraryLoaded, localFolderLoaded);
+        var temp = Directory.CreateTempSubdirectory("studio-stopped-").FullName; var tab = StudioTabs.SelectedIndex;
+        var click = new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent);
+        try
+        {
+            Destination.Text = temp; DirectDestination.IsChecked = true; rows.Clear();
+            CaptureWindow Stop(params string[] names) { CaptureClick(this, new RoutedEventArgs()); captureWindow!.ShowPartial(StoppedCapture(names)); return captureWindow; }
+            Stop("a", "b").Close();
+            Require(rows.Count == 0, "closing the window changed the table");
+            Stop("a", "b").AddButton.RaiseEvent(click);
+            Require(rows.Select(r => (r.Ordem, r.Titulo)).SequenceEqual([(1, "a"), (2, "b")]) && CourseName.Text == "Curso parado", "captured lessons not added to the table");
+            Require(Summary.Text.StartsWith("Captura parada antes do fim: 2 de 638 ", StringComparison.Ordinal) && File.Exists(Path.Combine(temp, "Curso parado.json")), "summary: " + Summary.Text);
+            var stopped = Stop("b", "c");
+            // A pergunta é modal: a resposta entra na fila antes de ela abrir.
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, () => OwnedWindows.OfType<ListImportWindow>().Single().Pick(ListImportChoice.Add));
+            stopped.AddButton.RaiseEvent(click);
+            Require(rows.Select(r => (r.Ordem, r.Titulo)).SequenceEqual([(1, "a"), (2, "b"), (3, "c")]), "captured lessons replaced the table");
+        }
+        finally
+        {
+            Destination.Text = place; DirectDestination.IsChecked = direct; CourseName.Text = course; ModuleName.Text = module; rows.Clear(); foreach (var row in before) rows.Add(row);
+            (localLibraryLoaded, localFolderLoaded) = (local, folder); ScanExisting(); StudioTabs.SelectedIndex = tab;
+            Directory.Delete(temp, true);
         }
     }
 

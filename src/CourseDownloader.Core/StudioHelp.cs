@@ -14,7 +14,7 @@ public static class StudioHelp
         "FFmpeg" => "Caminho do FFmpeg para conversão e compilação.",
         "Instalar dependências" => DependencyInstaller.Tooltip,
         "Verificar motores" => "Confere se os motores externos estão disponíveis.",
-        "Capturar curso pelo navegador" => "Abre um vídeo do curso no Chrome ou no Edge (o que já está aberto e logado, se você permitir, ou uma janela própria), captura a lista de vídeos e o link de cada um e coloca tudo na tabela, pronto para baixar, com o JSON do curso salvo na pasta de destino. Precisa do Node.js.",
+        "Capturar curso pelo navegador" => "Abre um vídeo do curso no Chrome ou no Edge (o que já está aberto e logado, se você permitir, ou uma janela própria), captura a lista de vídeos e o link de cada um e coloca tudo na tabela, pronto para baixar, com o JSON do curso salvo na pasta de destino. Se você parar no meio, pode adicionar os vídeos já capturados. Precisa do Node.js.",
         "Importar TXT / CSV / JSON" => "Carrega uma lista de vídeos de um arquivo para a biblioteca.",
         "Importar TXT" => "Abre um arquivo .txt e coloca o conteúdo no editor para revisão.",
         "Adicionar à biblioteca" => "Valida as URLs e importa a lista digitada ou carregada.",

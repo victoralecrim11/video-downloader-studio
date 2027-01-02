@@ -207,6 +207,20 @@ internal static class WindowsUiRegression
         Require(((FrameworkElement)window.FindName("Log")).ActualHeight>=60&&((ScrollViewer)window.FindName("HeaderScroll")).ScrollableHeight>0,"Capture fields do not scroll on a low screen.");
         Save(window,$"capture-low-{(dark?"dark":"light")}");
     }
+    /// <summary>Captura parada no meio: o botão de adicionar cabe na largura mínima, ao lado dos outros, e é o do Enter.</summary>
+    internal static void VerifyStopped(CaptureWindow window,CourseDownloader.Core.CaptureResult result,bool dark)
+    {
+        window.ShowPartial(result);
+        window.Width=WindowResize.Design(window).Width;Layout(window);
+        var footer=(FrameworkElement)window.FindName("CaptureFooter");
+        var body=WindowResize.Body(window);
+        var place=footer.TransformToAncestor(body).TransformBounds(new Rect(footer.RenderSize));
+        Rect Bounds(Button button)=>button.TransformToAncestor(footer).TransformBounds(new Rect(button.RenderSize));
+        var (start,add)=(Bounds(window.StartButton),Bounds(window.AddButton));
+        Require(window.AddButton.IsVisible&&window.AddButton.IsDefault&&!window.StartButton.IsDefault,"Stopped capture not offered.");
+        Require(place.Left>=-0.6&&add.Right<=footer.ActualWidth+0.6&&place.Right<=body.ActualWidth+0.6&&add.Left>=start.Right&&Math.Abs(add.Top-start.Top)<0.6,$"Stopped capture button clipped: {add} in {place}");
+        Save(window,$"capture-stopped-{(dark?"dark":"light")}");
+    }
     /// <summary>Janela de detecção: controles inteiros nos dois tamanhos, lista visível e "Adicionar" só com algo marcado.</summary>
     internal static void VerifyDetect(DetectWindow window,bool dark)
     {

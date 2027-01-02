@@ -879,7 +879,10 @@ public sealed partial class StudioWindow : Window
             status.Text=result.ModulesSummary(filled,matched)+(matched>0?CourseJson.UpdateAndDescribe(CourseName(),filled,Root,direct.IsChecked==true):"");
             return;
         }
-        if(rows.Count>0&&!await ConfirmAction("Importar captura",$"Substituir a lista atual por {result.Manifest.Aulas.Count} vídeos de {result.Manifest.Curso}? Nenhum vídeo será excluído.","Substituir"))
+        // Parada no meio, a captura pode completar a lista que já está na tabela em vez de trocá-la.
+        var choice=result.Stopped?await AskListImport(result.Manifest):ListImportChoice.Replace;
+        if(choice==ListImportChoice.Add){ImportList(result.Manifest,choice,result.Expires);return;}
+        if(choice==ListImportChoice.Cancel||!result.Stopped&&rows.Count>0&&!await ConfirmAction("Importar captura",$"Substituir a lista atual por {result.Manifest.Aulas.Count} vídeos de {result.Manifest.Curso}? Nenhum vídeo será excluído.","Substituir"))
         {status.Text="Captura descartada; a lista atual foi mantida.";return;}
         if(dialog.NewDestination is {} destination)
         {
@@ -888,7 +891,7 @@ public sealed partial class StudioWindow : Window
             try{root.Text=destination.Folder;direct.IsChecked=destination.Direct;}finally{scanningDestination=false;}
         }
         SetManifest(result.Manifest);
-        status.Text=result.Summary+CourseJson.SaveAndDescribe(()=>Snapshot(),Root,direct.IsChecked==true);
+        status.Text=result.Summary+CourseJson.SaveAndDescribe(()=>Snapshot(),Root,direct.IsChecked==true,result.Stopped);
     }
     /// <summary>Já há uma captura ou uma detecção nesta janela: traz para a frente em vez de abrir outra.</summary>
     private bool ShowOpenCapture()
@@ -1308,7 +1311,7 @@ public sealed partial class StudioWindow : Window
         var dialog=new ListImportDialog(rows.Count,manifest.Aulas.Count,ListImport.ToAdd(rows.Select(r=>r.Lesson).ToList(),manifest).Count);
         await dialog.ShowDialog(inboxWindow??this);return dialog.Choice;
     }
-    private bool ImportList(CourseManifest manifest,ListImportChoice choice)
+    private bool ImportList(CourseManifest manifest,ListImportChoice choice,DateTimeOffset? expires=null)
     {
         if(choice==ListImportChoice.Cancel)return false;
         if(choice==ListImportChoice.Replace)SetManifest(ListImport.WithoutRepeated(manifest));
@@ -1316,7 +1319,7 @@ public sealed partial class StudioWindow : Window
         {
             var lessons=ListImport.ToAdd(rows.Select(r=>r.Lesson).ToList(),manifest);
             AppendLessons(lessons);
-            status.Text=MediaDetection.Summary(lessons.Count,manifest.Aulas.Count-lessons.Count,null);
+            status.Text=MediaDetection.Summary(lessons.Count,manifest.Aulas.Count-lessons.Count,expires);
         }
         mainTabs!.SelectedIndex=0;return true;
     }
@@ -1809,7 +1812,7 @@ public sealed partial class StudioWindow : Window
                 Application.Current.RequestedThemeVariant=variant;
                 var dialog=new CaptureDialog(InstalledVersion,true,Path.GetTempPath(),false);
                 dialog.Show(this);dialog.UpdateLayout();
-                try{WindowResize.Verify(dialog);dialog.VerifyLayout(variant.ToString());}finally{dialog.Close();}
+                try{WindowResize.Verify(dialog);dialog.VerifyLayout(variant.ToString());dialog.ShowPartial(StoppedCapture("a","b") with{Captured=638});dialog.VerifyLayout(variant.ToString());}finally{dialog.Close();}
             }
             foreach(var small in new Window[]{new CaptureDialog(InstalledVersion,true,"",false),new TracksDialog(InstalledVersion,Path.GetTempPath(),[],Path.Combine(Path.GetTempPath(),"studio-no-catalog.json"))})
             {
@@ -1827,9 +1830,39 @@ public sealed partial class StudioWindow : Window
                 if(captureDialog!=null||WindowState!=afterwards||Topmost||!IsVisible)throw new InvalidOperationException($"Studio not restored after a capture: {WindowState} (expected {afterwards}).");
             }
             WindowState=state;Pump();
+            VerifyStoppedCapture(Pump);
         }
         finally{Application.Current.RequestedThemeVariant=theme;}
         Console.WriteLine("PASS: capture dialog fits low screens and returns the Studio to its previous state");
+    }
+    private static CaptureResult StoppedCapture(params string[] names)=>new(new("Curso parado",null,names.Select((n,i)=>new Lesson(i+1,n,$"https://site.com/{n}.m3u8")).ToList()),names.Length,638,[],null){Stopped=true};
+    /// <summary>Parar a captura no meio não perde o que já foi capturado: entra na tabela quando a pessoa pede, e só aí.</summary>
+    private void VerifyStoppedCapture(Action pump)
+    {
+        void Require(bool ok,string message){if(!ok)throw new InvalidOperationException("Stopped capture: "+message);}
+        var (oldCourse,oldModule,oldRoot,oldDirect,before,local,folder)=(course.Text,module.Text,root.Text,direct.IsChecked,rows.ToList(),localLibraryLoaded,lastLocalFolder);
+        var temp=Directory.CreateTempSubdirectory("studio-stopped-").FullName;var tab=mainTabs!.SelectedIndex;
+        try
+        {
+            root.Text=temp;direct.IsChecked=true;rows.Clear();
+            CaptureDialog Stop(params string[] names){_=CaptureCourse();pump();captureDialog!.ShowPartial(StoppedCapture(names));return captureDialog;}
+            Stop("a","b").Close();pump();
+            Require(rows.Count==0,"closing the window changed the table");
+            Stop("a","b").AddPartial();pump();
+            Require(rows.Select(r=>(r.Order,r.Title)).SequenceEqual([(1,"a"),(2,"b")])&&course.Text=="Curso parado","captured lessons not added to the table");
+            Require(status.Text!.StartsWith("Captura parada antes do fim: 2 de 638 ",StringComparison.Ordinal)&&File.Exists(Path.Combine(temp,"Curso parado.json")),"summary: "+status.Text);
+            Stop("b","c").AddPartial();pump();
+            var ask=OwnedWindows.OfType<ListImportDialog>().Single();
+            Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(ask).OfType<Button>().Single(b=>b.Content as string==ListImport.AddLabel).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));pump();
+            Require(rows.Select(r=>(r.Order,r.Title)).SequenceEqual([(1,"a"),(2,"b"),(3,"c")]),"captured lessons replaced the table");
+        }
+        finally
+        {
+            root.Text=oldRoot;direct.IsChecked=oldDirect;course.Text=oldCourse;module.Text=oldModule;rows.Clear();foreach(var row in before)rows.Add(row);
+            (localLibraryLoaded,lastLocalFolder)=(local,folder);Refresh();mainTabs.SelectedIndex=tab;
+            Directory.Delete(temp,true);
+        }
+        Console.WriteLine("PASS: a stopped capture offers the lessons already captured");
     }
     /// <summary>O motivo de cada falha conhecida aparece inteiro na coluna Situação, e o aviso sob o cursor traz a explicação completa.</summary>
     private void VerifyFailureColumn()

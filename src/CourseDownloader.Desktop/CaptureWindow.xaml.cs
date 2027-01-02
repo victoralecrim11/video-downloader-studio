@@ -13,6 +13,7 @@ public partial class CaptureWindow : Window
     private readonly Version version;
     private readonly bool removeDuplicates;
     private CancellationTokenSource? running;
+    private CaptureResult? partial;
     private readonly (string Folder, bool Direct) initial;
     internal bool IsRunning => running != null;
     public CaptureResult? Result { get; private set; }
@@ -89,6 +90,23 @@ public partial class CaptureWindow : Window
         if (!value) Progress.Value = 0;
     }
 
+    /// <summary>Captura parada no meio: a janela continua aberta e oferece as aulas que já têm link.</summary>
+    internal void ShowPartial(CaptureResult? result)
+    {
+        partial = result;
+        AddButton.Visibility = result == null ? Visibility.Collapsed : Visibility.Visible;
+        // Enter não pode recomeçar a captura e perder o que já foi capturado.
+        AddButton.IsDefault = result != null; StartButton.IsDefault = result == null;
+        if (result == null) return;
+        AddButton.Content = result.AddLabel; Message.Text = result.StoppedMessage; StartButton.Content = "Capturar de novo";
+    }
+
+    private void AddClick(object sender, RoutedEventArgs e)
+    {
+        if (running != null || partial == null) return;
+        Result = partial; Close();
+    }
+
     private async void StartClick(object sender, RoutedEventArgs e)
     {
         if (running != null) return;
@@ -96,34 +114,37 @@ public partial class CaptureWindow : Window
         try { ExistingVideos.NormalizeRoot(Destination.Text); }
         catch (Exception ex) when (ex is FormatException or ArgumentException or IOException or NotSupportedException) { Message.Text = ex.Message; Destination.Focus(); return; }
         running = new CancellationTokenSource();
-        Log.Clear(); Message.Text = "Preparando a captura..."; SetRunning(true);
+        Log.Clear(); ShowPartial(null); Message.Text = "Preparando a captura..."; SetRunning(true);
         var options = new CaptureOptions(Url.Text.Trim(), SelectedBrowser, NumberModules.IsChecked == true, OpenBrowser.IsChecked == true, ListOnly.IsChecked == true);
+        CaptureResult? stopped = null;
         try
         {
-            Result = await CourseCapture.RunAsync(options, version, removeDuplicates, new Progress<string>(Append), new Progress<CaptureEvent>(ev =>
+            var result = await CourseCapture.RunAsync(options, version, removeDuplicates, new Progress<string>(Append), new Progress<CaptureEvent>(ev =>
             {
                 Append(ev.Text); Message.Text = ev.Text;
                 if (ev.Kind == "aula" && ev.Total > 0) { Progress.IsIndeterminate = false; Progress.Maximum = ev.Total; Progress.Value = ev.Current; }
             }), running.Token);
-            running = null; Close(); return;
+            if (!result.Stopped) { Result = result; running = null; Close(); return; }
+            stopped = result;
         }
         catch (OperationCanceledException) { Message.Text = "Captura cancelada. Nada foi importado."; }
         catch (NodeMissingException ex) { Message.Text = ex.Message; }
         catch (Exception ex) when (ex is IOException or FormatException or HttpRequestException or UnauthorizedAccessException or Win32Exception or System.Text.Json.JsonException)
         { Message.Text = ex.Message; }
         running = null; SetRunning(false); StartButton.Content = "Tentar de novo";
+        if (stopped != null) ShowPartial(stopped);
         WindowFocus.BringToFront(this); // o navegador estava na frente: mostra o motivo
     }
 
     private void CloseClick(object sender, RoutedEventArgs e)
     {
-        if (running != null) { running.Cancel(); Message.Text = "Cancelando a captura..."; }
+        if (running != null) { running.Cancel(); Message.Text = "Parando a captura..."; }
         else Close();
     }
 
     protected override void OnClosing(CancelEventArgs e)
     {
-        if (running != null) { e.Cancel = true; running.Cancel(); Message.Text = "Cancelando a captura..."; }
+        if (running != null) { e.Cancel = true; running.Cancel(); Message.Text = "Parando a captura..."; }
         base.OnClosing(e);
         // Passa o foco antes de fechar: senão o Windows ativa o navegador, que está logo abaixo, e o Studio some atrás dele.
         if (!e.Cancel) Owner?.Activate();
