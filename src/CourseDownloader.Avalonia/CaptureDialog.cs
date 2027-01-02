@@ -7,7 +7,7 @@ using CourseDownloader.Core;
 
 namespace CourseDownloader.AvaloniaDesktop;
 
-/// <summary>"Capturar curso pelo navegador": cola a URL de uma aula, o Studio usa o navegador selecionado e captura o curso.</summary>
+/// <summary>"Capturar vídeos pelo navegador": cola a URL de uma aula, o Studio usa o navegador selecionado e captura o curso.</summary>
 internal sealed class CaptureDialog : Window
 {
     private readonly TextBox url=new(){Watermark="https://... (página do curso ou de um vídeo)"};
@@ -51,7 +51,7 @@ internal sealed class CaptureDialog : Window
         destination.Text=folder;direct.IsChecked=directFolder;initial=Chosen;
         this.hasLessons=hasLessons;listOnly.IsEnabled=hasLessons;listOnly.IsChecked=hasLessons&&fetchModules;
         listOnly.IsCheckedChanged+=(_,_)=>EnableDestination();EnableDestination();
-        Title="Capturar curso pelo navegador";Width=760;Height=780;MinWidth=600;MinHeight=720;WindowStartupLocation=WindowStartupLocation.CenterOwner;
+        Title="Capturar vídeos pelo navegador";Width=760;Height=780;MinWidth=600;MinHeight=720;WindowStartupLocation=WindowStartupLocation.CenterOwner;
         start.IsDefault=true;start.FontWeight=add.FontWeight=FontWeight.SemiBold;add.IsVisible=false;close.IsCancel=true;
         ToolTip.SetTip(number,CourseCapture.NumberModulesTip);
         ToolTip.SetTip(listOnly,CourseCapture.ListOnlyTip);ToolTip.SetShowOnDisabled(listOnly,true);

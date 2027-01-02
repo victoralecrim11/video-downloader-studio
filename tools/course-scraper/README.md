@@ -25,7 +25,7 @@ Playlist com Widevine, PlayReady ou FairPlay fica **sem link**, com o motivo “
 
 ## Dentro do Studio
 
-O Studio usa este scraper no botão **Capturar curso pelo navegador**: roda `node course-scraper.js <url> --login --eventos --parar-pela-entrada --saida <temporário> --navegador chrome|msedge|firefox|opera|brave|vivaldi|chromium --navegador-aberto` (o último só é enviado para Chrome/Edge quando **Usar o Chrome ou o Edge já aberto, com o meu login** está marcado; com `--somente-lista` quando é só para preencher os módulos de um curso que já está na tabela), mostra o progresso, importa as aulas na tabela e apaga o JSON. Com `--eventos`, além do texto normal, cada etapa sai numa linha `::studio::{json}`:
+O Studio usa este scraper no botão **Capturar vídeos pelo navegador**: roda `node course-scraper.js <url> --login --eventos --parar-pela-entrada --saida <temporário> --navegador chrome|msedge|firefox|opera|brave|vivaldi|chromium --navegador-aberto` (o último só é enviado para Chrome/Edge quando **Usar o Chrome ou o Edge já aberto, com o meu login** está marcado; com `--somente-lista` quando é só para preencher os módulos de um curso que já está na tabela), mostra o progresso, importa as aulas na tabela e apaga o JSON. Com `--eventos`, além do texto normal, cada etapa sai numa linha `::studio::{json}`:
 
 | `tipo` | Campos |
 | --- | --- |

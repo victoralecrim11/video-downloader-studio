@@ -7,7 +7,7 @@ A edição Linux usa .NET 10 e Avalonia 11.3.12 e compartilha o CourseDownloader
 | Recurso | Situação no Linux |
 | --- | --- |
 | Importação TXT, CSV, JSON e texto | Disponível; arrastar arquivos para a janela é só no Windows |
-| Capturar curso pelo navegador | Disponível; requer Node.js 20 ou mais novo ([guia](COURSE-STUDIO.md#capturar-curso-pelo-navegador)) |
+| Capturar vídeos pelo navegador | Disponível; requer Node.js 20 ou mais novo ([guia](COURSE-STUDIO.md#capturar-vídeos-pelo-navegador)) |
 | Biblioteca, edição em lote, módulos e tabela preservada | Disponível |
 | Downloads simultâneos, pausa individual, progresso, velocidade e restante | Disponível |
 | Gravação ao vivo HLS, DASH e YouTube | Disponível ([guia](LIVE-RECORDING.md)) |

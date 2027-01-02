@@ -14,7 +14,7 @@ No Windows: `./scripts/register-native-host.ps1 -Browser Firefox -ExtensionId vi
 
 A versão atual está no `manifest.json` da extensão e no [README](../README.md#funcionalidades). Este guia vale para a 0.5.1 ou mais nova. No Chrome e no Edge é preciso a versão 116 ou mais nova.
 
-Para capturar um curso inteiro, o botão **Capturar curso pelo navegador** do Studio funciona independentemente desta extensão externa. No Firefox, a captura automática usa um perfil próprio persistente do Playwright, não o perfil do navegador instalado. A extensão é opcional e não faz parte desse diálogo. Veja o [guia do Studio](COURSE-STUDIO.md#capturar-curso-pelo-navegador).
+Para capturar um curso inteiro, o botão **Capturar vídeos pelo navegador** do Studio funciona independentemente desta extensão externa. No Firefox, a captura automática usa um perfil próprio persistente do Playwright, não o perfil do navegador instalado. A extensão é opcional e não faz parte desse diálogo. Veja o [guia do Studio](COURSE-STUDIO.md#capturar-vídeos-pelo-navegador).
 
 ## Instalação e atualização
 

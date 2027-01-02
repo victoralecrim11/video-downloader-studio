@@ -542,7 +542,7 @@ public sealed partial class StudioWindow : Window
         }
         var detect=ActionButton(MediaDetection.ButtonLabel,DetectVideos);ToolTip.SetTip(detect,MediaDetection.ButtonTip);
         var actionRow = new WrapPanel { Children = {
-            ActionButton("Capturar curso pelo navegador", CaptureCourse),
+            ActionButton("Capturar vídeos pelo navegador", CaptureCourse),
             detect,
             ActionButton(CourseTracks.ButtonLabel, BuildFromTracks),
             ActionButton("Importar TXT / CSV / JSON", ImportFile),
