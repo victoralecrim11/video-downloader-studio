@@ -552,6 +552,45 @@ test("ponta a ponta: várias abas ao mesmo tempo, sem trocar vídeos entre aulas
   assert.equal(segments, 0);
 });
 
+test("ponta a ponta: parar no meio grava as aulas já capturadas, sem a que pode estar com o vídeo de outra", { skip: !hasPlaywright() && "playwright-core não instalado" }, async (t) => {
+  // A aula 3 recebe o vídeo da 1; a 4 é texto; a 6 em diante nunca responde, para a captura ficar no meio.
+  const names = ["Início", "Dois", "Três", "Quatro", "Cinco", "Seis", "Sete", "Oito"];
+  const site = await listen((req, res) => {
+    const file = req.url.split("?")[0], n = +(/^\/aula\/(\d)/.exec(file) || [])[1];
+    res.setHeader("Content-Type", n ? "text/html; charset=utf-8" : "application/vnd.apple.mpegurl");
+    if (!n) return res.end(VOD);
+    if (n >= 6) return undefined;
+    return res.end(`<!doctype html><title>${names[n - 1]} | Violão | Escola</title><main><h1>${names[n - 1]}</h1>${n === 4 ? `<p>${"Leitura sem vídeo. ".repeat(20)}</p>` : `<video width="640" height="360"></video><script>fetch("/v${n === 3 ? 1 : n}/playlist.m3u8?expires=1999999999")</script>`}</main>
+      <aside>${[1, 2, 3, 4, 5, 6, 7, 8].map((i) => `${{ 1: "<section><h3>Começo</h3>", 5: "</section><section><h3>Final</h3>" }[i] || ""}<a href="/aula/${i}"><span>${names[i - 1]}</span><span>00:0${i}:00</span></a>`).join("")}</aside>`);
+  });
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "parar-"));
+  t.after(() => { site.closeAllConnections(); site.close(); fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 }); });
+  const start = (name, stopAt) => {
+    const out = path.join(tmp, name + ".json"), events = [];
+    const args = [path.join(__dirname, "course-scraper.js"), `http://127.0.0.1:${site.address().port}/aula/1`, "--headless", "--eventos", "--parar-pela-entrada", "--tempo", "5", "--saida", out, "--perfil", path.join(tmp, name)];
+    if (chromium) args.push("--navegador", "chromium", "--executavel", chromium);
+    const child = require("node:child_process").spawn(process.execPath, args);
+    t.after(() => child.kill());
+    let text = "";
+    child.stdout.setEncoding("utf8").on("data", (d) => {
+      const lines = (text += d).split("\n"); text = lines.pop();
+      for (const l of lines) if (l.startsWith(cs.EVENT_PREFIX)) events.push(JSON.parse(l.slice(cs.EVENT_PREFIX.length)));
+      if (stopAt(events) && !child.stdin.writableEnded) child.stdin.end();
+    });
+    return new Promise((r) => child.on("exit", (code) => r({ code, out, events })));
+  };
+  const [half, early] = await Promise.all([start("meio", (e) => e.filter((x) => x.tipo === "aula").length === 5), start("cedo", (e) => e.some((x) => x.tipo === "inicio"))]);
+  assert.equal(half.code, 130);
+  const saved = JSON.parse(fs.readFileSync(half.out, "utf8"));
+  assert.equal(saved.curso, "Violão");
+  assert.deepEqual(saved.aulas.map((a) => [a.ordem, a.titulo, a.modulo, new URL(a.url).pathname]), [[2, "Dois", "Começo", "/v2/playlist.m3u8"], [5, "Cinco", "Final", "/v5/playlist.m3u8"]]);
+  const end = half.events.at(-1); // depois do fim, a captura interrompida não escreve mais nada
+  assert.deepEqual([end.tipo, end.ok, end.total, end.parcial, end.semLink, end.expira], ["fim", 2, 7, true, [1, 3], "2033-05-18T03:33:19.000Z"]);
+  // Sem nenhum link ainda, não há o que gravar.
+  assert.equal(early.code, 130);
+  assert.ok(!fs.existsSync(early.out) && !early.events.some((e) => e.tipo === "fim"));
+});
+
 test("ponta a ponta: partindo do meio ou do fim, a lista começa pela primeira aula do curso", { skip: !hasPlaywright() && "playwright-core não instalado" }, async (t) => {
   const names = { 1: ["Boas-vindas", "Instalação"], 2: ["Variáveis", "Funções"], 3: ["Projeto", "Encerramento"] };
   const lessons = (list) => list.map((x) => `<button><span>${x}</span><span>00:01:00</span></button>`).join("");

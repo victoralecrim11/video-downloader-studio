@@ -26,11 +26,13 @@ internal sealed class CaptureDialog : Window
     private readonly TextBox log=new(){IsReadOnly=true,AcceptsReturn=true,TextWrapping=TextWrapping.Wrap,FontFamily=new FontFamily("monospace"),FontSize=12};
     private readonly Button start=Action("Capturar","green");
     private readonly Button close=Action("Cancelar","red");
+    private readonly Button add=Action("","blue");
     private readonly Version version;
     private readonly bool removeDuplicates;
     private readonly ScrollViewer headerScroll,logView;
     private readonly StackPanel footer;
     private CancellationTokenSource? running;
+    private CaptureResult? partial;
     private readonly (string Folder,bool Direct) initial;
     public CaptureResult? Result{get;private set;}
     /// <summary>Destino escolhido nesta janela; null quando não mudou (vale o que estiver na Biblioteca).</summary>
@@ -50,7 +52,7 @@ internal sealed class CaptureDialog : Window
         this.hasLessons=hasLessons;listOnly.IsEnabled=hasLessons;listOnly.IsChecked=hasLessons&&fetchModules;
         listOnly.IsCheckedChanged+=(_,_)=>EnableDestination();EnableDestination();
         Title="Capturar curso pelo navegador";Width=760;Height=780;MinWidth=600;MinHeight=720;WindowStartupLocation=WindowStartupLocation.CenterOwner;
-        start.IsDefault=true;start.FontWeight=FontWeight.SemiBold;close.IsCancel=true;
+        start.IsDefault=true;start.FontWeight=add.FontWeight=FontWeight.SemiBold;add.IsVisible=false;close.IsCancel=true;
         ToolTip.SetTip(number,CourseCapture.NumberModulesTip);
         ToolTip.SetTip(listOnly,CourseCapture.ListOnlyTip);ToolTip.SetShowOnDisabled(listOnly,true);
         ToolTip.SetTip(openBrowser,CourseCapture.OpenBrowserTip);
@@ -86,7 +88,7 @@ internal sealed class CaptureDialog : Window
             new DockPanel{Children={folderLabel,browse,destination}},direct,
             new WrapPanel{Children={new TextBlock{Text="Navegador",VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,8,0)},browser,new Border{Width=20},number}},listOnly,browserHint,openBrowser,setup
             }};
-        var footer=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Children={close,start}};
+        var footer=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Children={close,start,add}};
         var grid=new Grid{Margin=new Thickness(20),RowDefinitions=new RowDefinitions("Auto,Auto,*,Auto"),RowSpacing=10};
         logView=new ScrollViewer{Content=log};this.footer=footer;
         // Em tela baixa os campos rolam; andamento, registro e botões continuam sempre à vista.
@@ -102,9 +104,26 @@ internal sealed class CaptureDialog : Window
         }
         grid.SizeChanged+=(_,_)=>FitHeader();state.SizeChanged+=(_,_)=>FitHeader();footer.SizeChanged+=(_,_)=>FitHeader();
         start.Click+=async(_,_)=>await Capture();
-        close.Click+=(_,_)=>{if(running!=null)running.Cancel();else Close(false);};
-        Closing+=(_,e)=>{if(running!=null){e.Cancel=true;running.Cancel();message.Text="Cancelando a captura...";}};
+        close.Click+=(_,_)=>{if(running!=null){running.Cancel();message.Text="Parando a captura...";}else Close(false);};
+        add.Click+=(_,_)=>AddPartial();
+        Closing+=(_,e)=>{if(running!=null){e.Cancel=true;running.Cancel();message.Text="Parando a captura...";}};
         Opened+=(_,_)=>url.Focus();
+    }
+
+    /// <summary>Captura parada no meio: a janela continua aberta e oferece as aulas que já têm link.</summary>
+    internal void ShowPartial(CaptureResult? result)
+    {
+        partial=result;add.IsVisible=result!=null;
+        // Enter não pode recomeçar a captura e perder o que já foi capturado.
+        add.IsDefault=result!=null;start.IsDefault=result==null;
+        if(result==null)return;
+        add.Content=result.AddLabel;message.Text=result.StoppedMessage;start.Content="Capturar de novo";close.Content="Fechar";
+    }
+
+    internal void AddPartial()
+    {
+        if(running!=null||partial==null)return;
+        Result=partial;Close(true);
     }
 
     /// <summary>Confere em --verify-ui que campos e botões ficam inteiros, alinhados e, em tela baixa, que só os campos rolam.</summary>
@@ -123,6 +142,7 @@ internal sealed class CaptureDialog : Window
             // O Grid cresce além da janela quando não há espaço; a referência é o tamanho pedido, não o dele.
             var inside=new Rect(0,0,width-40,height-40).Inflate(0.6);
             var (left,right)=(Box(close),Box(start));
+            if(partial!=null)Require(add.IsVisible&&add.IsDefault&&!start.IsDefault&&inside.Contains(Box(add))&&Math.Abs(Box(add).Top-right.Top)<0.6&&Box(add).Left>=right.Right,$"stopped capture not offered at {width}x{height}: {Box(add)} in {inside}");
             Require(Math.Abs(left.Top-right.Top)<0.6&&Math.Abs(left.Height-right.Height)<0.6,$"buttons misaligned at {width}x{height}: {left} / {right}");
             var low=height<design.Height;
             Require(low==(headerScroll.Extent.Height>headerScroll.Viewport.Height+0.6),$"unexpected field scrolling at {width}x{height}: {headerScroll.Extent.Height} in {headerScroll.Viewport.Height}");
@@ -137,7 +157,7 @@ internal sealed class CaptureDialog : Window
             {
                 Directory.CreateDirectory(shots);
                 using var bitmap=new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize((int)width,(int)height),new Vector(96,96));
-                bitmap.Render(this);bitmap.Save(Path.Combine(shots,$"linux-capture-{width:0}x{height:0}-{theme.ToLowerInvariant()}.png"));
+                bitmap.Render(this);bitmap.Save(Path.Combine(shots,$"linux-capture-{(partial==null?"":"stopped-")}{width:0}x{height:0}-{theme.ToLowerInvariant()}.png"));
             }
         }
         grid.InvalidateMeasure();
@@ -171,15 +191,17 @@ internal sealed class CaptureDialog : Window
         running=new CancellationTokenSource();
         EnableDestination();
         start.IsEnabled=false;url.IsEnabled=browser.IsEnabled=listOnly.IsEnabled=number.IsEnabled=openBrowser.IsEnabled=false;close.Content="Parar";
-        log.Text="";progress.IsIndeterminate=true;message.Text="Preparando a captura...";
+        ShowPartial(null);log.Text="";progress.IsIndeterminate=true;message.Text="Preparando a captura...";
         var options=new CaptureOptions(url.Text!.Trim(),SelectedBrowser,number.IsChecked==true,openBrowser.IsChecked==true,listOnly.IsChecked==true);
+        CaptureResult? stopped=null;
         try
         {
             var result=await CourseCapture.RunAsync(options,version,removeDuplicates,new Progress<string>(Append),new Progress<CaptureEvent>(e=>{
                 Append(e.Text);message.Text=e.Text;
                 if(e.Kind=="aula"&&e.Total>0){progress.IsIndeterminate=false;progress.Maximum=e.Total;progress.Value=e.Current;}
             }),running.Token);
-            Result=result;running=null;Close(true);return;
+            if(!result.Stopped){Result=result;running=null;Close(true);return;}
+            stopped=result;
         }
         catch(OperationCanceledException){message.Text="Captura cancelada. Nada foi importado.";}
         catch(NodeMissingException ex){message.Text=ex.Message;}
@@ -188,6 +210,7 @@ internal sealed class CaptureDialog : Window
         running=null;progress.IsIndeterminate=false;progress.Value=0;
         EnableDestination();listOnly.IsEnabled=hasLessons;
         start.IsEnabled=url.IsEnabled=browser.IsEnabled=number.IsEnabled=true;openBrowser.IsEnabled=CourseCapture.SupportsOpenBrowser(SelectedBrowser);start.Content="Tentar de novo";close.Content="Fechar";
+        if(stopped!=null)ShowPartial(stopped);
         WindowFocus.BringToFront(this); // o navegador estava na frente: mostra o motivo
     }
 }

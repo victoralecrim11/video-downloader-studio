@@ -40,6 +40,7 @@
       <!-- O estilo padrão de Button tem margem à direita e embaixo; as duas margens ficam explícitas para os botões terem a mesma altura. -->
       <Button x:Name="CloseButton" Content="Cancelar" Click="CloseClick" Background="{DynamicResource StudioActionRed}" Foreground="White" FontWeight="SemiBold" Padding="16,8" Margin="0,0,10,0" MinHeight="40" MinWidth="120"/>
       <Button x:Name="StartButton" Content="Capturar" IsDefault="True" Click="StartClick" Background="{DynamicResource StudioActionBlue}" Foreground="White" FontWeight="SemiBold" Padding="16,8" Margin="0" MinHeight="40" MinWidth="120"/>
+      <Button x:Name="AddButton" Visibility="Collapsed" Click="AddClick" Background="{DynamicResource StudioActionGreen}" Foreground="White" FontWeight="SemiBold" Padding="16,8" Margin="10,0,0,0" MinHeight="40"/>
     </StackPanel>
   </Grid>
 </Window>

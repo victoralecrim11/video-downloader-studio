@@ -18,7 +18,7 @@ internal sealed class ListImportWindow : Window
         Button Action(string text, string color, double right, ListImportChoice choice)
         {
             var button = new Button { Content = text, MinHeight = 40, MinWidth = 112, Padding = new Thickness(16, 8, 16, 8), Margin = new Thickness(0, 0, right, 0), FontWeight = FontWeights.SemiBold, Foreground = Brushes.White };
-            button.SetResourceReference(BackgroundProperty, color); button.Click += (_, _) => { Choice = choice; Close(); }; return button;
+            button.SetResourceReference(BackgroundProperty, color); button.Click += (_, _) => Pick(choice); return button;
         }
         cancel = Action(ListImport.CancelLabel, "StudioActionRed", 10, ListImportChoice.Cancel); cancel.IsCancel = true;
         replace = Action(ListImport.ReplaceLabel, "StudioActionBlue", 10, ListImportChoice.Replace);
@@ -28,6 +28,7 @@ internal sealed class ListImportWindow : Window
         Content = new StackPanel { Margin = new Thickness(20), Children = { new TextBlock { Text = ListImport.Prompt(rows, total, added), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 16) }, buttons } };
         WindowResize.EnableNotice(this);
     }
+    internal void Pick(ListImportChoice choice) { Choice = choice; Close(); }
     internal static void Verify(Window owner)
     {
         void Require(bool ok, string message) { if (!ok) throw new InvalidOperationException("List import: " + message); }

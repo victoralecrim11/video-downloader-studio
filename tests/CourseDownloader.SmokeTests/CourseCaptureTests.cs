@@ -29,6 +29,12 @@ internal static class CourseCaptureTests
             var second = CourseJson.Save(course, root, false);
             check(second.EndsWith(" (2).json", StringComparison.Ordinal) && File.ReadAllText(path) == "{\"meu\":\"arquivo\"}" && CourseJson.Save(course, root, false) == second,
                 "Course JSON never replaces a file that is not from the same course");
+            var whole = course with { Curso = "Parcial", Aulas = [.. course.Aulas, new(2, "B", "https://x/b.m3u8")] };
+            var half = whole with { Aulas = [whole.Aulas[0]] };
+            var saved = CourseJson.Save(whole, root, true);
+            check(CourseJson.SaveAndDescribe(() => half, () => root, true, partial: true).Contains("foi mantido") && CourseManifest.Import(saved).Aulas.Count == 2 &&
+                  CourseJson.SaveAndDescribe(() => half with { Curso = "Nova" }, () => root, true, partial: true).Contains("Nova.json"),
+                "A stopped capture keeps the fuller JSON of the same course");
             check(Directory.GetFiles(root, "*.tmp", SearchOption.AllDirectories).Length == 0, "Course JSON leaves no temporary file");
             var blocked = Path.Combine(root, "arquivo"); File.WriteAllText(blocked, "");
             check(CourseJson.SaveAndDescribe(() => course, () => blocked, false).Contains("o JSON não foi salvo", StringComparison.Ordinal) &&
@@ -36,6 +42,47 @@ internal static class CourseCaptureTests
                 "A failed course JSON is reported without undoing the import");
         }
         finally { Directory.Delete(root, true); }
+    }
+
+    private sealed class Now<T>(Action<T> action) : IProgress<T> { public void Report(T value) => action(value); }
+
+    // Um capturador de mentira que só termina quando o Studio fecha a entrada dele, como o de verdade ao parar.
+    private static void StoppedCaptureKeepsLessons(Action<bool, string> check)
+    {
+        var folder = Directory.CreateTempSubdirectory("stopped-capture-").FullName;
+        var previous = Environment.GetEnvironmentVariable(CourseCapture.DirectoryOverride);
+        try
+        {
+            Environment.SetEnvironmentVariable(CourseCapture.DirectoryOverride, folder);
+            Directory.CreateDirectory(Path.Combine(folder, "node_modules"));
+            foreach (var file in CourseCapture.Files) File.WriteAllText(Path.Combine(folder, file), "{}");
+            File.WriteAllText(Path.Combine(folder, "course-scraper.js"), """
+                const say = (e) => console.log("::studio::" + JSON.stringify(e)), args = process.argv;
+                say({ tipo: "aula", atual: 1, total: 3, titulo: "A", ok: true });
+                process.stdin.resume().once("end", () => {
+                  if (args[2].endsWith("/com")) {
+                    require("fs").writeFileSync(args[args.indexOf("--saida") + 1], JSON.stringify({ curso: "Node", aulas: [{ ordem: 1, titulo: "A", url: "https://x/a.m3u8" }] }));
+                    say({ tipo: "fim", ok: 1, total: 3, parcial: true, semLink: [] });
+                  }
+                  process.exit(130);
+                });
+                """);
+            CaptureResult? Stop(string url)
+            {
+                using var stop = new CancellationTokenSource();
+                try
+                {
+                    return CourseCapture.RunAsync(new(url), new Version(1, 0), false, new Now<string>(_ => { }),
+                        new Now<CaptureEvent>(e => { if (e.Kind == "aula") stop.Cancel(); }), stop.Token).GetAwaiter().GetResult();
+                }
+                catch (OperationCanceledException) { return null; }
+            }
+            var half = Stop("https://x/com");
+            check(half is { Stopped: true, Captured: 1, Total: 3, Manifest.Aulas: [{ Titulo: "A" }] } && half.StoppedMessage.StartsWith("Captura parada: 1 de 3 vídeos", StringComparison.Ordinal) &&
+                  half.Summary.StartsWith("Captura parada antes do fim: 1 de 3", StringComparison.Ordinal), "Stopping a capture returns the lessons already captured");
+            check(Stop("https://x/sem") == null, "Stopping before the first link cancels the capture");
+        }
+        finally { Environment.SetEnvironmentVariable(CourseCapture.DirectoryOverride, previous); Directory.Delete(folder, true); }
     }
 
     // Reproduces a desktop PATH without NVM and multiple installed versions.
@@ -221,6 +268,7 @@ internal static class CourseCaptureTests
 
         FindsNodeOutsideDesktopPath(check);
         SavesCourseJson(check);
+        StoppedCaptureKeepsLessons(check);
         KeepsModulesApartFromFolders(check);
 
         // package-lock real do scraper: só registry.npmjs.org com SHA-512.
