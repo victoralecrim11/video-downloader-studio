@@ -43,7 +43,7 @@ A edição Linux tem as mesmas abas. As capturas das duas interfaces são gerada
 
 ## Instalação rápida
 
-A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.130 em 02/01/2027<!-- versao:fim -->). Cada release traz:
+A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.131 em 02/01/2027<!-- versao:fim -->). Cada release traz:
 
 | Asset | Para quem |
 | --- | --- |
@@ -67,6 +67,13 @@ Os motores externos FFmpeg e N_m3u8DL-RE (e o yt-dlp para YouTube e outros sites
 As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGELOG.md).
 
 <!-- novidades:inicio -->
+### 1.1.131 - 02/01/2027
+
+- Adiciona a pausa automática na detecção de vídeos: quando a página para de carregar os vídeos, o Studio espera, tenta de novo e continua do mesmo vídeo ([#149](https://github.com/victoralecrim11/video-downloader-studio/pull/149))
+- Adiciona um aviso em destaque na detecção com o motivo da parada, quantos vídeos faltam e a hora da próxima tentativa ([#149](https://github.com/victoralecrim11/video-downloader-studio/pull/149))
+- Adiciona o botão "Continuar de onde parou", que lê só os vídeos que faltam sem esvaziar a lista ([#149](https://github.com/victoralecrim11/video-downloader-studio/pull/149))
+- Melhora a velocidade da detecção em cursos com arquivo de vídeo direto e em páginas com erro ([#149](https://github.com/victoralecrim11/video-downloader-studio/pull/149))
+
 ### 1.1.130 - 02/01/2027
 
 - Melhora o tempo de publicação: a captura no Firefox é testada ao lado dos pacotes do Linux ([#148](https://github.com/victoralecrim11/video-downloader-studio/pull/148))
@@ -86,10 +93,6 @@ As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGE
 - Corrige a janela de captura, que era minimizada junto com a janela principal ([#144](https://github.com/victoralecrim11/video-downloader-studio/pull/144))
 - Melhora a abertura do programa: abrir o Studio de novo mostra o que já está aberto ([#144](https://github.com/victoralecrim11/video-downloader-studio/pull/144))
 - Melhora a estabilidade dos testes da captura no Windows ([#145](https://github.com/victoralecrim11/video-downloader-studio/pull/145))
-
-### 1.1.125 - 02/01/2027
-
-- Melhora o tempo de publicação: os testes da captura rodam em paralelo e a versão nova sai mais cedo depois de cada mudança ([#143](https://github.com/victoralecrim11/video-downloader-studio/pull/143))
 <!-- novidades:fim -->
 
 ## Visualização das tabelas

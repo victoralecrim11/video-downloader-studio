@@ -2,6 +2,13 @@
 
 Versões publicadas do Video Downloader Studio, da mais nova para a mais antiga. Depois de cada release, o workflow **Changelog e README** acrescenta a versão aqui e atualiza o README. Números que faltam na sequência não tiveram release própria: as mudanças saíram na versão seguinte.
 
+## 1.1.131 - 02/01/2027
+
+- Adiciona a pausa automática na detecção de vídeos: quando a página para de carregar os vídeos, o Studio espera, tenta de novo e continua do mesmo vídeo ([#149](https://github.com/victoralecrim11/video-downloader-studio/pull/149))
+- Adiciona um aviso em destaque na detecção com o motivo da parada, quantos vídeos faltam e a hora da próxima tentativa ([#149](https://github.com/victoralecrim11/video-downloader-studio/pull/149))
+- Adiciona o botão "Continuar de onde parou", que lê só os vídeos que faltam sem esvaziar a lista ([#149](https://github.com/victoralecrim11/video-downloader-studio/pull/149))
+- Melhora a velocidade da detecção em cursos com arquivo de vídeo direto e em páginas com erro ([#149](https://github.com/victoralecrim11/video-downloader-studio/pull/149))
+
 ## 1.1.130 - 02/01/2027
 
 - Melhora o tempo de publicação: a captura no Firefox é testada ao lado dos pacotes do Linux ([#148](https://github.com/victoralecrim11/video-downloader-studio/pull/148))
