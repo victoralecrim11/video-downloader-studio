@@ -19,7 +19,7 @@ public readonly record struct OverallProgress(double Percent, string Text)
         }
         if (total == 0) return new(0, "");
         var average = done == total ? 100 : Math.Min(99.9, sum / total);
-        return new(average, $"{Format(average)} · {done} de {total} {(total == 1 ? "aula concluída" : "aulas concluídas")}");
+        return new(average, $"{Format(average)} · {done} de {total} {(total == 1 ? "vídeo concluído" : "vídeos concluídos")}");
     }
 
     /// <summary>União de vídeos: a porcentagem é a da etapa; sem ela, a barra diz só o que está acontecendo.</summary>

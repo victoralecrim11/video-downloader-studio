@@ -85,7 +85,7 @@ internal static class CourseCaptureTests
         var automatic = CourseCapture.Arguments("s.js", new("https://www.site.com/v", "firefox", Detect: true, Automatic: true), "o.json");
         check(automatic.TakeLast(2).SequenceEqual(["--detectar", "--automatico"]) && !automatic.Any(a => a.StartsWith("--curso")), "Automatic detection arguments keep the course name from the page");
         var ready = CourseCapture.ParseEvent("::studio::{\"tipo\":\"pronto\",\"ok\":9,\"total\":10}")!;
-        check(MediaDetection.Text(ready, true, 7) == "Leitura terminada: 9 de 10 aulas com vídeo. Confira a lista e clique em Adicionar à tabela.", "Automatic detection tells when the reading ends");
+        check(MediaDetection.Text(ready, true, 7) == "Leitura terminada: 9 de 10 páginas com vídeo. Confira a lista e clique em Adicionar à tabela.", "Automatic detection tells when the reading ends");
         check(MediaDetection.Problem("abc") == MediaDetection.InvalidUrl && MediaDetection.Problem("https://youtu.be/x") == MediaDetection.YouTubeUrl && MediaDetection.Problem(" https://site.com/v ") == null, "Detection address");
         check(MediaDetection.Choice([1, 3], 720) == "usar 1,3 720" && MediaDetection.Choice([2], 0) == "usar 2" && MediaDetection.Heights.Length == MediaDetection.HeightLabels.Length, "Detection choice line");
         var e = CourseCapture.ParseEvent(CourseCapture.EventPrefix + """{"tipo":"midias","itens":[{"id":1,"titulo":"Aula","formato":"hls","site":"cdn.site","alturas":[720,1080],"duracao":"00:01:05","aoVivo":false,"drm":false,"bytes":0},{"id":2,"titulo":"B","formato":"video","site":"s","bytes":1572864},{"id":3,"titulo":"C","formato":"dash","site":"s","drm":true},{"titulo":"sem id"},7]}""")!;
@@ -128,7 +128,7 @@ internal static class CourseCaptureTests
         course.Follow(CourseCapture.ParseEvent("::studio::{\"tipo\":\"lendo\"}")!); check(course.ModulesNote == MediaDetection.ReadingModules, "Reading the modules is announced");
         var read = CourseCapture.ParseEvent("::studio::{\"tipo\":\"lista\",\"curso\":\"n8n\",\"aulas\":6,\"modulos\":2,\"detalhe\":[{\"nome\":\"Início\",\"aulas\":1},{\"nome\":\"Agentes\",\"aulas\":4},{\"aulas\":2},3]}")!;
         course.Follow(read);
-        check(course.ModulesNote == "Módulos do curso (2, com 5 aulas): Início (1 aula) · Agentes (4 aulas) · 1 sem módulo" && course.ModulesTip == "1. Início (1 aula)\n2. Agentes (4 aulas)" && course.CourseModules.SequenceEqual(["Início", "Agentes"]), "Course modules are listed with their lessons");
+        check(course.ModulesNote == "Módulos do curso (2, com 5 vídeos): Início (1 vídeo) · Agentes (4 vídeos) · 1 sem módulo" && course.ModulesTip == "1. Início (1 vídeo)\n2. Agentes (4 vídeos)" && course.CourseModules.SequenceEqual(["Início", "Agentes"]), "Course modules are listed with their lessons");
         check(MediaDetection.Text(read, false, 2) == "2 vídeos encontrados." && MediaDetection.Text(read, true, 2) == read.Text, "Reading the modules keeps the video count in manual mode");
         course.Follow(CourseCapture.ParseEvent("::studio::{\"tipo\":\"lista\",\"aulas\":9,\"detalhe\":[]}")!); check(course.ModulesNote == MediaDetection.NoModules, "A course without modules shows a warning");
         course.Clear(); check(course.ModulesNote == "" && course.CourseModules.Count == 0, "A new detection forgets the modules");
@@ -188,8 +188,8 @@ internal static class CourseCaptureTests
             "Capture tells which browser is used and why it fell back");
         check(CourseCapture.OpenBrowserSetupUrl("chrome") == "chrome://inspect/#remote-debugging" && CourseCapture.OpenBrowserSetupUrl("msedge") == "edge://inspect/#remote-debugging",
             "Capture shows the setup page of the chosen browser");
-        var lesson = CourseCapture.ParseEvent("::studio::{\"tipo\":\"aula\",\"atual\":2,\"total\":8,\"ordem\":2,\"titulo\":\"Aula B\",\"ok\":false,\"erro\":\"aula bloqueada (sem acesso)\"}");
-        check(lesson is { Kind: "aula", Current: 2, Total: 8, Title: "Aula B", Ok: false } && lesson.Text.Contains("sem link (aula bloqueada", StringComparison.Ordinal), "Capture lesson event parsed");
+        var lesson = CourseCapture.ParseEvent("::studio::{\"tipo\":\"aula\",\"atual\":2,\"total\":8,\"ordem\":2,\"titulo\":\"Aula B\",\"ok\":false,\"erro\":\"vídeo bloqueado (sem acesso)\"}");
+        check(lesson is { Kind: "aula", Current: 2, Total: 8, Title: "Aula B", Ok: false } && lesson.Text.Contains("sem link (vídeo bloqueado", StringComparison.Ordinal), "Capture lesson event parsed");
         var broken = CourseCapture.ParseEvent("::studio::{\"tipo\":\"erro\",\"motivo\":\"A página demorou demais para responder.\",\"detalhe\":\"page.goto: Timeout\\n    at async main (x.js:1:1)\"}")!;
         string[] trace = ["Abrindo https://x", "    at async run (/x/course-scraper.js:1:2)", "    at async main (/x/course-scraper.js:2168:16)"];
         check(CourseCapture.FailureMessage(1, broken, trace) == "A captura falhou. A página demorou demais para responder." &&
@@ -203,10 +203,10 @@ internal static class CourseCaptureTests
             "Capture failure keeps the trace in a file without tokens");
         var end = CourseCapture.ParseEvent("::studio::{\"tipo\":\"fim\",\"ok\":7,\"total\":8,\"semLink\":[3],\"expira\":\"2026-12-22T01:00:00.000Z\"}");
         check(end is { Kind: "fim", Current: 7, Total: 8 } && end.Missing.SequenceEqual([3]) && end.Expires == new DateTimeOffset(2026, 12, 22, 1, 0, 0, TimeSpan.Zero), "Capture end event parsed");
-        check(CourseCapture.ParseEvent("::studio::{\"tipo\":\"modulo\",\"nome\":\"Fundamentos\",\"aulas\":28,\"pagina\":1}")?.Text == "Módulo 1: Fundamentos (28 aulas).", "Capture module event parsed");
-        check(CourseCapture.ParseEvent("::studio::{\"tipo\":\"modulo\",\"nome\":\"Agentes\",\"aulas\":426,\"pagina\":24,\"modulos\":24}")?.Text == "24 módulos encontrados, com 426 aulas." &&
-            CourseCapture.ParseEvent("::studio::{\"tipo\":\"lista\",\"curso\":\"n8n\",\"aulas\":426,\"paginas\":1,\"modulos\":24}")?.Text == "426 aulas em 24 módulos encontradas em n8n." &&
-            CourseCapture.ParseEvent("::studio::{\"tipo\":\"lista\",\"curso\":\"n8n\",\"aulas\":9}")?.Text == "9 aulas encontradas em n8n.", "Capture counts modules, not lessons");
+        check(CourseCapture.ParseEvent("::studio::{\"tipo\":\"modulo\",\"nome\":\"Fundamentos\",\"aulas\":28,\"pagina\":1}")?.Text == "Módulo 1: Fundamentos (28 vídeos).", "Capture module event parsed");
+        check(CourseCapture.ParseEvent("::studio::{\"tipo\":\"modulo\",\"nome\":\"Agentes\",\"aulas\":426,\"pagina\":24,\"modulos\":24}")?.Text == "24 módulos encontrados, com 426 vídeos." &&
+            CourseCapture.ParseEvent("::studio::{\"tipo\":\"lista\",\"curso\":\"n8n\",\"aulas\":426,\"paginas\":1,\"modulos\":24}")?.Text == "426 vídeos em 24 módulos encontrados em n8n." &&
+            CourseCapture.ParseEvent("::studio::{\"tipo\":\"lista\",\"curso\":\"n8n\",\"aulas\":9}")?.Text == "9 vídeos encontrados em n8n.", "Capture counts modules, not lessons");
         check(WindowFit.Overflow(800,600,760,420)==(false,false)&&WindowFit.Overflow(400,600,760,420)==(true,false)&&WindowFit.Overflow(800,300,760,420)==(false,true)&&
             WindowFit.Overflow(400,430,760,420)==(true,true)&&WindowFit.Overflow(765,300,760,420)==(true,true)&&WindowFit.Overflow(760,420,760,420)==(false,false), "Small windows scroll instead of cutting controls");
         check(CourseCapture.ParseEvent("Abrindo https://x") == null && CourseCapture.ParseEvent("::studio::{quebrado") == null && CourseCapture.ParseEvent("::studio::{\"tipo\":\"x\"}") == null,
@@ -217,7 +217,7 @@ internal static class CourseCaptureTests
               CourseCapture.RawUrl("v1.1.40", "package.json") == "https://raw.githubusercontent.com/victoralecrim11/video-downloader-studio/v1.1.40/tools/course-scraper/package.json",
             "Scraper comes from this version's tag, then main");
         var result = new CaptureResult(new("IA para Produto", null, [new(1, "A", "https://x/a.m3u8")]), 7, 8, [3], null);
-        check(result.Summary == "7 de 8 aulas capturadas de IA para Produto. O site não mostrou divisão em módulos. Sem link: 003.", "Capture summary lists lessons without link");
+        check(result.Summary == "7 de 8 vídeos capturados de IA para Produto. O site não mostrou divisão em módulos. Sem link: 003.", "Capture summary lists lessons without link");
 
         FindsNodeOutsideDesktopPath(check);
         SavesCourseJson(check);

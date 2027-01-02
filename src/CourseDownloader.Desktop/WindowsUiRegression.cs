@@ -248,7 +248,7 @@ internal static class WindowsUiRegression
         window.ShowModules();Require(modules.Text==CourseDownloader.Core.MediaDetection.NoModules,"Detect: missing modules warning.");
         window.List.Follow(new("lista",Total:300){CourseModules=Enumerable.Range(1,24).Select(i=>new CourseDownloader.Core.CourseModule($"Assunto número {i}",i)).ToList()});
         window.ShowModules();Layout(window);
-        Require(modules.Text.StartsWith("Módulos do curso (24, com 300 aulas; passe o mouse para ver todos): Assunto número 1 (1 aula)",StringComparison.Ordinal)&&(modules.ToolTip as string)?.Split('\n').Length==24
+        Require(modules.Text.StartsWith("Módulos do curso (24, com 300 vídeos; passe o mouse para ver todos): Assunto número 1 (1 vídeo)",StringComparison.Ordinal)&&(modules.ToolTip as string)?.Split('\n').Length==24
             &&modules.ActualHeight is >10 and <51,$"Detect: modules of the course: {modules.ActualHeight:0} {modules.Text}");
         Require(((FrameworkElement)window.FindName("VideoGrid")).ActualHeight>=110,"Detect: list collapsed by the modules.");
         Save(window,$"detect-modules-{(dark?"dark":"light")}");

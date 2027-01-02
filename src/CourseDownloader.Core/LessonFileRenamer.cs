@@ -14,7 +14,7 @@ public static class LessonFileRenamer
         foreach (var path in localSources.Values)
             if (!LocalLibrary.IsInside(root, path)) throw new IOException("Vídeo fora da pasta escolhida. Recarregue a pasta.");
         if (localSources.Values.Distinct(StringComparer.OrdinalIgnoreCase).Count() != localSources.Count)
-            throw new IOException("Um arquivo foi associado a mais de uma aula.");
+            throw new IOException("Um arquivo foi associado a mais de um vídeo.");
         return RenameCore(manifest.Aulas, renamed, a => ExistingVideos.Locate(root, manifest, a, direct),
             a => manifest.Destination(root, a, direct), localSources, keepLocalFolder);
     }
@@ -23,7 +23,7 @@ public static class LessonFileRenamer
     {
         var targets = renamed.ToDictionary(a => a.Ordem);
         if (targets.Count != original.Count || original.Any(a => !targets.ContainsKey(a.Ordem)))
-            throw new FormatException("As ordens das aulas não correspondem.");
+            throw new FormatException("As ordens dos vídeos não correspondem.");
         var moves = new List<(string From, string To)>();
         foreach (var lesson in original)
         {
@@ -35,7 +35,7 @@ public static class LessonFileRenamer
             if (isLocal && !ExistingVideos.IsUsable(from)) throw new IOException("Um vídeo local não está mais disponível. Recarregue a pasta.");
             if (string.Equals(from, to, StringComparison.OrdinalIgnoreCase) || !File.Exists(from)) continue;
             if (File.Exists(to) || Directory.Exists(to))
-                throw new IOException($"Já existe um destino para a aula {lesson.Ordem}. Nenhum arquivo foi alterado.");
+                throw new IOException($"Já existe um destino para o vídeo {lesson.Ordem}. Nenhum arquivo foi alterado.");
             moves.Add((from, to));
         }
         DestinationClaims.EnsureFree(moves.SelectMany(m => new[] { Path.GetDirectoryName(m.From)!, Path.GetDirectoryName(m.To)! }));

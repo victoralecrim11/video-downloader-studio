@@ -15,10 +15,10 @@ public static class UploadSources
         var found = lessons switch
         {
             0 => "A biblioteca desta janela está vazia.",
-            1 => "A aula da biblioteca desta janela ainda não tem MP4 na pasta de destino" + where,
-            _ => $"As {lessons} aulas da biblioteca desta janela ainda não têm MP4 na pasta de destino" + where
+            1 => "O vídeo da biblioteca desta janela ainda não tem MP4 na pasta de destino" + where,
+            _ => $"Os {lessons} vídeos da biblioteca desta janela ainda não têm MP4 na pasta de destino" + where
         };
-        return found + "\n\nEscolher agora a pasta onde estão os vídeos? As subpastas entram como módulos. A lista de aulas da biblioteca não muda e nada é enviado ainda.";
+        return found + "\n\nEscolher agora a pasta onde estão os vídeos? As subpastas entram como módulos. A lista de vídeos da biblioteca não muda e nada é enviado ainda.";
     }
 
     /// <summary>Vídeo que sai da fila quando a pasta passa a ser <paramref name="folder"/>. O que foi adicionado à mão com Adicionar MP4 fica.</summary>

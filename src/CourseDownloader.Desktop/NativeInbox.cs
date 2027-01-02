@@ -80,5 +80,5 @@ internal static class NativeInbox
 }
 internal sealed record InboxItem(string Path, CourseManifest Manifest)
 {
-    public string Label => $"{Manifest.Curso} · {Manifest.Aulas.Count} aulas · {OutputFormats.Id(OutputFormats.Parse(Manifest.Formato)).ToUpperInvariant()}";
+    public string Label => $"{Manifest.Curso} · {Manifest.Aulas.Count} vídeos · {OutputFormats.Id(OutputFormats.Parse(Manifest.Formato)).ToUpperInvariant()}";
 }

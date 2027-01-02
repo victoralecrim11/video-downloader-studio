@@ -44,7 +44,7 @@ public static class CourseJson
     {
         try { return $" JSON salvo em {Save(manifest(), root(), direct)}."; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException or ArgumentException or NotSupportedException)
-        { return $" As aulas estão na tabela, mas o JSON não foi salvo: {ex.Message} Use Exportar JSON."; }
+        { return $" Os vídeos estão na tabela, mas o JSON não foi salvo: {ex.Message} Use Exportar JSON."; }
     }
 
     /// <summary>Leva os módulos da tabela para o JSON do curso que já está na pasta, sem tocar nos links. Devolve o caminho, ou null se não há JSON desse curso.</summary>

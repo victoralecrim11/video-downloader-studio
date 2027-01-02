@@ -1748,7 +1748,7 @@ public partial class YouTubePanel : UserControl
             Require(notice?.Contains("monte a fila")==true&&notice.Contains("público infantil")&&!notice.Contains("direitos"),"upload with an empty queue: "+notice);
             // Janela nova: a biblioteca ainda não tem vídeos, mas a pasta escolhida tem.
             Library=()=>[];LibraryPlace=()=>(2,folder);notice=null;LoadClick(this,new RoutedEventArgs());
-            Require(asked?.Contains("As 2 aulas")==true&&asked.Contains(folder)&&notice==LocalLibrary.NoVideos&&rows.Count==0,"empty folder: "+notice);
+            Require(asked?.Contains("Os 2 vídeos")==true&&asked.Contains(folder)&&notice==LocalLibrary.NoVideos&&rows.Count==0,"empty folder: "+notice);
             var module=Directory.CreateDirectory(Path.Combine(folder,"Modulo 1")).FullName;
             File.WriteAllText(Path.Combine(module,"1 - Aula.mp4"),"sintético");notice=null;LoadClick(this,new RoutedEventArgs());
             Require(notice==null&&rows.Count==1&&rows[0].Module=="Modulo 1"&&Status.Text=="1 MP4 na fila.","folder videos: "+Status.Text);

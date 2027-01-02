@@ -83,7 +83,7 @@ internal sealed class TracksDialog : Window
         trackGrid.Columns.Add(Text("Módulo",nameof(TrackChoice.Nome),Star(1),110));
         trackGrid.Columns.Add(Text("Vídeos",nameof(TrackChoice.Resumo),new DataGridLength(140)));
         lessonGrid.Columns.Add(Text("Módulo",nameof(TrackLesson.Trilha),Star(1),80));
-        lessonGrid.Columns.Add(Text("Aula no site",nameof(TrackLesson.Titulo),Star(1.4),120));
+        lessonGrid.Columns.Add(Text("Vídeo no site",nameof(TrackLesson.Titulo),Star(1.4),120));
         lessonGrid.Columns.Add(Text("Duração",nameof(TrackLesson.Duracao),new DataGridLength(96)));
         lessonGrid.Columns.Add(new DataGridTemplateColumn{Header="Arquivo",Width=Star(1.6),MinWidth=110,CellTemplate=new FuncDataTemplate<TrackLesson>((_,_)=>
             new ComboBox{HorizontalAlignment=HorizontalAlignment.Stretch,MinHeight=28,Padding=new Thickness(8,3),PlaceholderText="Escolha o arquivo",
@@ -97,7 +97,7 @@ internal sealed class TracksDialog : Window
         var leftTitle=new TextBlock{Text="1. Marque as trilhas ou os módulos na sequência desejada",FontWeight=FontWeight.SemiBold};
         var left=new DockPanel{Children={leftTitle,tools,moves,trackGrid}};
         DockPanel.SetDock(leftTitle,Dock.Top);DockPanel.SetDock(tools,Dock.Top);DockPanel.SetDock(moves,Dock.Bottom);
-        var rightTitle=new TextBlock{Text="2. Confira o arquivo de cada aula",FontWeight=FontWeight.SemiBold,};
+        var rightTitle=new TextBlock{Text="2. Confira o arquivo de cada vídeo",FontWeight=FontWeight.SemiBold,};
         var situationLabel=new TextBlock{Text=CourseTracks.SituationLabel,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,10,0)};
         var view=new DockPanel{Margin=new Thickness(0,6),Children={situationLabel,situation}};DockPanel.SetDock(situationLabel,Dock.Left);
         var right=new DockPanel{Children={rightTitle,view,lessonGrid}};DockPanel.SetDock(rightTitle,Dock.Top);DockPanel.SetDock(view,Dock.Top);

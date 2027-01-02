@@ -8,12 +8,12 @@ namespace CourseDownloader.Core;
 public static class UnitedDownloads
 {
     public const string FolderName = ".aulas";
-    public const string KeepLessonsLabel = "Manter também as aulas separadas";
-    public const string KeepLessonsTip = "Vale para MP4 único por módulo ou do curso. Desmarcado (padrão): as aulas baixadas são temporárias e saem depois que o MP4 unido fica pronto e conferido. Marcado: cada aula também fica na pasta do curso. Vídeos que já estavam na pasta nunca são apagados.";
+    public const string KeepLessonsLabel = "Manter também os vídeos separados";
+    public const string KeepLessonsTip = "Vale para MP4 único por módulo ou do curso. Desmarcado (padrão): os vídeos baixados são temporários e saem depois que o MP4 unido fica pronto e conferido. Marcado: cada vídeo também fica na pasta do curso. Arquivos que já estavam na pasta nunca são apagados.";
     /// <summary>Situação da aula sem arquivo próprio que já está dentro de um MP4 unido.</summary>
     public const string UnitedStatus = "Já existe (no MP4 unido)";
     public const string AlreadyUnited = "Os MP4 unidos já existem em .compilados e não foram refeitos. Para gerar de novo, mova ou renomeie os arquivos de lá.";
-    public const string PendingNotice = "MP4 unido não gerado: há aulas pendentes. As aulas já baixadas foram guardadas; clique em Baixar para continuar.";
+    public const string PendingNotice = "MP4 unido não gerado: há vídeos pendentes. Os vídeos já baixados foram guardados; clique em Baixar para continuar.";
 
     private static readonly StringComparison PathComparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
@@ -135,13 +135,13 @@ public static class UnitedDownloads
         var text = (generated == 1 ? "1 MP4 unido gerado" : $"{generated} MP4 unidos gerados") + " em .compilados.";
         text += removed switch
         {
-            0 when left == 0 => " Aulas individuais preservadas.",
+            0 when left == 0 => " Vídeos individuais preservados.",
             0 => "",
-            1 => " A aula temporária foi removida.",
-            _ => $" As {removed} aulas temporárias foram removidas."
+            1 => " O vídeo temporário foi removido.",
+            _ => $" Os {removed} vídeos temporários foram removidos."
         };
-        if (unverified > 0) text += $" {unverified} MP4 com duração diferente da soma das aulas ou com erro de leitura: confira antes de usar.";
-        if (left > 0) text += $" {left} aula(s) continuam na pasta {FolderName}.";
+        if (unverified > 0) text += $" {unverified} MP4 com duração diferente da soma dos vídeos ou com erro de leitura: confira antes de usar.";
+        if (left > 0) text += $" {left} vídeo(s) continuam na pasta {FolderName}.";
         return text;
     }
 

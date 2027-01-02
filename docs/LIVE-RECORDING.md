@@ -22,7 +22,7 @@ O Studio grava transmissões ao vivo pela mesma fila de downloads, no Windows (W
    - a conexão cai (o que foi gravado é salvo; não há nova tentativa automática quando nada foi gravado após parar).
 6. A gravação (TS na HLS e no YouTube, MP4/M4A na DASH) é finalizada com FFmpeg no formato escolhido. Em MP4 é um remux sem recodificar (`-c copy`), rápido mesmo para gravações longas. Se o FFmpeg falhar, o TS bruto fica em `.incompletos`.
 
-**Cancelar** a fila descarta a gravação em andamento (o TS fica em `.incompletos`). **Pausar aula** não se aplica a gravações ao vivo.
+**Cancelar** a fila descarta a gravação em andamento (o TS fica em `.incompletos`). **Pausar vídeo** não se aplica a gravações ao vivo.
 
 ## Limitações conhecidas
 

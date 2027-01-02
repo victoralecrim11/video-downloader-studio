@@ -8,11 +8,11 @@ public static class TableCleanup
         running||active>0?$"Há {Math.Max(active,1)} item(ns) em andamento. Cancele ou aguarde terminar antes de limpar a tabela.":null;
 
     public static string LibraryPrompt(int rows,int pending) =>
-        $"Limpar a tabela com {rows} aula(s)? Só a lista some da tela; nenhum vídeo baixado ou arquivo será apagado." +
-        (pending>0?$" Atenção: {pending} aula(s) ainda não foram baixadas e sairão da lista.":"");
+        $"Limpar a tabela com {rows} vídeo(s)? Só a lista some da tela; nenhum vídeo baixado ou arquivo será apagado." +
+        (pending>0?$" Atenção: {pending} vídeo(s) ainda não foram baixados e sairão da lista.":"");
 
     public static string LibraryDone(int rows) =>
-        $"Tabela limpa: {rows} aula(s) removida(s) da lista. Os arquivos baixados continuam na pasta. Use Carregar MP4 da pasta para vê-los de novo.";
+        $"Tabela limpa: {rows} vídeo(s) removido(s) da lista. Os arquivos baixados continuam na pasta. Use Carregar MP4 da pasta para vê-los de novo.";
 
     /// <summary>Nome e módulo de uma lista que entra no lugar da atual. O que está nos campos só vale se foi digitado:
     /// se veio com a tabela anterior, é do outro curso. Reimportar a mesma lista (algum link igual) mantém os dois.</summary>

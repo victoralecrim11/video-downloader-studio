@@ -9,18 +9,18 @@ public static class LessonOrder
     public const string UpLabel = "Subir";
     public const string DownLabel = "Descer";
     public const string MoveToLabel = "Mover para o nº";
-    public const string UpTip = "Sobe as aulas selecionadas uma posição (Alt+Seta para cima). A ordem da tabela é a ordem dos downloads e da união.";
-    public const string DownTip = "Desce as aulas selecionadas uma posição (Alt+Seta para baixo). A ordem da tabela é a ordem dos downloads e da união.";
-    public const string MoveToTip = "Leva as aulas selecionadas, juntas, para o número informado. As outras são renumeradas.";
-    public const string HandleTip = "Arraste para mudar a ordem. Com várias aulas selecionadas, todas vão juntas.";
+    public const string UpTip = "Sobe os vídeos selecionados uma posição (Alt+Seta para cima). A ordem da tabela é a ordem dos downloads e da união.";
+    public const string DownTip = "Desce os vídeos selecionados uma posição (Alt+Seta para baixo). A ordem da tabela é a ordem dos downloads e da união.";
+    public const string MoveToTip = "Leva os vídeos selecionados, juntos, para o número informado. Os outros são renumerados.";
+    public const string HandleTip = "Arraste para mudar a ordem. Com vários vídeos selecionados, todos vão juntos.";
     public const string HandleText = "≡";
-    public const string Busy = "Aguarde o término da operação atual para mudar a ordem das aulas.";
-    public const string NothingSelected = "Selecione uma ou mais aulas na tabela para mover.";
-    public const string InvalidNumber = "Informe o número da posição para onde as aulas vão.";
-    public const string ViewRestored = "A tabela voltou para a ordem das aulas. Agora arraste a aula para a nova posição.";
+    public const string Busy = "Aguarde o término da operação atual para mudar a ordem dos vídeos.";
+    public const string NothingSelected = "Selecione um ou mais vídeos na tabela para mover.";
+    public const string InvalidNumber = "Informe o número da posição para onde os vídeos vão.";
+    public const string ViewRestored = "A tabela voltou para a ordem dos vídeos. Agora arraste o vídeo para a nova posição.";
 
     public static string Done(int count) =>
-        (count == 1 ? "1 aula movida." : $"{count} aulas movidas.") + " Os downloads e a união seguem a nova ordem; arquivos já baixados não foram renomeados.";
+        (count == 1 ? "1 vídeo movido." : $"{count} vídeos movidos.") + " Os downloads e a união seguem a nova ordem; arquivos já baixados não foram renomeados.";
 
     public static List<T> Sorted<T>(IEnumerable<T> items, Func<T, int> order) => items.OrderBy(order).ToList();
 

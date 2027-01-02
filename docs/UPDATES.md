@@ -107,7 +107,7 @@ Desde a v1.1.52, a tabela da biblioteca (títulos, ordem, módulos, links, aulas
 
 A preferência da pasta de destino é independente da instalação e do cache de atualizações; o arquivo library-destination.json fica no diretório de dados por usuário.
 
-Em Colar links e títulos, use Importar TXT para abrir o arquivo no editor, revise o conteúdo e confirme a importação. Listas sem URLs devem ser usadas em edição de títulos em lote. A tabela tem rolagem própria; Acompanhar aula ativa leva à próxima aula iniciada e pode ser desligado. Passe o mouse sobre as abas e opções para consultar a ajuda contextual.
+Em Colar links e títulos, use Importar TXT para abrir o arquivo no editor, revise o conteúdo e confirme a importação. Listas sem URLs devem ser usadas em edição de títulos em lote. A tabela tem rolagem própria; Acompanhar vídeo ativo leva à próxima aula iniciada e pode ser desligado. Passe o mouse sobre as abas e opções para consultar a ajuda contextual.
 
 ### Migração dos nomes dos assets
 

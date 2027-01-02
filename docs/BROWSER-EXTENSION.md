@@ -82,7 +82,7 @@ Para cada item registrado a extensão guarda `Referer`, `Origin`, `User-Agent` e
 
 ## Formato do download (0.2.0)
 
-O popup tem o campo **Formato do download no Studio**: MP4 (padrão), MKV, WebM, MP3, M4A ou Opus. A escolha vai no JSON exportado e na lista enviada por Native Messaging (`formato`) e seleciona o mesmo formato em **Arquivo de cada aula** ao importar no Studio, onde ainda pode ser trocada antes de baixar. Listas sem o campo continuam em MP4.
+O popup tem o campo **Formato do download no Studio**: MP4 (padrão), MKV, WebM, MP3, M4A ou Opus. A escolha vai no JSON exportado e na lista enviada por Native Messaging (`formato`) e seleciona o mesmo formato em **Arquivo de cada vídeo** ao importar no Studio, onde ainda pode ser trocada antes de baixar. Listas sem o campo continuam em MP4.
 
 - MP4 mantém o comportamento anterior da biblioteca. MKV copia os fluxos sem recodificar. WebM recodifica em VP9 e Opus.
 - MP3, M4A e Opus salvam só o áudio e geram um arquivo por aula; a união em um vídeo único e o envio ao YouTube Studio não se aplicam a arquivos de áudio.

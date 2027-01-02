@@ -16,7 +16,7 @@ public static class ExistingVideos
     {
         var target = Path.Combine(folder, CourseManifest.FileStem(lesson) + extension);
         if (owned.Contains(target) && IsUsable(target))
-            throw new FormatException($"Aula {lesson.Ordem}: o arquivo \"{Path.GetFileName(target)}\" já é de outra aula da tabela. Mude o título de uma das duas para baixar.");
+            throw new FormatException($"Vídeo {lesson.Ordem}: o arquivo \"{Path.GetFileName(target)}\" já é de outro vídeo da tabela. Mude o título de um dos dois para baixar.");
     }
 
     public static bool IsUsable(string path) => File.Exists(path) && new FileInfo(path).Length > 0;

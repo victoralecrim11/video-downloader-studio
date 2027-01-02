@@ -10,7 +10,7 @@ namespace CourseDownloader.AvaloniaDesktop;
 /// <summary>"Capturar curso pelo navegador": cola a URL de uma aula, o Studio usa o navegador selecionado e captura o curso.</summary>
 internal sealed class CaptureDialog : Window
 {
-    private readonly TextBox url=new(){Watermark="https://... (página do curso ou de uma aula)"};
+    private readonly TextBox url=new(){Watermark="https://... (página do curso ou de um vídeo)"};
     private readonly TextBox destination=new();
     private readonly Button browse=new(){Content="Procurar...",Margin=new Thickness(8,0,0,0)};
     private readonly CheckBox direct=new(){Content="Pasta escolhida já é a pasta do curso"};
@@ -54,7 +54,7 @@ internal sealed class CaptureDialog : Window
         ToolTip.SetTip(number,CourseCapture.NumberModulesTip);
         ToolTip.SetTip(listOnly,CourseCapture.ListOnlyTip);ToolTip.SetShowOnDisabled(listOnly,true);
         ToolTip.SetTip(openBrowser,CourseCapture.OpenBrowserTip);
-        ToolTip.SetTip(destination,"Onde ficam os vídeos e o JSON do curso. É a mesma Pasta de destino da Biblioteca: se você mudar aqui, muda lá quando as aulas entrarem na tabela.");
+        ToolTip.SetTip(destination,"Onde ficam os vídeos e o JSON do curso. É a mesma Pasta de destino da Biblioteca: se você mudar aqui, muda lá quando os vídeos entrarem na tabela.");
         ToolTip.SetTip(direct,"Marcado: tudo fica direto na pasta escolhida. Desmarcado: o Studio cria dentro dela uma pasta com o nome do curso.");
         browse.Click+=async(_,_)=>await PickFolder();
         var folderLabel=new TextBlock{Text="Pasta de destino",FontWeight=FontWeight.SemiBold,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,8,0)};
@@ -80,9 +80,9 @@ internal sealed class CaptureDialog : Window
         openBrowser.IsCheckedChanged+=(_,_)=>ShowSetup();
         browser.SelectionChanged+=(_,_)=>ShowSetup();ShowSetup();
         var header=new StackPanel{Spacing=8,Children={
-            new TextBlock{Text="Cole o endereço da página do curso ou de uma aula. O Studio captura o link de vídeo e o módulo de cada aula e coloca todas na tabela, prontas para baixar. O JSON do curso fica salvo na pasta de destino.",TextWrapping=TextWrapping.Wrap},
+            new TextBlock{Text="Cole o endereço da página do curso ou de um vídeo. O Studio captura o link e o módulo de cada vídeo e coloca todos na tabela, prontos para baixar. O JSON do curso fica salvo na pasta de destino.",TextWrapping=TextWrapping.Wrap},
             new TextBlock{Text="Se o navegador pedir login, entre: a captura volta para o curso e começa sozinha. Use só em cursos que você tem direito de acessar.",TextWrapping=TextWrapping.Wrap,FontSize=12},
-            new TextBlock{Text="Endereço do curso ou da aula",FontWeight=FontWeight.SemiBold},url,
+            new TextBlock{Text="Endereço do curso ou do vídeo",FontWeight=FontWeight.SemiBold},url,
             new DockPanel{Children={folderLabel,browse,destination}},direct,
             new WrapPanel{Children={new TextBlock{Text="Navegador",VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,8,0)},browser,new Border{Width=20},number}},listOnly,browserHint,openBrowser,setup
             }};
@@ -165,7 +165,7 @@ internal sealed class CaptureDialog : Window
     private async Task Capture()
     {
         if(running!=null)return;
-        if(!CourseCapture.IsValidUrl(url.Text,out _)){message.Text="Cole o endereço (https://...) do curso ou de uma aula.";return;}
+        if(!CourseCapture.IsValidUrl(url.Text,out _)){message.Text="Cole o endereço (https://...) do curso ou de um vídeo.";return;}
         try{ExistingVideos.NormalizeRoot(destination.Text??"");}
         catch(Exception ex) when(ex is FormatException or ArgumentException or IOException){message.Text=ex.Message;destination.Focus();return;}
         running=new CancellationTokenSource();

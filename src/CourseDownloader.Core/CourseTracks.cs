@@ -113,7 +113,7 @@ public sealed class TrackSituation : INotifyPropertyChanged
     public int Count { get; private set; }
     public string Text => $"{label} ({Count})";
     public override string ToString() => Text;
-    public static IReadOnlyList<TrackSituation> List() => [new(null, "Todas as aulas"), new(TrackMatch.Doubt, "Em dúvida"), new(TrackMatch.Missing, "Sem arquivo"), new(TrackMatch.Found, "Com arquivo")];
+    public static IReadOnlyList<TrackSituation> List() => [new(null, "Todos os vídeos"), new(TrackMatch.Doubt, "Em dúvida"), new(TrackMatch.Missing, "Sem arquivo"), new(TrackMatch.Found, "Com arquivo")];
     internal void Update(IEnumerable<TrackLesson> lessons) { Count = lessons.Count(l => Match == null || l.Current == Match); PropertyChanged?.Invoke(this, new(nameof(Text))); }
     public event PropertyChangedEventHandler? PropertyChanged;
 }
@@ -147,18 +147,18 @@ public sealed class TrackChoice : INotifyPropertyChanged
 public sealed class CourseTracks
 {
     public const string ButtonLabel = "Montar JSON com vídeos baixados";
-    public const string ButtonTip = "Para quem já tem os MP4: lê do site do curso (Alura, Udemy, Rocketseat e outros) só os nomes dos módulos e das aulas, mesmo bloqueadas, casa com os vídeos da pasta e monta a tabela e o JSON na ordem do curso.";
+    public const string ButtonTip = "Para quem já tem os MP4: lê do site do curso (Alura, Udemy, Rocketseat e outros) só os nomes dos módulos e dos vídeos, mesmo bloqueados, casa com os arquivos da pasta e monta a tabela e o JSON na ordem do curso.";
     public const string WindowTitle = "Montar JSON com vídeos já baixados";
-    public const string ReadIntro = "Cole o endereço da página do curso, de uma trilha ou do catálogo, em qualquer plataforma que mostre a lista de aulas. O Studio lê só os nomes, mesmo com cadeado. Depois marque as trilhas ou os módulos na sequência em que devem ficar e confira o arquivo de cada aula. Nenhum vídeo é baixado, movido ou renomeado.";
+    public const string ReadIntro = "Cole o endereço da página do curso, de uma trilha ou do catálogo, em qualquer plataforma que mostre a lista de vídeos. O Studio lê só os nomes, mesmo com cadeado. Depois marque as trilhas ou os módulos na sequência em que devem ficar e confira o arquivo de cada vídeo. Nenhum vídeo é baixado, movido ou renomeado.";
     public const string FilterLabel = "Filtrar catálogo (opcional)";
     public const string FilterTip = "Só para catálogos com vários cursos: lê apenas os que têm este texto no nome, e fica bem mais rápido. No endereço de um curso só, deixe vazio.";
     // Exemplos dentro dos campos vazios, para cada um dizer para que serve.
-    public const string UrlHint = "https://... página que mostra os módulos e as aulas";
+    public const string UrlHint = "https://... página que mostra os módulos e os vídeos";
     public const string FilterHint = "Ex.: React";
-    public const string SearchHint = "Buscar módulo ou aula";
-    public const string SearchTip = "Mostra na lista abaixo só as trilhas ou os módulos com este texto no nome ou nas aulas. Não muda o que já está marcado.";
+    public const string SearchHint = "Buscar módulo ou vídeo";
+    public const string SearchTip = "Mostra na lista abaixo só as trilhas ou os módulos com este texto no nome ou nos vídeos. Não muda o que já está marcado.";
     public const string SituationLabel = "Situação do arquivo";
-    public const string SituationTip = "Escolha quais aulas aparecem na lista: todas, só as em dúvida, só as sem arquivo ou só as que já têm arquivo. Não muda o que está marcado nem o JSON.\nA aula que você resolver continua na lista até você trocar o filtro.";
+    public const string SituationTip = "Escolha quais vídeos aparecem na lista: todos, só os em dúvida, só os sem arquivo ou só os que já têm arquivo. Não muda o que está marcado nem o JSON.\nO vídeo que você resolver continua na lista até você trocar o filtro.";
     public const string NameHint = "Preenchido ao marcar os módulos; você pode mudar";
     public const string OpenBrowserLabel = "Usar o meu Chrome ou Edge já aberto (para sites que só mostram a lista com login, como a área do aluno)";
     public const string OpenBrowserTip = CourseCapture.OpenBrowserTip + "\n" + CourseCapture.OpenBrowserSetup + "\nChrome: chrome://inspect/#remote-debugging\nEdge: edge://inspect/#remote-debugging";
@@ -168,7 +168,7 @@ public sealed class CourseTracks
     public static string BuiltSummary(CourseManifest list)
     {
         var tracks = list.Aulas.Select(a => a.Modulo).Distinct().Count();
-        return $"{list.Aulas.Count} {(list.Aulas.Count == 1 ? "aula montada" : "aulas montadas")} com os vídeos já baixados. Para juntar, escolha " +
+        return $"{list.Aulas.Count} {(list.Aulas.Count == 1 ? "vídeo montado" : "vídeos montados")} com os arquivos já baixados. Para juntar, escolha " +
             (tracks > 1 ? "MP4 único do curso (tudo em um arquivo) ou MP4 único por módulo (um por trilha ou módulo)" : "MP4 único do curso") + " e clique em Unir vídeos existentes.";
     }
     public string Summary(TrackCatalog catalog) => $"{Tracks.Count} {(Tracks.Count == 1 ? "trilha ou módulo lido" : "trilhas ou módulos lidos")} em {catalog.LidoEm.ToLocalTime():dd/MM/yyyy HH:mm}; {Tracks.Count(t => t.HasFiles)} com vídeos nesta pasta.";
@@ -266,11 +266,11 @@ public sealed class CourseTracks
         {
             if (sequence.Count == 0) return "Marque pelo menos uma trilha ou um módulo.";
             var undecided = Lessons.Count(l => l.Selected == null);
-            if (undecided > 0) return undecided == 1 ? "1 aula em dúvida: escolha o arquivo dela na lista." : $"{undecided} aulas em dúvida: escolha o arquivo de cada uma na lista.";
+            if (undecided > 0) return undecided == 1 ? "1 vídeo em dúvida: escolha o arquivo dele na lista." : $"{undecided} vídeos em dúvida: escolha o arquivo de cada um na lista.";
             var chosen = Lessons.Where(l => l.Selected?.File != null).ToList();
-            if (chosen.Count == 0) return "Nenhuma aula do que você marcou tem arquivo.";
+            if (chosen.Count == 0) return "Nenhum vídeo do que você marcou tem arquivo.";
             var repeated = chosen.GroupBy(l => l.Selected!.File!.Path).FirstOrDefault(g => g.Count() > 1);
-            return repeated == null ? null : $"O mesmo arquivo está em {repeated.Count()} aulas: {Path.GetFileName(repeated.Key)}.";
+            return repeated == null ? null : $"O mesmo arquivo está em {repeated.Count()} vídeos: {Path.GetFileName(repeated.Key)}.";
         }
     }
 
@@ -280,7 +280,7 @@ public sealed class CourseTracks
         {
             if (Blocker is { } blocker) return blocker;
             int used = Lessons.Count(l => l.Selected?.File != null), missing = Lessons.Count - used;
-            return $"{used} {(used == 1 ? "aula" : "aulas")} em {sequence.Count} {(sequence.Count == 1 ? "trilha ou módulo" : "trilhas ou módulos")}." +
+            return $"{used} {(used == 1 ? "vídeo" : "vídeos")} em {sequence.Count} {(sequence.Count == 1 ? "trilha ou módulo" : "trilhas ou módulos")}." +
                 (missing > 0 ? $" {missing} sem arquivo {(missing == 1 ? "fica" : "ficam")} de fora." : "");
         }
     }
@@ -331,7 +331,7 @@ public sealed class CourseTracks
         {
             var exact = group.Where(i => Close(lessons[i].Seconds, results[i].Files[0].Seconds, lessons[i].Limit)).ToList();
             foreach (var i in group)
-                if (exact.Count != 1 || i != exact[0]) results[i] = new(TrackMatch.Doubt, "outra trilha ou outro módulo tem uma aula com esse mesmo título", results[i].Files);
+                if (exact.Count != 1 || i != exact[0]) results[i] = new(TrackMatch.Doubt, "outra trilha ou outro módulo tem um vídeo com esse mesmo título", results[i].Files);
         }
         return tracks.Select((t, n) => new TrackChoice(t.Nome, Enumerable.Range(0, lessons.Count).Where(i => lessons[i].Track == n)
             .Select(i => new TrackLesson(t.Nome, lessons[i].Lesson, results[i].Match, results[i].Reason, results[i].Files, files)).ToList())).ToList();
@@ -419,7 +419,7 @@ public static class LocalFiles
     {
         var lessons = manifest.Aulas.Select(a => locate(a) is { } path ? a with { Arquivo = Relative(folder, path) } : a).ToList();
         if (lessons.FirstOrDefault(a => string.IsNullOrWhiteSpace(a.Url) && string.IsNullOrWhiteSpace(a.Arquivo)) is { } orphan)
-            throw new FormatException($"A aula {orphan.Ordem} não tem link nem vídeo nesta pasta. Salve o JSON na pasta dos vídeos.");
+            throw new FormatException($"O vídeo {orphan.Ordem} não tem link nem arquivo nesta pasta. Salve o JSON na pasta dos vídeos.");
         return CourseManifest.Validate(manifest with { Aulas = lessons });
     }
 }

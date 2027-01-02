@@ -22,7 +22,7 @@ Check(!DependencyInstaller.IsTrustedAsset("BtbN/FFmpeg-Builds","https://github.c
 var course = CourseManifest.FromText("Introdução | https://example.com/a.m3u8\nVariáveis,https://example.com/b.m3u8\nhttps://example.com/c.m3u8", "Curso");
 Check(course.Aulas.Count == 3, "TXT: três aulas");
 Check(CourseManifest.FileStem(course.Aulas[0]) == "001 - Introdução", "nome e ordem");
-Check(course.Aulas[2].Titulo == "Aula 003", "fallback de título");
+Check(course.Aulas[2].Titulo == "Vídeo 003", "fallback de título");
 Check(CourseManifest.SafeName("CON") == "_CON", "nome reservado Windows");
 Check(!CourseManifest.SafeName("../x").Contains('/'), "sanitização");
 Invalid(() => CourseManifest.FromText("https://example.com/a.m3u8\nhttps://example.com/a.m3u8", "C"), "URL duplicada");
@@ -30,7 +30,9 @@ Invalid(() => CourseManifest.FromText("file:///c:/secret.m3u8", "C"), "protocolo
 var dedup = CourseManifest.FromText("Intro | https://example.com/a.m3u8\nhttps://example.com/b.m3u8\nRepetida | https://example.com/a.m3u8\nhttps://example.com/c.m3u8\n\"https://example.com/b.m3u8\"", "C", removeDuplicateUrls: true);
 Check(dedup.Aulas.Count == 3 && dedup.UrlsRepetidasRemovidas == 2, "Links repetidos removidos no TXT");
 Check(dedup.Aulas.Select(a => a.Ordem).SequenceEqual(new[] { 1, 2, 3 }) && dedup.Aulas[0].Titulo == "Intro", "Ordem renumerada mantendo a primeira ocorrência");
-Check(dedup.Aulas[1].Titulo == "Aula 002" && dedup.Aulas[2].Titulo == "Aula 003" && dedup.Aulas[2].Url.EndsWith("/c.m3u8"), "Título automático acompanha a nova ordem");
+Check(dedup.Aulas[1].Titulo == "Vídeo 002" && dedup.Aulas[2].Titulo == "Vídeo 003" && dedup.Aulas[2].Url.EndsWith("/c.m3u8"), "Título automático acompanha a nova ordem");
+var dedupOld = CourseManifest.PreserveMetadata(new("J", null, [new(1, "A", "https://example.com/x.mp4"), new(2, "B", "https://example.com/x.mp4"), new(3, "Aula 003", "https://example.com/z.mp4")]), null, null, removeDuplicateUrls: true);
+Check(dedupOld.Aulas[1].Titulo == "Vídeo 002", "Título automático de lista antiga (Aula NNN) também acompanha a nova ordem");
 Check(CourseManifestText.DuplicatesRemoved(dedup) == " (2 links repetidos removidos)" && CourseManifestText.DuplicatesRemoved(course) == "", "Mensagem de links repetidos removidos");
 var dedupYt = CourseManifest.FromText("https://youtu.be/dQw4w9WgXcQ\nhttps://www.youtube.com/watch?v=dQw4w9WgXcQ", "C", removeDuplicateUrls: true);
 Check(dedupYt.Aulas.Count == 1 && dedupYt.UrlsRepetidasRemovidas == 1, "YouTube em formatos diferentes conta como repetido");
@@ -167,7 +169,7 @@ try {
 } finally { Directory.Delete(libraryRoot,true); }
 var mixed = CourseManifest.FromText("Introducao | https://example.com/a.m3u8\nhttps://example.com/b.m3u8?x=1,2 | FastAPI\nhttps://example.com/c.m3u8", "Curso");
 Check(mixed.Aulas[0].Titulo == "Introducao" && mixed.Aulas[1].Titulo == "FastAPI" && mixed.Aulas[1].Url == "https://example.com/b.m3u8?x=1,2", "Both title and URL orders supported");
-Check(CourseManifest.FileStem(mixed.Aulas[1]) == "002 - FastAPI" && mixed.Aulas[2].Titulo == "Aula 003", "Imported titles become ordered filenames");
+Check(CourseManifest.FileStem(mixed.Aulas[1]) == "002 - FastAPI" && mixed.Aulas[2].Titulo == "Vídeo 003", "Imported titles become ordered filenames");
 Check(CourseManifest.FromText("https://example.com/a.webm | Aula", "Curso").Aulas[0].Titulo=="Aula","Reverse direct video URL");
 Check(MediaSources.YouTubeUrl("https://youtu.be/abcdefghijk?list=PLtest",false)=="https://www.youtube.com/watch?v=abcdefghijk","Single video canonicalization");
 Check(MediaSources.YouTubeUrl("https://www.youtube.com/watch?v=abcdefghijk&list=PLtest",true)=="https://www.youtube.com/playlist?list=PLtest","Playlist canonicalization");
@@ -234,7 +236,7 @@ try {
     var flatJobs = VideoCompiler.Plan(flat, compileRoot, true, CompilationMode.PerModule, flatInput);
     Check(flatJobs.Select(j => Path.GetFileName(j.Output)).SequenceEqual(["001 - Fundamentos.mp4", "002 - Comunicação.mp4"]) && flatJobs[0].Inputs.Count == 2
         && flat.Aulas.All(l => flat.Destination(compileRoot, l, true).TrimEnd(Path.DirectorySeparatorChar) == compileRoot), "Modules split the MP4 per module without subfolders");
-    Check(VideoCompiler.Describe(flat, CompilationMode.PerModule) == "2 MP4, um por módulo: Fundamentos (2 aulas), Comunicação (1 aula)", "Union confirmation lists each module");
+    Check(VideoCompiler.Describe(flat, CompilationMode.PerModule) == "2 MP4, um por módulo: Fundamentos (2 vídeos), Comunicação (1 vídeo)", "Union confirmation lists each module");
     var bare = flat with { Aulas = flat.Aulas.Select(l => l with { Modulo = null }).ToList() };
     Check(VideoCompiler.NeedsModules(bare, CompilationMode.PerModule) && !VideoCompiler.NeedsModules(bare, CompilationMode.WholeCourse)
         && !VideoCompiler.NeedsModules(bare with { Modulo = "Único" }, CompilationMode.PerModule) && !VideoCompiler.NeedsModules(flat, CompilationMode.PerModule), "Per-module union asks for modules only when the list has none");
@@ -292,7 +294,7 @@ Check(UploadOutcome.FromRemote("failed","failed")==UploadState.Failed,"YouTube p
 Check(UploadOutcome.IsDefiniteFailure("uploadLimitExceeded")&&!UploadOutcome.ContinueAfterUploadError("uploadLimitExceeded"),"Daily limit stops queue without retry");
 Check(UploadOutcome.ContinueAfterUploadError("invalidTitle")&&!UploadOutcome.IsDefiniteFailure(null),"Only known metadata failures continue; uncertain result blocked");
 Check(UploadSources.Blocked(true,1,true,true)==null&&UploadSources.Blocked(true,0,true,false) is {} missing&&missing.Contains("monte a fila")&&missing.Contains("público infantil")&&!missing.Contains("conecte o canal"),"Upload lists everything that is missing");
-Check(UploadSources.FolderPrompt(0,null).StartsWith("A biblioteca desta janela está vazia.")&&UploadSources.FolderPrompt(2,"/cursos").Contains("As 2 aulas")&&UploadSources.FolderPrompt(2,"/cursos").Contains("/cursos"),"Empty library offers a folder");
+Check(UploadSources.FolderPrompt(0,null).StartsWith("A biblioteca desta janela está vazia.")&&UploadSources.FolderPrompt(2,"/cursos").Contains("Os 2 vídeos")&&UploadSources.FolderPrompt(2,"/cursos").Contains("/cursos"),"Empty library offers a folder");
 {
     var rootA=Path.Combine(Path.GetTempPath(),"Curso A");var rootB=Path.Combine(Path.GetTempPath(),"Curso B");
     Check(LocalLibrary.SameFolder(rootA,rootA+Path.DirectorySeparatorChar)&&!LocalLibrary.SameFolder(rootA,rootB)&&!LocalLibrary.SameFolder(rootA,"inválida"),"Same folder ignores the final separator");
@@ -345,7 +347,7 @@ Check(actual.SequenceEqual(new[]{"a","x","b","y","c"})&&moves.All(m=>m.Id!="x"&&
 Check(PlaylistOrdering.Plan(mixedPlaylist,i=>null).Count==0,"No numbered entries leaves playlist unchanged");
 Check(UploadOutcome.Explain("manualSortRequired").Contains("classificação manual"),"Manual ordering diagnostic");
 Check(TableCleanup.LibraryBlocker(true,0)!=null&&TableCleanup.LibraryBlocker(false,2)!=null&&TableCleanup.LibraryBlocker(false,0)==null,"Clear table blocked while downloads run");
-Check(TableCleanup.LibraryPrompt(5,2).Contains("nenhum vídeo baixado")&&TableCleanup.LibraryPrompt(5,2).Contains("2 aula(s)")&&!TableCleanup.LibraryPrompt(5,0).Contains("Atenção"),"Clear table prompt keeps files");
+Check(TableCleanup.LibraryPrompt(5,2).Contains("nenhum vídeo baixado")&&TableCleanup.LibraryPrompt(5,2).Contains("2 vídeo(s)")&&!TableCleanup.LibraryPrompt(5,0).Contains("Atenção"),"Clear table prompt keeps files");
 Check(TableCleanup.QueuePrompt(4,3).Contains("não é publicado de novo")&&TableCleanup.SameFile("/a.mp4",10,5,"/a.mp4",10,5)&&!TableCleanup.SameFile("/a.mp4",10,5,"/a.mp4",11,5)&&!TableCleanup.SameFile("/a.mp4",0,0,"/a.mp4",0,0),"Cleared queue recognizes the same sent file");
 var removedVideos=new HashSet<string>{"v1"};
 var deletionReconciled=false;

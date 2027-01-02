@@ -447,7 +447,7 @@ public partial class MainWindow : Window
         }
         foreach (var lesson in manifest.Aulas) rows.Add(new(lesson) { LocalPath = lesson.ArquivoLocal });
         FitColumns();
-        Summary.Text = $"{rows.Count} aula(s) importada(s){CourseManifestText.DuplicatesRemoved(manifest)}. Confira títulos e ordem.";
+        Summary.Text = $"{rows.Count} vídeo(s) importado(s){CourseManifestText.DuplicatesRemoved(manifest)}. Confira títulos e ordem.";
         ScanExisting();
     }
     private void FitColumns()
@@ -481,7 +481,7 @@ public partial class MainWindow : Window
     private void UpdateSelectionLabel()
     {
         if (LibraryLabel == null || LessonGrid == null) return;
-        LibraryLabel.Text = $"Aulas: {rows.Count} | Selecionadas: {SelectedRows().Count} • Ctrl/Shift para selecionar • arraste pelo {LessonOrder.HandleText} para mudar a ordem";
+        LibraryLabel.Text = $"Vídeos: {rows.Count} | Selecionados: {SelectedRows().Count} • Ctrl/Shift para selecionar • arraste pelo {LessonOrder.HandleText} para mudar a ordem";
     }
     private void SelectAllClick(object sender, RoutedEventArgs e) => LessonGrid.SelectAllCells();
     private CourseManifest BatchManifest()
@@ -489,7 +489,7 @@ public partial class MainWindow : Window
         var manifest = Current(organize: true);
         if (SelectedOnly.IsChecked != true) return manifest;
         var ids = SelectedRows().Select(r => r.Ordem).ToHashSet();
-        if (ids.Count == 0) throw new FormatException("Selecione uma ou mais aulas na tabela.");
+        if (ids.Count == 0) throw new FormatException("Selecione um ou mais vídeos na tabela.");
         return manifest with { Aulas = manifest.Aulas.Where(a => ids.Contains(a.Ordem)).ToList() };
     }
 
@@ -732,7 +732,7 @@ public partial class MainWindow : Window
         if (matches.Count == 0) { ScanExisting(); MessageBox.Show(this, "Nenhum vídeo com nome diferente e ordem única foi encontrado nas pastas previstas."); return; }
         var preview = string.Join("\n", matches.Take(12).Select(x => $"{x.Lesson.Ordem:D3}: {x.Lesson.Titulo} -> {x.Match!.Title}"));
         if (matches.Count > 12) preview += $"\n... e mais {matches.Count - 12}";
-        if (MessageBox.Show(this, "Confirme que os vídeos pertencem às mesmas aulas. Os títulos da lista serão atualizados; nenhum arquivo será movido.\n\n" + preview,
+        if (MessageBox.Show(this, "Confirme que os arquivos pertencem aos mesmos vídeos da lista. Os títulos da lista serão atualizados; nenhum arquivo será movido.\n\n" + preview,
             "Associar vídeos existentes", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
         foreach (var pair in matches)
             rows.Single(r => r.Ordem == pair.Lesson.Ordem).Titulo = pair.Match!.Title;
@@ -755,7 +755,7 @@ public partial class MainWindow : Window
         SetModules(dialog.Result);
         if (dialog.MoveFiles) ModuleFolders.IsChecked = true;
         ScanExisting();
-        Summary.Text = $"{dialog.Result.Count} aulas distribuídas; {moved} MP4 movidos. Confira os módulos antes de baixar.";
+        Summary.Text = $"{dialog.Result.Count} vídeos distribuídos; {moved} MP4 movidos. Confira os módulos antes de baixar.";
     });
     // Uma captura por janela do Studio; janelas diferentes capturam ao mesmo tempo.
     private CaptureWindow? captureWindow;
@@ -819,7 +819,7 @@ public partial class MainWindow : Window
     {
         if (dialog.Result is not { } list) return;
         var pending = rows.Count(r => r.LocalPath == null);
-        if (pending > 0 && MessageBox.Show(this, $"Substituir a lista atual ({pending} aulas para baixar) por {list.Aulas.Count} aulas de {list.Curso}? Nenhum vídeo será excluído.", CourseTracks.WindowTitle, MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
+        if (pending > 0 && MessageBox.Show(this, $"Substituir a lista atual ({pending} vídeos para baixar) por {list.Aulas.Count} vídeos de {list.Curso}? Nenhum vídeo será excluído.", CourseTracks.WindowTitle, MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
         { Summary.Text = "A lista atual foi mantida."; return; }
         LoadTracks(list);
     }
@@ -840,7 +840,7 @@ public partial class MainWindow : Window
                 Summary.Text = result.ModulesSummary(filled, matched) + (matched > 0 ? CourseJson.UpdateAndDescribe(CourseName.Text, filled, Root, Direct) : "");
                 return;
             }
-            if (rows.Count > 0 && MessageBox.Show(this, $"Substituir a lista atual por {result.Manifest.Aulas.Count} aulas de {result.Manifest.Curso}? Nenhum vídeo será excluído.", "Importar captura", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
+            if (rows.Count > 0 && MessageBox.Show(this, $"Substituir a lista atual por {result.Manifest.Aulas.Count} vídeos de {result.Manifest.Curso}? Nenhum vídeo será excluído.", "Importar captura", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
             { Summary.Text = "Captura descartada; a lista atual foi mantida."; return; }
             if (dialog.NewDestination is { } destination)
             {
@@ -857,7 +857,7 @@ public partial class MainWindow : Window
     {
         Try(() =>
         {
-            var dialog = new OpenFileDialog { Filter = "Listas de aulas|*.txt;*.csv;*.json" };
+            var dialog = new OpenFileDialog { Filter = "Listas de vídeos|*.txt;*.csv;*.json" };
             if (dialog.ShowDialog(this) == true) ImportFile(dialog.FileName);
         });
     }
@@ -894,7 +894,7 @@ public partial class MainWindow : Window
         else
         {
             var manifest = ReadList(files.Paths[0]);
-            if (rows.Count > 0 && !ConfirmDrop($"Substituir a lista atual por {manifest.Aulas.Count} aulas de {manifest.Curso}? Nenhum vídeo será excluído."))
+            if (rows.Count > 0 && !ConfirmDrop($"Substituir a lista atual por {manifest.Aulas.Count} vídeos de {manifest.Curso}? Nenhum vídeo será excluído."))
             { Summary.Text = "Importação cancelada; a lista atual foi mantida."; return; }
             LoadManifest(manifest);
         }
@@ -1306,7 +1306,7 @@ public partial class MainWindow : Window
         Dispatcher.Invoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, new Action(() => { }));
         if (!bar.IsVisible) throw new InvalidOperationException("Progress bar hidden with a percentage.");
         RefreshMetrics(); UpdateLayout();
-        if (Progress.Value != 21 || ProgressText.Text != "21% · 0 de 2 aulas concluídas" || ProgressText.ActualHeight <= 0 || ProgressBox.ActualHeight > Progress.ActualHeight)
+        if (Progress.Value != 21 || ProgressText.Text != "21% · 0 de 2 vídeos concluídos" || ProgressText.ActualHeight <= 0 || ProgressBox.ActualHeight > Progress.ActualHeight)
             throw new InvalidOperationException($"Overall progress without its figures: {ProgressText.Text} {ProgressBox.ActualHeight}/{Progress.ActualHeight}");
         if (FailureTip() != null) throw new InvalidOperationException("Failure notice shown without failures.");
         rows[1].Status = FailureReport.Status(DownloadFailures.ForStatus(403, false)); RefreshMetrics(); AddSummary(" | aviso"); UpdateLayout();
@@ -1885,7 +1885,7 @@ public partial class MainWindow : Window
             var row = rows.Single(r => r.Ordem == lesson.Ordem);
             var path = row.LocalPath ?? ExistingVideos.Locate(root, manifest, lesson, direct, DownloadExtension);
             if (!LocalLibrary.IsInside(root,path) || !ExistingVideos.IsUsable(path))
-                throw new IOException($"Aula {lesson.Ordem}: MP4 ausente. Conclua os downloads antes de unir.");
+                throw new IOException($"Vídeo {lesson.Ordem}: MP4 ausente. Conclua os downloads antes de unir.");
             return path;
         }, wholeList);
         if (wholeList && jobs.Count == 0) { Summary.Text = UnitedDownloads.AlreadyUnited; return; }
@@ -1946,14 +1946,14 @@ public partial class MainWindow : Window
             var root = Root(); var direct = Direct; var height = CompilationHeight;
             var wholeList = manifest.Aulas.Count == rows.Count;
             var originals = wholeList && KeepLessons.IsChecked != true && Directory.Exists(UnitedDownloads.Folder(manifest, root, direct))
-                ? "As aulas baixadas só para esta união saem depois que o MP4 unido for conferido. Os outros MP4 serão preservados." : "Os MP4 originais serão preservados.";
+                ? "Os vídeos baixados só para esta união saem depois que o MP4 unido for conferido. Os outros MP4 serão preservados." : "Os MP4 originais serão preservados.";
             if (MessageBox.Show(this, $"Unir {manifest.Aulas.Count} vídeos locais em {height}p?\n\nSerá gerado: {VideoCompiler.Describe(manifest, mode)}.\n\n{originals} A conversão pode consumir espaço e CPU.", "Compilar vídeos", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
             using var claim = DestinationClaims.Claim(manifest, root, direct);
             cancellation = new(); SetBusy(true);
             if (wholeList && KeepLessons.IsChecked == true) ReleaseLessons(manifest, root, direct);
             await CompileFiles(manifest,root,direct,mode,height,cancellation.Token,wholeList);
         }
-        catch (OperationCanceledException) { Summary.Text = "Compilação cancelada. Aulas individuais preservadas."; }
+        catch (OperationCanceledException) { Summary.Text = "Compilação cancelada. Vídeos individuais preservados."; }
         catch (Exception ex) { MessageBox.Show(ex.Message,"Video Downloader Studio",MessageBoxButton.OK,MessageBoxImage.Warning); }
         finally { cancellation?.Dispose(); cancellation = null; SetBusy(false); }
     }
@@ -1968,7 +1968,7 @@ public partial class MainWindow : Window
         {
             if (local) { ScanExisting(); Summary.Text = "Lista de vídeos locais. Use os botões de organização; não é necessário baixar novamente."; return; }
             if (Authorized.IsChecked != true) throw new InvalidOperationException("Confirme as autorizações antes de iniciar.");
-            if (rows.Any(r => string.IsNullOrWhiteSpace(r.Url))) throw new FormatException("Há aulas sem link na lista. Para juntar os vídeos que já estão na pasta, use Unir vídeos existentes.");
+            if (rows.Any(r => string.IsNullOrWhiteSpace(r.Url))) throw new FormatException("Há vídeos sem link na lista. Para juntar os vídeos que já estão na pasta, use Unir vídeos existentes.");
             if (string.IsNullOrWhiteSpace(Destination.Text)) throw new FormatException("Informe a pasta de destino.");
             var mode = SelectedCompilation;
             if (WithCompilationModules(Current(), mode) is not { } manifest) return;
@@ -1992,7 +1992,7 @@ public partial class MainWindow : Window
             if (existing.Keys.All(Done))
             {
                 var remaining = PruneWorkspaces(manifest, root, direct); ScanExisting();
-                Summary.Text = "Todas as aulas já existem no destino. Nenhum download necessário." + WorkspaceNotice(remaining);
+                Summary.Text = "Todos os vídeos já existem no destino. Nenhum download necessário." + WorkspaceNotice(remaining);
                 if (mode != CompilationMode.Separate)
                 {
                     cancellation = new(); SetBusy(true);
@@ -2204,7 +2204,7 @@ public partial class MainWindow : Window
         var eta = active.Length > 0 && active.All(r => r.Eta.HasValue) ? active.Max(r => r.Eta) : null;
         metrics ??= $"Ativos: {active.Length} | Velocidade medida: {LessonRow.FormatSpeed(speed)} | Restante dos ativos: {(eta.HasValue ? eta.Value.ToString(@"hh\:mm\:ss") : "—")}";
         var failures = FailureTip();
-        StudioCounters.Render(Counters, $"{metrics} | Concluídas: {done} | Existentes: {skipped} | Falhas: {failed} | Pausadas: {paused} | Canceladas: {canceled}", _ => failures);
+        StudioCounters.Render(Counters, $"{metrics} | Concluídos: {done} | Existentes: {skipped} | Falhas: {failed} | Pausados: {paused} | Cancelados: {canceled}", _ => failures);
     }
     private void PauseClick(object sender, RoutedEventArgs e)
     {
@@ -2220,7 +2220,7 @@ public partial class MainWindow : Window
         if (recording.Count == 0 && rows.Where(r => LiveStreams.IsRecordingStatus(r.Status)).ToList() is [var only]) recording.Add(only);
         if (recording.Count == 0)
         {
-            MessageBox.Show("Selecione uma aula com estado \"Ao vivo\" para parar e salvar.", "Video Downloader Studio", MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show("Selecione um vídeo com estado \"Ao vivo\" para parar e salvar.", "Video Downloader Studio", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
         foreach (var row in recording) { gates[row.Ordem].Live.RequestStop(); row.Status = LiveStreams.SavingStatus; }
