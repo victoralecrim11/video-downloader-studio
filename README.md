@@ -43,7 +43,7 @@ A edição Linux tem as mesmas abas. As capturas das duas interfaces são gerada
 
 ## Instalação rápida
 
-A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.128 em 02/01/2027<!-- versao:fim -->). Cada release traz:
+A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.129 em 02/01/2027<!-- versao:fim -->). Cada release traz:
 
 | Asset | Para quem |
 | --- | --- |
@@ -67,6 +67,11 @@ Os motores externos FFmpeg e N_m3u8DL-RE (e o yt-dlp para YouTube e outros sites
 As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGELOG.md).
 
 <!-- novidades:inicio -->
+### 1.1.129 - 02/01/2027
+
+- No Linux, a lista de vídeos detectados não mostra mais linhas sobrepostas ou sem os botões enquanto cresce. ([#147](https://github.com/victoralecrim11/video-downloader-studio/pull/147))
+- A detecção automática não reabre mais vídeos anteriores para conferir um vídeo repetido. ([#147](https://github.com/victoralecrim11/video-downloader-studio/pull/147))
+
 ### 1.1.128 - 02/01/2027
 
 - Corrige vídeos que apareciam sem as qualidades na detecção quando o computador ou o site estava lento. ([#146](https://github.com/victoralecrim11/video-downloader-studio/pull/146))
@@ -91,10 +96,6 @@ As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGE
 - Renomeia o botão de captura para "Capturar vídeos pelo navegador" ([#141](https://github.com/victoralecrim11/video-downloader-studio/pull/141))
 - Melhora a edição em lote, com instruções mais claras, exemplo de títulos no campo e aviso de quantos títulos faltam ou sobram ([#140](https://github.com/victoralecrim11/video-downloader-studio/pull/140))
 - Melhora o "Distribuir módulos" da edição em lote no Linux, que já abre dividido pela quantidade de vídeos por módulo ([#140](https://github.com/victoralecrim11/video-downloader-studio/pull/140))
-
-### 1.1.121 - 02/01/2027
-
-- Renomeia os botões para "Pausar download" e "Retomar download" ([#139](https://github.com/victoralecrim11/video-downloader-studio/pull/139))
 <!-- novidades:fim -->
 
 ## Visualização das tabelas

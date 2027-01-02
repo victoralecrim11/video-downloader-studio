@@ -2,6 +2,11 @@
 
 Versões publicadas do Video Downloader Studio, da mais nova para a mais antiga. Depois de cada release, o workflow **Changelog e README** acrescenta a versão aqui e atualiza o README. Números que faltam na sequência não tiveram release própria: as mudanças saíram na versão seguinte.
 
+## 1.1.129 - 02/01/2027
+
+- No Linux, a lista de vídeos detectados não mostra mais linhas sobrepostas ou sem os botões enquanto cresce. ([#147](https://github.com/victoralecrim11/video-downloader-studio/pull/147))
+- A detecção automática não reabre mais vídeos anteriores para conferir um vídeo repetido. ([#147](https://github.com/victoralecrim11/video-downloader-studio/pull/147))
+
 ## 1.1.128 - 02/01/2027
 
 - Corrige vídeos que apareciam sem as qualidades na detecção quando o computador ou o site estava lento. ([#146](https://github.com/victoralecrim11/video-downloader-studio/pull/146))
