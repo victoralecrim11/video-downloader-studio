@@ -42,7 +42,7 @@ A edição Linux tem as mesmas abas. As capturas das duas interfaces são gerada
 
 ## Instalação rápida
 
-A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.115 em 01/01/2027<!-- versao:fim -->). Cada release traz:
+A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.116 em 01/01/2027<!-- versao:fim -->). Cada release traz:
 
 | Asset | Para quem |
 | --- | --- |
@@ -66,6 +66,11 @@ Os motores externos FFmpeg e N_m3u8DL-RE (e o yt-dlp para YouTube e outros sites
 As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGELOG.md).
 
 <!-- novidades:inicio -->
+### 1.1.116 - 01/01/2027
+
+- Adiciona a captura de cursos com o Google Chrome e outros navegadores instalados pelo Flatpak no Linux ([#134](https://github.com/victoralecrim11/video-downloader-studio/pull/134))
+- Corrige o login do YouTube quando o navegador escolhido está instalado pelo Flatpak ([#134](https://github.com/victoralecrim11/video-downloader-studio/pull/134))
+
 ### 1.1.115 - 01/01/2027
 
 - Corrige a fila do YouTube, que marcava todos os vídeos como falha quando o YouTube limitava os pedidos: agora ela pausa, mostra o horário de volta e continua sozinha ([#133](https://github.com/victoralecrim11/video-downloader-studio/pull/133))
@@ -87,11 +92,6 @@ As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGE
 ### 1.1.111 - 01/01/2027
 
 - Adiciona a escolha entre adicionar à lista atual ou substituí-la ao enviar vídeos consultados para a biblioteca, descartando os links repetidos ([#129](https://github.com/victoralecrim11/video-downloader-studio/pull/129))
-
-### 1.1.110 - 31/12/2026
-
-- Quando a captura falha, a janela mostra o motivo em português. ([#128](https://github.com/victoralecrim11/video-downloader-studio/pull/128))
-- Página que demora a terminar de carregar não interrompe mais a captura. ([#128](https://github.com/victoralecrim11/video-downloader-studio/pull/128))
 <!-- novidades:fim -->
 
 ## Visualização das tabelas

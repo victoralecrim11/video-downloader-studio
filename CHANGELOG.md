@@ -2,6 +2,11 @@
 
 Versões publicadas do Video Downloader Studio, da mais nova para a mais antiga. Depois de cada release, o workflow **Changelog e README** acrescenta a versão aqui e atualiza o README. Números que faltam na sequência não tiveram release própria: as mudanças saíram na versão seguinte.
 
+## 1.1.116 - 01/01/2027
+
+- Adiciona a captura de cursos com o Google Chrome e outros navegadores instalados pelo Flatpak no Linux ([#134](https://github.com/victoralecrim11/video-downloader-studio/pull/134))
+- Corrige o login do YouTube quando o navegador escolhido está instalado pelo Flatpak ([#134](https://github.com/victoralecrim11/video-downloader-studio/pull/134))
+
 ## 1.1.115 - 01/01/2027
 
 - Corrige a fila do YouTube, que marcava todos os vídeos como falha quando o YouTube limitava os pedidos: agora ela pausa, mostra o horário de volta e continua sozinha ([#133](https://github.com/victoralecrim11/video-downloader-studio/pull/133))
