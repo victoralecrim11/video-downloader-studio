@@ -1514,6 +1514,60 @@ test("ponta a ponta: a detecção automática não recomeça no fim, dá play se
   assert.deepEqual(full.titles().map(([, file]) => file), [1, 2, 3, 4, 6].map((n) => `/v${n}/master.m3u8`));
 });
 
+test("ponta a ponta: a detecção automática nunca reabre as aulas anteriores e conta o módulo de boas-vindas", { skip: !hasPlaywright() && "playwright-core não instalado" }, async (t) => {
+  // Curso em que a aula 3 repete de propósito o vídeo da 2 e a 6 nunca mostra o dela: com um endereço por aula ou numa página só, que abre sempre na primeira.
+  // O curso grande tem 25 módulos numerados pela página, com as boas-vindas no 01, e 426 aulas.
+  const visits = { links: [], pagina: [] }, video = (n) => (n === 3 ? 2 : n);
+  const item = (n, href) => (href ? `<a href="${href}"><span>${n}. Assunto ${n}</span><span>0${n % 10}:00</span></a>` : `<button class="aula" data-n="${n}"><span>${n}. Assunto ${n}</span><span>0${n % 10}:00</span></button>`);
+  const site = await listen((req, res) => {
+    const [, course, number] = new URL(req.url, "http://x").pathname.split("/"), n = +number || 0;
+    const media = /^v\d$/.test(course);
+    res.setHeader("Content-Type", media ? "application/vnd.apple.mpegurl" : "text/html; charset=utf-8");
+    if (media) return res.end(number === "master.m3u8" ? MASTER : VOD);
+    if (course === "grande") {
+      const sizes = Array.from({ length: 25 }, (_, i) => (i === 0 ? 2 : i === 1 ? 3 : i === 24 ? 16 : i < 21 ? 18 : 21));
+      let at = 0;
+      return res.end(`<!doctype html><title>Grande</title><main><h1>1. Assunto 1</h1><video></video></main><aside>${sizes.map((size, i) => `<section><h3>${String(i + 1).padStart(2, "0")}. ${i ? `Caso ${i}` : "(Comece por aqui) Boas Vindas"}</h3>${Array.from({ length: size }, () => item(++at, `/grande/${at}`)).join("")}</section>`).join("")}</aside>`);
+    }
+    if (!visits[course]) { res.statusCode = 404; return res.end(); }
+    visits[course].push(n);
+    return res.end(`<!doctype html><title>Curso</title><main><h1>${n || 1}. Assunto ${n || 1}</h1><video width="640" height="360"></video></main>
+      <aside>${[1, 2, 3, 4, 5, 6, 7, 8].map((l) => item(l, n ? `/links/${l}` : "")).join("")}</aside>
+      <script>const video = ${video}, load = (n) => { document.querySelector("h1").textContent = n + ". Assunto " + n; if (n !== 6) fetch("/v" + video(n) + "/master.m3u8"); };
+        document.querySelectorAll("button.aula").forEach((b) => { b.onclick = () => load(+b.dataset.n); }); load(${n || 1});</script>`);
+  });
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "anteriores-")), children = [];
+  t.after(async () => { for (const c of children) c.kill(); site.closeAllConnections(); site.close(); await new Promise((r) => setTimeout(r, 300)); fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 }); });
+  const run = (name, address, until, ...more) => new Promise((resolve) => {
+    const args = [path.join(__dirname, "course-scraper.js"), `http://127.0.0.1:${site.address().port}/${address}`, "--headless", "--eventos", "--tempo", "5", "--perfil", path.join(tmp, name), "--saida", path.join(tmp, name + ".json"), ...more];
+    if (chromium) args.push("--navegador", "chromium", "--executavel", chromium);
+    const child = spawn(process.execPath, args), events = [];
+    children.push(child);
+    let text = "";
+    child.stdout.setEncoding("utf8").on("data", (d) => {
+      const lines = (text += d).split("\n"); text = lines.pop();
+      for (const l of lines) if (l.startsWith(cs.EVENT_PREFIX)) events.push(JSON.parse(l.slice(cs.EVENT_PREFIX.length)));
+      if (events.at(-1)?.tipo === until) { child.kill(); resolve(events); }
+    });
+    child.on("exit", () => resolve(events));
+  });
+  const automatic = ["--detectar", "--automatico"];
+  const [links, pagina, grande] = await Promise.all([run("links", "links/1", "pronto", ...automatic, "--abas", "3"), run("pagina", "pagina", "pronto", ...automatic, "--abas", "1"), run("grande", "grande/1", "lista", "--somente-lista")]);
+  const seen = (events) => events.filter((e) => e.tipo === "aula"), failed = (events) => seen(events).filter((e) => !e.ok).map((e) => e.ordem).sort();
+  for (const events of [links, pagina]) assert.deepEqual(seen(events).map((e) => e.atual), [1, 2, 3, 4, 5, 6, 7, 8]); // cada aula é contada uma vez
+  assert.equal(new Set(seen(links).map((e) => e.ordem)).size, 8);
+  // Com três abas, a 2 e a 3 abrem juntas: só a que chegou depois é conferida, e a outra não abre de novo.
+  const opened = (n) => visits.links.filter((v) => v === n).length;
+  assert.equal(Math.min(opened(2), opened(3)), 1, `aulas abertas: ${visits.links}`);
+  assert.deepEqual(failed(links), [6]);
+  assert.match(seen(links).find((e) => e.aviso)?.aviso || "", /mesmo vídeo de "[23]\. Assunto [23]"/);
+  // Numa página só, abrir de novo é voltar à primeira aula: uma vez por aula em dúvida, e nenhuma recarga a mais.
+  assert.deepEqual(failed(pagina), [3, 6]); // com uma aba, o vídeo repetido é tomado pelo da aula anterior
+  assert.ok(visits.pagina.length <= 5, `a página abriu ${visits.pagina.length} vezes`);
+  const list = grande.at(-1);
+  assert.deepEqual([list.aulas, list.modulos, list.detalhe.length, list.detalhe[0]], [426, 25, 25, { nome: "01. (Comece por aqui) Boas Vindas", aulas: 2 }]);
+});
+
 // No fim do arquivo: a lista já tem todos os testes com navegador.
 if (withBrowser.length) nodeTest.describe("com navegador", { concurrency: JOBS }, () => {
   for (const name of withBrowser) nodeTest(name, () => runAlone(name));

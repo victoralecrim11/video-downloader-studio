@@ -1,3 +1,4 @@
+using Avalonia.VisualTree;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
@@ -27,7 +28,7 @@ internal sealed class DetectDialog : Window
     private readonly StackPanel setup;
     private readonly ProgressBar progress=new(){Minimum=0,Maximum=1,Height=6};
     private readonly TextBlock message=new(){TextWrapping=TextWrapping.Wrap,MinHeight=34};
-    private readonly DataGrid grid=new(){AutoGenerateColumns=false,SelectionMode=DataGridSelectionMode.Single,CanUserSortColumns=false,CanUserReorderColumns=false,CanUserResizeColumns=true};
+    private readonly DataGrid grid=new(){AutoGenerateColumns=false,IsReadOnly=true,SelectionMode=DataGridSelectionMode.Single,CanUserSortColumns=false,CanUserReorderColumns=false,CanUserResizeColumns=true};
     private readonly Button close=Action("Fechar","red",120);
     private readonly Button add=Action(MediaDetection.AddLabel,"green",160);
     private readonly Button mark=Action(CourseTracks.MarkAllLabel,"blue",136);
@@ -96,7 +97,7 @@ internal sealed class DetectDialog : Window
                 HorizontalContentAlignment=HorizontalAlignment.Center,VerticalContentAlignment=VerticalAlignment.Center};
             ToolTip.SetTip(one,MediaDetection.RemoveOneTip);one.Click+=(s,_)=>{if((s as Control)?.DataContext is DetectedVideo video)Remove([video.Id]);};
             return one;})});
-        grid.ItemsSource=list.Videos;
+        grid.ItemsSource=rows;
         ToolTip.SetTip(remove,MediaDetection.RemoveTip);mark.Padding=remove.Padding=new Thickness(12,8);
         DockPanel LeftRight(Control left,Control right){DockPanel.SetDock(left,Dock.Left);right.HorizontalAlignment=HorizontalAlignment.Right;return new DockPanel{Children={left,right}};}
         var footer=LeftRight(new StackPanel{Orientation=Orientation.Horizontal,Spacing=10,Children={mark,remove}},new StackPanel{Orientation=Orientation.Horizontal,Spacing=10,Children={close,add}});
@@ -106,7 +107,7 @@ internal sealed class DetectDialog : Window
         Avalonia.Controls.Grid.SetRow(grid,1);Avalonia.Controls.Grid.SetRow(footer,2);Content=layout;WindowResize.Enable(this,420);
         layout.SizeChanged+=(_,e)=>scroll.MaxHeight=Math.Max(60,e.NewSize.Height-MediaDetection.MinimumList-60);
 
-        list.Changed+=EnableAdd;EnableAdd();
+        list.Changed+=()=>{ShowRows();EnableAdd();};EnableAdd();
         mark.Click+=(_,_)=>list.ToggleAll();remove.Click+=(_,_)=>Remove(list.Marked);
         apply.Click+=(_,_)=>{if(!Sent)message.Text=MediaDetection.ModuleApplied(module.Text,list.SetModule(module.Text));};
         browser.SelectionChanged+=(_,_)=>ShowSetup();openBrowser.IsCheckedChanged+=(_,_)=>ShowSetup();ShowSetup();
@@ -148,6 +149,30 @@ internal sealed class DetectDialog : Window
         setup.IsVisible=supported&&openBrowser.IsChecked==true&&running==null;
         setupUrl.Text=CourseCapture.OpenBrowserSetupUrl(SelectedBrowser);
         browserHint.Text=CourseCapture.BrowserHint(SelectedBrowser);browserHint.IsVisible=!supported&&running==null;
+    }
+    /// <summary>Linhas mostradas na tabela. Trocam todas de uma vez: inserir ou tirar linhas no meio faz o DataGrid do Avalonia deixar linhas antigas por cima das outras.</summary>
+    private sealed class Rows:List<DetectedVideo>,System.Collections.Specialized.INotifyCollectionChanged
+    {
+        public event System.Collections.Specialized.NotifyCollectionChangedEventHandler? CollectionChanged;
+        public void Show(IEnumerable<DetectedVideo> videos){Clear();AddRange(videos);CollectionChanged?.Invoke(this,new(System.Collections.Specialized.NotifyCollectionChangedAction.Reset));}
+    }
+    private readonly Rows rows=[];
+    private void ShowRows()
+    {
+        if(rows.SequenceEqual(list.Videos))return;
+        // Quem estava escrevendo um módulo continua no mesmo campo e na mesma posição; quem já rolou para longe dele não volta.
+        var focused=FocusManager?.GetFocusedElement() as Control;
+        var row=focused?.FindAncestorOfType<DataGridRow>();
+        if(row==null||!grid.IsVisualAncestorOf(row)){rows.Show(list.Videos);return;}
+        var video=row.Clip is {Bounds.Height:<=0}?null:focused!.DataContext as DetectedVideo;
+        var (start,end)=focused is TextBox typing?(typing.SelectionStart,typing.SelectionEnd):(0,0);
+        module.Focus(); // com o foco numa linha, o DataGrid a reaproveita na posição antiga
+        rows.Show(list.Videos);
+        Control? Again(){UpdateLayout();return grid.GetVisualDescendants().OfType<Control>().FirstOrDefault(c=>c.GetType()==focused!.GetType()&&c.Focusable&&c.IsEffectivelyVisible&&c.DataContext==video);}
+        var again=video!=null&&rows.Contains(video)?Again():null;
+        if(again==null&&video!=null&&rows.Contains(video)){grid.ScrollIntoView(video,null);again=Again();}
+        (again??grid).Focus();
+        if(again is TextBox box)(box.SelectionStart,box.SelectionEnd)=(start,end);
     }
     /// <summary>Módulos lidos do curso, ou o aviso de que a página não os informa.</summary>
     internal void ShowModules(){modules.Text=list.ModulesNote;modules.IsVisible=modules.Text.Length>0;ToolTip.SetTip(modules,list.ModulesTip);}

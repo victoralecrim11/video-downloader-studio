@@ -1828,6 +1828,7 @@ public sealed partial class StudioWindow : Window
             (localLibraryLoaded,lastLocalFolder)=(local,folder);Refresh();
         }
         Console.WriteLine("PASS: detected videos are added to the end of the table");
+        VerifyDetectTable();
     }
     /// <summary>Sem lista o botão some; com lista ele abre a prévia, e importar leva as aulas para a tabela.</summary>
     private void VerifyReceivedLists()

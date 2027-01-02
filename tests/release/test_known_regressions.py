@@ -122,6 +122,7 @@ CAPTURE = [
     "falha da captura: motivo em português, sem o rastro interno", "visit: página lenta não derruba a captura",
     "parar no meio grava as aulas já capturadas, sem a que pode estar com o vídeo de outra",
     "a detecção automática não recomeça no fim, dá play sem o mouse e, parada, mantém o que achou",
+    "a detecção automática nunca reabre as aulas anteriores e conta o módulo de boas-vindas",
     "Flatpak: acha o navegador instalado e a pasta de dados dele", "Flatpak: abre a janela própria, guarda o login e fecha o navegador",
 ]
 
@@ -191,6 +192,13 @@ class KnownRegressions(unittest.TestCase):
                 self.assertRegex(column, r'MinWidth="\d{2,}"', f"Coluna sem largura mínima em {file.name}")
         for folder in (WPF, LINUX):
             self.assertIn("column without a readable minimum", text(folder))
+
+    def test_linux_detection_table(self):
+        # Linhas antigas ficavam por cima das novas, sem os controles: o DataGrid do Avalonia se perde quando a lista muda no meio com você mexendo nela.
+        source = text(LINUX)
+        self.assertIn("rows on top of each other", source)
+        self.assertIn("row without its controls", source)
+        self.assertNotIn("grid.ItemsSource=list.Videos", source)
 
     def test_capture(self):
         source = text(SCRAPER)
