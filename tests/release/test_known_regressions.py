@@ -108,6 +108,7 @@ CAPTURE = [
     "detecção manual lê os módulos do curso antes de atribuir as aulas", "aulas de cada módulo e atribuição sem chute",
     "aula não vira módulo, seja qual for o endereço das aulas na plataforma",
     "falha da captura: motivo em português, sem o rastro interno", "visit: página lenta não derruba a captura",
+    "Flatpak: acha o navegador instalado e a pasta de dados dele", "Flatpak: abre a janela própria, guarda o login e fecha o navegador",
 ]
 
 
@@ -181,6 +182,12 @@ class KnownRegressions(unittest.TestCase):
         source = text(SCRAPER)
         for marker in CAPTURE:
             self.check(source, marker, marker, "captura")
+
+    def test_google_login_finds_flatpak_browsers(self):
+        # Com o Chrome só no Flatpak, o login do YouTube dizia que o navegador escolhido não existia.
+        source = text("src/Shared/GoogleLogin.cs")
+        for place in ("/var/lib/flatpak/exports/bin/", ".local/share/flatpak/exports/bin"):
+            self.assertIn(place, source)
 
     def test_release_does_not_trust_the_status_filter(self):
         # O filtro da API do GitHub deixou de listar builds aprovados, e a versão não foi publicada.

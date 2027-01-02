@@ -191,6 +191,10 @@ A cada captura o navegador pergunta **Allow remote debugging?**; clique em **All
 - A permissão do navegador é ampla (inclui dados e cookies da sessão). Permita só capturas que você iniciou e desmarque a
   opção se não for mais usar. Uma política da empresa pode bloquear a depuração remota.
 
+No Linux, o Chrome e o Edge instalados pelo Flatpak também são encontrados (pasta `~/.var/app/<aplicativo>/config`). Sem a versão
+de pacote, a janela própria também abre pelo Flatpak, com acesso liberado só à pasta do perfil da captura; isso vale ainda para Opera,
+Brave, Vivaldi e Chromium.
+
 O Chrome não aceita `--remote-debugging-port` no perfil padrão; por isso `--cdp` exige outra pasta de dados, e a janela
 própria usa o perfil do scraper. Essa janela pode ficar aberta ao mesmo tempo que o seu Chrome normal.
 
