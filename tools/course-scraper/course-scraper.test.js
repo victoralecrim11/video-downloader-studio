@@ -1665,7 +1665,9 @@ test("ponta a ponta: quando a página para de carregar os vídeos, a detecção 
     return served++ < 5 ? "ok" : "erro";
   });
   const all = Array.from({ length: 10 }, (_, i) => i + 1);
-  const pausing = start("pausa", "--esperas", "11,11,11"), broken = start("quebrada", "--aulas", "1-6", "--abas", "1");
+  const pausing = start("pausa", "--esperas", "11,11,11");
+  await pausing.until("inicio");
+  const broken = start("quebrada", "--aulas", "1-6", "--abas", "1");
 
   const pause = await pausing.until("pausa");
   assert.deepEqual([pause.motivo, pause.codigo, pause.mensagem, pause.segundos], ["pagina", 0, MESSAGE, 11]);
@@ -1704,7 +1706,13 @@ test("ponta a ponta: a detecção que o site interrompe guarda a lista e continu
     if (freed || n <= 2) return "ok";
     return course === "sessao" && page ? "login" : course === "preso" && !page ? "limite" : course === "lento" && !page ? "erro" : "ok";
   });
-  const stuck = start("preso", "--abas", "1", "--esperas", "2"), session = start("sessao", "--abas", "1"), slow = start("lento", "--abas", "1", "--esperas", "600");
+  // Cada navegador só abre depois que o anterior carregou a página: três abrindo juntos, com os outros testes rodando,
+  // deixaram o Windows do CI sem abrir a primeira página em 30 s.
+  const stuck = start("preso", "--abas", "1", "--esperas", "2");
+  await stuck.until("inicio");
+  const session = start("sessao", "--abas", "1");
+  await session.until("inicio");
+  const slow = start("lento", "--abas", "1", "--esperas", "600");
 
   // 429: espera na primeira recusa; recusando de novo, para e avisa.
   const pause = await stuck.until("pausa");
