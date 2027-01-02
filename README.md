@@ -42,7 +42,7 @@ A edição Linux tem as mesmas abas. As capturas das duas interfaces são gerada
 
 ## Instalação rápida
 
-A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.116 em 01/01/2027<!-- versao:fim -->). Cada release traz:
+A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.117 em 01/01/2027<!-- versao:fim -->). Cada release traz:
 
 | Asset | Para quem |
 | --- | --- |
@@ -66,6 +66,10 @@ Os motores externos FFmpeg e N_m3u8DL-RE (e o yt-dlp para YouTube e outros sites
 As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGELOG.md).
 
 <!-- novidades:inicio -->
+### 1.1.117 - 01/01/2027
+
+- Adiciona o botão para levar à tabela os vídeos já capturados quando você para a captura de um curso no meio ([#135](https://github.com/victoralecrim11/video-downloader-studio/pull/135))
+
 ### 1.1.116 - 01/01/2027
 
 - Adiciona a captura de cursos com o Google Chrome e outros navegadores instalados pelo Flatpak no Linux ([#134](https://github.com/victoralecrim11/video-downloader-studio/pull/134))
@@ -88,10 +92,6 @@ As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGE
 - Melhora a barra geral no Windows, que agora avança durante cada download e não conta falhas como andamento ([#131](https://github.com/victoralecrim11/video-downloader-studio/pull/131))
 - Corrige o botão Baixar no Linux, que não deixava claro que faltava marcar a caixa de autorização ([#130](https://github.com/victoralecrim11/video-downloader-studio/pull/130))
 - Corrige as falhas de download que voltavam para "Aguardando" no Linux, escondendo o motivo ([#130](https://github.com/victoralecrim11/video-downloader-studio/pull/130))
-
-### 1.1.111 - 01/01/2027
-
-- Adiciona a escolha entre adicionar à lista atual ou substituí-la ao enviar vídeos consultados para a biblioteca, descartando os links repetidos ([#129](https://github.com/victoralecrim11/video-downloader-studio/pull/129))
 <!-- novidades:fim -->
 
 ## Visualização das tabelas
