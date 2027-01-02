@@ -757,6 +757,56 @@ test("userDataDir, activePort e sameSite", () => {
   assert.ok(!cs.sameSite("chrome://newtab/", "chrome://newtab/"));
 });
 
+test("Flatpak: acha o navegador instalado e a pasta de dados dele", async (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "scraper-flatpak-"));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const env = { FLATPAK_SYSTEM_DIR: path.join(home, "sistema") };
+  const data = path.join(home, ".var", "app", "com.google.Chrome", "config", "google-chrome");
+  assert.deepEqual(cs.userDataDirs("chrome", "linux", {}, home), [path.join(home, ".config", "google-chrome"), data]);
+  assert.deepEqual(cs.userDataDirs("chrome", "linux", { CHROME_USER_DATA_DIR: "/x" }, home), ["/x"]);
+  assert.equal(cs.userDataDirs("chrome", "win32", { LOCALAPPDATA: "L" }, "H").length, 1);
+  assert.equal(cs.flatpakBrowser("chrome", "linux", env, home), undefined);
+  fs.mkdirSync(path.join(home, ".local", "share", "flatpak", "app", "com.google.Chrome", "current"), { recursive: true });
+  fs.mkdirSync(path.join(home, "sistema", "app", "com.brave.Browser", "current"), { recursive: true });
+  assert.equal(cs.flatpakBrowser("chrome", "linux", env, home), "com.google.Chrome");
+  assert.equal(cs.flatpakBrowser("brave", "linux", env, home), "com.brave.Browser");
+  assert.equal(cs.flatpakBrowser("chrome", "win32", env, home), undefined);
+  assert.equal(cs.flatpakBrowser("firefox", "linux", env, home), undefined);
+
+  // O Chrome do Flatpak aberto, com a depuração remota ativada, é encontrado como o do sistema.
+  const live = await listen(() => {});
+  t.after(() => live.close());
+  fs.mkdirSync(data, { recursive: true });
+  fs.writeFileSync(path.join(data, "DevToolsActivePort"), `${live.address().port}\n/devtools/browser/x`);
+  assert.deepEqual(await cs.openBrowsers("chrome", (name) => cs.userDataDirs(name, "linux", {}, home)), [{ name: "chrome", dir: data }]);
+});
+
+test("Flatpak: abre a janela própria, guarda o login e fecha o navegador",
+  { skip: (!hasPlaywright() && "playwright-core não instalado") || (!chromium && "defina COURSE_SCRAPER_CHROMIUM") || (process.platform !== "linux" && "só Linux") }, async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "scraper-flatpak-"));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }));
+  const site = await listen((req, res) => { res.writeHead(200, { "Content-Type": "text/html", "Set-Cookie": "sessao=abc; Max-Age=9999" }); res.end(req.headers.cookie || "sem login"); });
+  t.after(() => site.close());
+  // No lugar do flatpak: confere os argumentos dele e abre o Chromium com o resto.
+  const fake = path.join(tmp, "flatpak"), profile = path.join(tmp, "perfil");
+  fs.writeFileSync(fake, `#!/bin/sh\n[ "$1 $2 $3 $4" = "run --die-with-parent --filesystem=${profile} com.google.Chrome" ] || exit 9\nshift 4\nexec "${chromium}" --no-sandbox "$@"\n`, { mode: 0o755 });
+  fs.mkdirSync(profile);
+  const { chromium: type } = require(fs.existsSync(path.join(__dirname, "node_modules", "playwright-core")) ? "playwright-core" : "playwright");
+  const visit = async () => {
+    const own = await cs.launchFlatpak({ chromium: type }, "com.google.Chrome", profile, [], true, fake);
+    const page = own.context.pages()[0] || (await own.context.newPage());
+    await page.goto(`http://127.0.0.1:${site.address().port}/`);
+    const text = await page.textContent("body");
+    const port = cs.activePort(fs.readFileSync(path.join(profile, "DevToolsActivePort"), "utf8"));
+    await own.close();
+    await assert.rejects(fetch(`http://127.0.0.1:${port}/json/version`)); // não sobra navegador aberto
+    return text;
+  };
+  assert.equal(await visit(), "sem login");
+  assert.equal(await visit(), "sessao=abc");
+  await assert.rejects(cs.launchFlatpak({ chromium: type }, "com.outro.App", profile, [], true, fake), /^Error: Failed to launch/);
+});
+
 test("tabRank: aula, curso, plataforma", () => {
   const url = "https://app.escola.com/jornada/x/sala/1";
   assert.equal(cs.tabRank("https://app.escola.com/jornada/x/sala/1?t=9#a", url), 3);
@@ -951,11 +1001,11 @@ test("navegador já aberto: arquivo de porta que sobrou não conta", async (t) =
   const dir = cs.userDataDir("chrome", process.platform, { LOCALAPPDATA: tmp, XDG_CONFIG_HOME: tmp }, tmp);
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, "DevToolsActivePort"), `${port}\n/devtools/browser/x`);
-  assert.deepEqual(await cs.openBrowsers("chrome", (name) => cs.userDataDir(name, process.platform, { LOCALAPPDATA: tmp, XDG_CONFIG_HOME: tmp }, tmp)), []);
+  assert.deepEqual(await cs.openBrowsers("chrome", (name) => cs.userDataDirs(name, process.platform, { LOCALAPPDATA: tmp, XDG_CONFIG_HOME: tmp }, tmp)), []);
   const live = await listen(() => {});
   t.after(() => live.close());
   fs.writeFileSync(path.join(dir, "DevToolsActivePort"), `${live.address().port}\n/devtools/browser/x`);
-  assert.deepEqual((await cs.openBrowsers("msedge", (name) => cs.userDataDir(name, process.platform, { LOCALAPPDATA: tmp, XDG_CONFIG_HOME: tmp }, tmp))).map((b) => b.name), ["chrome"]);
+  assert.deepEqual((await cs.openBrowsers("msedge", (name) => cs.userDataDirs(name, process.platform, { LOCALAPPDATA: tmp, XDG_CONFIG_HOME: tmp }, tmp))).map((b) => b.name), ["chrome"]);
 });
 
 test("catálogo: nome e filtro das trilhas", () => {

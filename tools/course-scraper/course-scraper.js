@@ -47,7 +47,7 @@ const BROWSER_NAMES = { chrome: "Google Chrome", msedge: "Microsoft Edge", firef
 const supportsOpenBrowser = (name) => name === "chrome" || name === "msedge";
 const defaultProfile = (name) => name === "chrome" ? DEFAULT_PROFILE : DEFAULT_PROFILE + "-" + name;
 
-/** Only native browser executables, never the daily-use profile or Flatpak launcher. */
+/** Only native browser executables, never the daily-use profile. Flatpak installs are found by flatpakBrowser. */
 function browserExecutable(browser, platform = process.platform, env = process.env) {
   const names = {
     opera: ["opera", "opera-stable"],
@@ -86,6 +86,23 @@ function browserExecutable(browser, platform = process.platform, env = process.e
     try { fs.accessSync(file, fs.constants.X_OK); return fs.statSync(file).isFile(); } catch { return false; }
   });
 }
+
+/** Navegadores do Flathub: o identificador do aplicativo e a pasta de dados dentro de ~/.var/app/<id>/config. */
+const FLATPAKS = {
+  chrome: { id: "com.google.Chrome", data: "google-chrome" }, msedge: { id: "com.microsoft.Edge", data: "microsoft-edge" },
+  opera: { id: "com.opera.Opera" }, brave: { id: "com.brave.Browser" }, vivaldi: { id: "com.vivaldi.Vivaldi" }, chromium: { id: "org.chromium.Chromium" },
+};
+
+/** Identificador do navegador instalado pelo Flatpak, para o usuário ou para o sistema todo; undefined quando não há. */
+function flatpakBrowser(browser, platform = process.platform, env = process.env, home = os.homedir()) {
+  const id = FLATPAKS[browser]?.id;
+  if (platform !== "linux" || !id) return undefined;
+  const roots = [env.FLATPAK_USER_DIR || path.join(env.XDG_DATA_HOME || path.join(home, ".local", "share"), "flatpak"), env.FLATPAK_SYSTEM_DIR || "/var/lib/flatpak"];
+  return roots.some((root) => fs.existsSync(path.join(root, "app", id, "current"))) ? id : undefined;
+}
+
+/** Chrome e Edge instalados por pacote no Linux, nos caminhos em que o Playwright os procura. */
+const SYSTEM_BROWSERS = { chrome: "/opt/google/chrome/chrome", msedge: "/opt/microsoft/msedge/msedge" };
 
 /** Tempo para você responder "Permitir" na pergunta que o navegador mostra a cada conexão. */
 const PERMISSION_TIMEOUT = 90_000;
@@ -1396,6 +1413,13 @@ function userDataDir(browser, platform = process.platform, env = process.env, ho
     path.join(env.CHROME_CONFIG_HOME || env.XDG_CONFIG_HOME || path.join(home, ".config"), browser === "msedge" ? "microsoft-edge" : "google-chrome");
 }
 
+/** Pastas de dados do dia a dia a conferir: a da instalação normal e, no Linux, a da instalação pelo Flatpak. */
+function userDataDirs(browser, platform = process.platform, env = process.env, home = os.homedir()) {
+  const dirs = [userDataDir(browser, platform, env, home)];
+  if (platform === "linux" && !env.CHROME_USER_DATA_DIR) dirs.push(path.join(home, ".var", "app", FLATPAKS[browser].id, "config", FLATPAKS[browser].data));
+  return dirs;
+}
+
 /** Porta do arquivo DevToolsActivePort, que o navegador grava quando a depuração remota está ativada. */
 function activePort(text) {
   const port = Number(String(text || "").split("\n")[0].trim());
@@ -1414,10 +1438,9 @@ function portOpen(port) {
 }
 
 /** Chrome e Edge abertos com a depuração remota ativada, começando pelo preferido. Não conecta nem pergunta nada. */
-async function openBrowsers(preferred, dirOf = (name) => userDataDir(name)) {
+async function openBrowsers(preferred, dirsOf = (name) => userDataDirs(name)) {
   const found = [];
-  for (const name of preferred === "msedge" ? ["msedge", "chrome"] : ["chrome", "msedge"]) {
-    const dir = dirOf(name);
+  for (const name of preferred === "msedge" ? ["msedge", "chrome"] : ["chrome", "msedge"]) for (const dir of dirsOf(name)) {
     if (found.some((f) => f.dir === dir)) continue;
     let port = 0;
     try { port = activePort(fs.readFileSync(path.join(dir, "DevToolsActivePort"), "utf8")); } catch { /* desativada ou não instalado */ }
@@ -1630,6 +1653,41 @@ async function ensureFirefox(playwright) {
   if (!fs.existsSync(playwright.firefox.executablePath())) throw new Error("Firefox do Playwright não encontrado depois da instalação.");
 }
 
+/**
+ * Janela própria no navegador do Flatpak. Ele roda isolado: só enxerga a pasta do perfil, liberada apenas para esta execução,
+ * e a conexão é pela porta local que ele grava no perfil, porque o canal direto do Playwright não atravessa o isolamento.
+ */
+async function launchFlatpak(playwright, id, profile, args, headless, command = "flatpak") {
+  const portFile = path.join(profile, "DevToolsActivePort");
+  fs.rmSync(portFile, { force: true });
+  // --die-with-parent: se a captura for encerrada à força, a janela fecha junto.
+  const child = require("node:child_process").spawn(command, ["run", "--die-with-parent", `--filesystem=${profile}`, id, `--user-data-dir=${profile}`,
+    "--remote-debugging-port=0", "--no-first-run", "--no-default-browser-check", "--password-store=basic", "--disable-background-timer-throttling",
+    "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", ...(headless ? ["--headless"] : []), ...args, "about:blank"],
+  { stdio: ["ignore", "ignore", "pipe"] });
+  let ended = false, detail = "";
+  child.stderr.on("data", (data) => { detail = (detail + data).slice(-2000); });
+  const exited = new Promise((resolve) => { for (const event of ["exit", "error"]) child.once(event, (value) => { ended = true; if (event === "error") detail += value.message; resolve(); }); });
+  const stop = async () => { if (!ended) child.kill(); await Promise.race([exited, sleep(2000)]); };
+  closeCapture = stop;
+  try {
+    let port = 0;
+    for (const end = now() + 30; !port && !ended && now() < end; await sleep(100)) {
+      try { port = activePort(fs.readFileSync(portFile, "utf8")); } catch { /* ainda abrindo */ }
+    }
+    if (!port) throw new Error(`Failed to launch ${id} (Flatpak)\n${detail}`);
+    const browser = await playwright.chromium.connectOverCDP(`http://127.0.0.1:${port}`, { noDefaults: true });
+    return { context: browser.contexts()[0], close: async () => {
+      // Pede para o navegador fechar sozinho, para o login ficar gravado no perfil.
+      const session = await browser.newBrowserCDPSession().catch(() => null);
+      await session?.send("Browser.close").catch(() => {});
+      await Promise.race([exited, sleep(3000)]);
+      await stop();
+    } };
+  } catch (error) { await stop(); throw error; }
+  finally { closeCapture = null; }
+}
+
 /** Aba nova no navegador do dia a dia: em segundo plano, sem tirar da frente a que você está usando, ou numa janela nova. */
 async function openTarget(browser, context, place) {
   const session = await browser.newBrowserCDPSession();
@@ -1702,23 +1760,29 @@ async function launch(playwright, opts) {
   }
   fs.mkdirSync(opts.perfil, { recursive: true });
   const options = { headless: opts.headless, viewport: null };
-  let browserType = playwright.chromium;
+  let browserType = playwright.chromium, flatpak;
   if (opts.navegador === "firefox") {
     await ensureFirefox(playwright);
     browserType = playwright.firefox;
     options.firefoxUserPrefs = { "media.autoplay.default": 0, ...(opts.detectar ? {} : { "media.volume_scale": "0.0" }) };
   } else {
     options.args = ["--autoplay-policy=no-user-gesture-required", ...(opts.detectar ? [] : ["--mute-audio"])];
-    if (supportsOpenBrowser(opts.navegador) && !opts.executavel) options.channel = opts.navegador;
-    else {
+    if (supportsOpenBrowser(opts.navegador) && !opts.executavel) {
+      options.channel = opts.navegador;
+      if (!fs.existsSync(SYSTEM_BROWSERS[opts.navegador])) flatpak = flatpakBrowser(opts.navegador);
+    } else {
       const executable = opts.executavel || browserExecutable(opts.navegador);
       if (executable) options.executablePath = executable;
+      else if ((flatpak = flatpakBrowser(opts.navegador))) { /* aberto por launchFlatpak */ }
       else if (opts.navegador !== "chromium" || !fs.existsSync(browserType.executablePath()))
         throw new Error(BROWSER_NAMES[opts.navegador] + " não encontrado. Instale o navegador nativo ou informe --executavel com seu caminho.");
     }
   }
-  let context;
-  try { context = await browserType.launchPersistentContext(opts.perfil, options); }
+  let context, close = () => context.close();
+  if (flatpak) {
+    log(`Abrindo o ${BROWSER_NAMES[opts.navegador]} instalado pelo Flatpak.`);
+    ({ context, close } = await launchFlatpak(playwright, flatpak, opts.perfil, options.args, opts.headless));
+  } else try { context = await browserType.launchPersistentContext(opts.perfil, options); }
   catch (error) {
     if (opts.navegador === "firefox") throw new Error("Não foi possível abrir o Firefox do Playwright. Confira as bibliotecas do sistema e o download do navegador. " + error.message);
     throw error;
@@ -1728,7 +1792,7 @@ async function launch(playwright, opts) {
   if (!opts.detectar) await context.route(SEGMENT_URL, block);
   const page = context.pages()[0] || (await context.newPage());
   const newTab = async () => { const tab = await context.newPage(); extras.add(tab); return tab; };
-  return { page, source: context, extras, newTab, close: () => context.close() };
+  return { page, source: context, extras, newTab, close };
 }
 
 /** Fecha a aba nova ou a janela própria da captura em andamento, ou devolve a sua aba para onde estava; usado ao parar pelo Studio. */
@@ -2231,7 +2295,7 @@ async function main(argv = process.argv.slice(2)) {
 module.exports = {
   mediaKind, directKind, embedSource, sameMediaPath, isMasterPlaylist, hasDrm, pickHeaders, cookieHeader, tokenExpiry, normalizeTitle,
   courseFromTitle, parseRange, buildManifest, cleanModules, isListedLesson, lessonIds, overlap, isLessonPage, moduleNames, moduleSummary, moduleOfLesson, safeFileName, parseCli, main, EVENT_PREFIX, pageModule, sameCourse, moduleKey, orderModules, menuOrder,
-  trackName, filterCards, userDataDir, activePort, openBrowsers, sameSite, tabRank, claim, release, othersCapturing, freeProfile, courseModules, repeatedMedia, browserExecutable, defaultProfile, supportsOpenBrowser,
+  trackName, filterCards, userDataDir, userDataDirs, flatpakBrowser, launchFlatpak, activePort, openBrowsers, sameSite, tabRank, claim, release, othersCapturing, freeProfile, courseModules, repeatedMedia, browserExecutable, defaultProfile, supportsOpenBrowser,
   playlistInfo, pickQuality, visibleMedia, parseChoice, failureReason, failureDetail, visit,
 };
 

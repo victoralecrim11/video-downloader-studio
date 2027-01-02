@@ -42,6 +42,13 @@ internal static class GoogleLogin
             2=>["/usr/bin/microsoft-edge-stable","/usr/bin/microsoft-edge"],
             3=>["/usr/bin/firefox","/usr/bin/firefox-esr"],
             _=>throw new BrowserLaunchException()};
+        if(!OperatingSystem.IsWindows())
+        {
+            // Navegador instalado pelo Flatpak, para o sistema todo ou só para o usuário.
+            var app=index switch {1=>"com.google.Chrome",2=>"com.microsoft.Edge",_=>"org.mozilla.firefox"};
+            candidates=[..candidates,"/var/lib/flatpak/exports/bin/"+app,
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),".local/share/flatpak/exports/bin",app)];
+        }
         return candidates.FirstOrDefault(File.Exists)??throw new BrowserLaunchException();
     }
     private sealed class FixedFactory(HttpMessageHandler network) : HttpClientFactory
