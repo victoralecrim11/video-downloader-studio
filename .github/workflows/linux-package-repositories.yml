@@ -41,18 +41,6 @@ jobs:
           ref: ${{ github.event_name == 'pull_request' && github.sha || 'refs/heads/main' }}
           persist-credentials: false
           fetch-depth: 0
-      - name: Install repository tooling
-        run: |
-          set -euo pipefail
-          # This job only needs Ubuntu packages. Ignore unrelated runner-provided
-          # sources (e.g. Microsoft) that can fail independently with HTTP 403.
-          source=/etc/apt/sources.list.d/ubuntu.sources
-          test -s "$source"
-          apt_options=(-o "Dir::Etc::sourcelist=$source" -o Dir::Etc::sourceparts=- -o Acquire::Retries=3)
-          sudo apt-get "${apt_options[@]}" update
-          sudo apt-get "${apt_options[@]}" install -y apt-utils rpm createrepo-c gnupg zstd jq
-      - name: Pull official distribution images with bounded retries
-        run: bash scripts/pull-linux-repository-images.sh
       - name: Fetch approved release
         id: metadata
         env:
@@ -74,12 +62,34 @@ jobs:
             echo publish=true >> "$GITHUB_OUTPUT"
           else
             echo publish=false >> "$GITHUB_OUTPUT"
-            echo "Validation only; production signing and deployment are disabled."
+            # Prepare official release ends twice per merge (after Windows and after Linux) and only the last one publishes.
+            # Reinstalling the previous version everywhere only kept the real publication waiting in the queue.
+            if [[ "$EVENT" == workflow_run ]]; then
+              echo validate=false >> "$GITHUB_OUTPUT"
+              echo "No new release to publish; nothing to do."
+            else
+              echo "Validation only; production signing and deployment are disabled."
+            fi
             if [[ -n "$changed" ]]; then
               echo "The approved release is older than the checkout; do not publish candidate packaging."
             fi
           fi
+      - name: Install repository tooling
+        if: steps.mode.outputs.validate != 'false'
+        run: |
+          set -euo pipefail
+          # This job only needs Ubuntu packages. Ignore unrelated runner-provided
+          # sources (e.g. Microsoft) that can fail independently with HTTP 403.
+          source=/etc/apt/sources.list.d/ubuntu.sources
+          test -s "$source"
+          apt_options=(-o "Dir::Etc::sourcelist=$source" -o Dir::Etc::sourceparts=- -o Acquire::Retries=3)
+          sudo apt-get "${apt_options[@]}" update
+          sudo apt-get "${apt_options[@]}" install -y apt-utils rpm createrepo-c gnupg zstd jq
+      - name: Pull official distribution images with bounded retries
+        if: steps.mode.outputs.validate != 'false'
+        run: bash scripts/pull-linux-repository-images.sh
       - name: Build and validate signed package repositories
+        if: steps.mode.outputs.validate != 'false'
         env:
           PUBLISH: ${{ steps.mode.outputs.publish }}
           # The real secret is unavailable in PR builds (even for same-repository PRs).
@@ -102,6 +112,7 @@ jobs:
           if [[ "$PUBLISH" == false ]]; then export STUDIO_REPO_VALIDATION_ONLY=1; else unset STUDIO_REPO_VALIDATION_ONLY; fi
           bash scripts/build-linux-repositories.sh "$RUNNER_TEMP/studio-release/assets" "$(cat "$RUNNER_TEMP/studio-release/version")" "$(cat "$RUNNER_TEMP/studio-release/commit")" "$fingerprint" "$RUNNER_TEMP/studio-site"
       - name: Install through signed repositories (Arch, Debian, Ubuntu, Fedora)
+        if: steps.mode.outputs.validate != 'false'
         run: bash scripts/test-linux-repositories.sh "$RUNNER_TEMP/studio-site" "${{ steps.metadata.outputs.version }}"
       - name: Upload verified Pages site
         if: steps.mode.outputs.publish == 'true'

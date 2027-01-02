@@ -6,7 +6,7 @@
 "use strict";
 
 const { spawn } = require("node:child_process");
-const test = require("node:test");
+const nodeTest = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const http = require("node:http");
@@ -14,6 +14,29 @@ const os = require("node:os");
 const path = require("node:path");
 const cs = require("./course-scraper.js");
 const chromium = process.env.COURSE_SCRAPER_CHROMIUM;
+
+// Os testes com navegador passam quase todo o tempo esperando páginas. Cada um roda no próprio processo, porque a
+// captura usa estado global (console.log, abas em uso), e vários rodam ao mesmo tempo. COURSE_SCRAPER_JOBS muda
+// quantos (1 = um por vez). COURSE_SCRAPER_TEST="nome" roda só um, neste processo, com a saída completa.
+const ONLY = process.env.COURSE_SCRAPER_TEST;
+const JOBS = Math.max(1, Number(process.env.COURSE_SCRAPER_JOBS) || 2 * os.availableParallelism());
+const withBrowser = [];
+function test(name, options, fn) {
+  if (ONLY) { if (name === ONLY) nodeTest(name, options, fn); return; }
+  if (typeof options === "function" || options.skip) nodeTest(name, options, fn);
+  else withBrowser.push(name);
+}
+function runAlone(name) {
+  return new Promise((resolve, reject) => {
+    const env = { ...process.env, COURSE_SCRAPER_TEST: name };
+    delete env.NODE_TEST_CONTEXT; // senão o resultado sai no formato interno do node --test
+    const child = spawn(process.execPath, [__filename], { env, stdio: ["ignore", "pipe", "pipe"] });
+    let output = "";
+    for (const stream of [child.stdout, child.stderr]) stream.setEncoding("utf8").on("data", (text) => { output += text; });
+    child.on("error", reject);
+    child.on("close", (code) => code === 0 && /^(?:#|ℹ) pass 1$/m.test(output) ? resolve() : reject(new Error(`código ${code}\n${output}`)));
+  });
+}
 
 test("falha da captura: motivo em português, sem o rastro interno", async (t) => {
   const launch = "browserType.launchPersistentContext: ";
@@ -426,7 +449,7 @@ test("ponta a ponta: arquivo direto, players incorporados e DRM", { skip: !hasPl
   assert.match(errors.find((e) => e.ordem === 9).erro, /nenhum vídeo reconhecido/);
 });
 
-test("ponta a ponta: curso em níveis com seções em sanfona e próximo módulo", { skip: !hasPlaywright() && "playwright-core não instalado" }, async (t) => {
+for (const entry of ["pela aula", "pela página do curso, com login", "por níveis sem links"]) test(`ponta a ponta: curso em níveis com seções em sanfona e próximo módulo (${entry})`, { skip: !hasPlaywright() && "playwright-core não instalado" }, async (t) => {
   let playerOrigin = "";
   const player = await listen((req, res) => {
     const parts = req.url.split("?")[0].split("/");
@@ -480,33 +503,30 @@ test("ponta a ponta: curso em níveis com seções em sanfona e próximo módulo
   if (process.env.COURSE_SCRAPER_FIREFOX) base.push("--navegador", "firefox");
   else if (process.env.COURSE_SCRAPER_CHROMIUM) base.push("--navegador", "chromium", "--executavel", process.env.COURSE_SCRAPER_CHROMIUM);
 
-  const out = path.join(tmp, "niveis.json");
-  assert.equal(await cs.main([...base, "--saida", out]), 0);
-  const aulas = JSON.parse(fs.readFileSync(out, "utf8")).aulas;
-  assert.deepEqual(aulas.map((a) => a.titulo), ["Introdução", "Arquitetura", "Gateway A", "Gateway B", "Gateway C", "Fila", "Retry", "Unitários", "Ponta a ponta"]);
-  assert.deepEqual(aulas.map((a) => a.ordem), [1, 2, 3, 4, 5, 6, 7, 8, 9]);
-  assert.deepEqual(aulas.map((a) => a.modulo), ["Nível 1", "Nível 1", "Nível 1", "Nível 1", "Nível 1", "Nível 2", "Nível 2", "Nível 3", "Nível 3"]);
-  assert.deepEqual(aulas.map((a) => new URL(a.url).pathname), [11, 12, 13, 14, 15, 21, 22, 31, 32].map((n) => `/v/${n}/playlist.m3u8`));
-
-  // Só com o endereço da página do curso: abre cada nível recolhido e chega às mesmas aulas, na mesma ordem.
+  const titles = ["Introdução", "Arquitetura", "Gateway A", "Gateway B", "Gateway C", "Fila", "Retry", "Unitários", "Ponta a ponta"];
+  const expected = [11, 12, 13, 14, 15, 21, 22, 31, 32].map((n, i) => [i + 1, titles[i], `Nível ${String(n)[0]}`, `/v/${n}/playlist.m3u8`]);
   const lean = (list) => list.map((a) => [a.ordem, a.titulo, a.modulo, new URL(a.url).pathname]);
   const contents = [base[0].replace("/sala/nivel-1", "/conteudos"), ...base.slice(1)];
-  const all = path.join(tmp, "conteudos.json");
-  gated = true; // e com o login no caminho: a plataforma leva para a página inicial, e o scraper volta para o curso
-  assert.equal(await cs.main([...contents, "--login", "--tempo-lista", "60", "--saida", all]), 0);
-  const fromContents = JSON.parse(fs.readFileSync(all, "utf8"));
-  assert.equal(fromContents.curso, "Curso em Níveis");
-  assert.deepEqual(lean(fromContents.aulas), lean(aulas));
-  gated = false; plain = true; // níveis sem links: entra pela primeira aula
-  const clicked = path.join(tmp, "sem-links.json");
-  assert.equal(await cs.main([...contents, "--login", "--tempo-lista", "60", "--aulas", "1,9", "--saida", clicked]), 0);
-  assert.deepEqual(lean(JSON.parse(fs.readFileSync(clicked, "utf8")).aulas), lean([aulas[0], aulas[8]]));
+  const capture = async (args) => {
+    const out = path.join(tmp, "niveis.json");
+    assert.equal(await cs.main([...args, "--saida", out]), 0);
+    return JSON.parse(fs.readFileSync(out, "utf8"));
+  };
 
-  // Só a primeira página, com as seções como módulos.
-  const one = path.join(tmp, "um.json");
-  assert.equal(await cs.main([...base, "--saida", one, "--so-esta-pagina", "--aulas", "3"]), 0);
-  assert.deepEqual(JSON.parse(fs.readFileSync(one, "utf8")).aulas.map((a) => [a.ordem, a.titulo, a.modulo, new URL(a.url).pathname]),
-    [[3, "Gateway A", "API Gateway", "/v/13/playlist.m3u8"]]);
+  if (entry === "pela aula") {
+    assert.deepEqual(lean((await capture(base)).aulas), expected);
+    // Só a primeira página, com as seções como módulos.
+    assert.deepEqual(lean((await capture([...base, "--so-esta-pagina", "--aulas", "3"])).aulas), [[3, "Gateway A", "API Gateway", "/v/13/playlist.m3u8"]]);
+  } else if (entry === "pela página do curso, com login") {
+    // Abre cada nível recolhido e chega às mesmas aulas, na mesma ordem.
+    gated = true; // e com o login no caminho: a plataforma leva para a página inicial, e o scraper volta para o curso
+    const fromContents = await capture([...contents, "--login", "--tempo-lista", "60"]);
+    assert.equal(fromContents.curso, "Curso em Níveis");
+    assert.deepEqual(lean(fromContents.aulas), expected);
+  } else {
+    plain = true; // entra pela primeira aula
+    assert.deepEqual(lean((await capture([...contents, "--login", "--tempo-lista", "60", "--aulas", "1,9"])).aulas), [expected[0], expected[8]]);
+  }
 });
 
 test("ponta a ponta: várias abas ao mesmo tempo, sem trocar vídeos entre aulas nem baixar segmentos", { skip: !hasPlaywright() && "playwright-core não instalado" }, async (t) => {
@@ -591,7 +611,8 @@ test("ponta a ponta: parar no meio grava as aulas já capturadas, sem a que pode
   assert.ok(!fs.existsSync(early.out) && !early.events.some((e) => e.tipo === "fim"));
 });
 
-test("ponta a ponta: partindo do meio ou do fim, a lista começa pela primeira aula do curso", { skip: !hasPlaywright() && "playwright-core não instalado" }, async (t) => {
+for (const starts of [["/curso/unica/aula", "/curso/menu/sala/m3/aula/2", "/curso/menu/sala/m2"], ["/curso/semlink/sala/m2", "/jornada/niveis/sala/m3/aula/2"],
+  ["/jornada/niveis/sala/m2", "/curso/corrente/sala/m3", "/c/passos/3"]]) test(`ponta a ponta: partindo do meio ou do fim, a lista começa pela primeira aula do curso (${starts.join(", ")})`, { skip: !hasPlaywright() && "playwright-core não instalado" }, async (t) => {
   const names = { 1: ["Boas-vindas", "Instalação"], 2: ["Variáveis", "Funções"], 3: ["Projeto", "Encerramento"] };
   const lessons = (list) => list.map((x) => `<button><span>${x}</span><span>00:01:00</span></button>`).join("");
   const link = (href, text) => `<a href="${href}">${text}</a>`;
@@ -631,8 +652,7 @@ test("ponta a ponta: partindo do meio ou do fim, a lista começa pela primeira a
   t.after(() => { site.close(); fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 }); });
   const engine = process.env.COURSE_SCRAPER_FIREFOX ? ["--navegador", "firefox"] : chromium ? ["--navegador", "chromium", "--executavel", chromium] : [];
   const wrong = [];
-  for (const start of ["/curso/unica/aula", "/curso/menu/sala/m3/aula/2", "/curso/menu/sala/m2", "/curso/semlink/sala/m2", "/jornada/niveis/sala/m3/aula/2", "/jornada/niveis/sala/m2",
-    "/curso/corrente/sala/m3", "/c/passos/3"]) {
+  for (const start of starts) {
     const out = path.join(tmp, "lista.json");
     fs.rmSync(out, { force: true });
     const code = await cs.main([`http://127.0.0.1:${site.address().port}${start}`, "--headless", "--perfil", path.join(tmp, "perfil"), "--tempo-lista", "8", "--somente-lista", "--saida", out, ...engine]);
@@ -704,7 +724,8 @@ test("módulos: o cabeçalho de cada grupo de aulas é reconhecido em qualquer f
   assert.deepEqual(wrong, {});
 });
 
-test("ponta a ponta: aula não vira módulo, seja qual for o endereço das aulas na plataforma", { skip: !hasPlaywright() && "playwright-core não instalado" }, async (t) => {
+const SHAPE_GROUPS = [["id", "slug", "solto"], ["semtempo", "umporvez", "sanfona"], ["botoes", "livre"], ["livrecontada", "livresanfona"]];
+for (const group of SHAPE_GROUPS) test(`ponta a ponta: aula não vira módulo, seja qual for o endereço das aulas na plataforma (${group.join(", ")})`, { skip: !hasPlaywright() && "playwright-core não instalado" }, async (t) => {
   // 24 módulos com números diferentes de aulas, como no curso em que cada aula era contada como um módulo.
   const sizes = Array.from({ length: 24 }, (_, i) => 2 + (i % 3));
   const modules = sizes.map((n, m) => ({ name: `Módulo ${m + 1} - Assunto ${m + 1}`, lessons: Array.from({ length: n }, (_, i) => ({ id: m * 10 + i + 1, m, title: `${String(i + 1).padStart(2, "0")}. Tema ${m + 1}.${i + 1}` })) }));
@@ -726,6 +747,7 @@ test("ponta a ponta: aula não vira módulo, seja qual for o endereço das aulas
     livrecontada: (l) => `/curso/livrecontada/aula/${l.id}`, // sanfona com o número de aulas de cada módulo
     livresanfona: (l) => `/curso/livresanfona/aula/${l.id}`, // sanfona sem número no nome nem quantidade
   };
+  assert.deepEqual(SHAPE_GROUPS.flat(), Object.keys(shapes)); // nenhum formato fica sem teste
   let visits = 0;
   const site = await listen((req, res) => {
     const route = req.url.split("?")[0], kind = route.split("/")[2], href = shapes[kind], modules = courseOf(kind), all = lessonsOf(kind);
@@ -748,7 +770,7 @@ test("ponta a ponta: aula não vira módulo, seja qual for o endereço das aulas
   const engine = process.env.COURSE_SCRAPER_FIREFOX ? ["--navegador", "firefox"] : chromium ? ["--navegador", "chromium", "--executavel", chromium] : [];
   const wrong = [];
   const only = (process.env.COURSE_SCRAPER_SHAPES || "").split(",").filter(Boolean); // para repetir só alguns casos
-  for (const [kind, start] of [...Object.keys(shapes).map((k) => [k, shapes[k](lessonsOf(k)[40])]), ["id", "/curso/id"]].filter(([k]) => !only.length || only.includes(k))) {
+  for (const [kind, start] of [...Object.keys(shapes).map((k) => [k, shapes[k](lessonsOf(k)[40])]), ["id", "/curso/id"]].filter(([k]) => group.includes(k) && (!only.length || only.includes(k)))) {
     const out = path.join(tmp, "lista.json");
     const expected = courseOf(kind).flatMap((m) => m.lessons.map((l) => `${m.name} > ${l.title}`));
     fs.rmSync(out, { force: true });
@@ -1490,4 +1512,9 @@ test("ponta a ponta: a detecção automática não recomeça no fim, dá play se
   full.child.stdin.write("usar 1,2,3,4,6\n");
   assert.equal(await full.exit, 0);
   assert.deepEqual(full.titles().map(([, file]) => file), [1, 2, 3, 4, 6].map((n) => `/v${n}/master.m3u8`));
+});
+
+// No fim do arquivo: a lista já tem todos os testes com navegador.
+if (withBrowser.length) nodeTest.describe("com navegador", { concurrency: JOBS }, () => {
+  for (const name of withBrowser) nodeTest(name, () => runAlone(name));
 });
