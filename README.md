@@ -42,7 +42,7 @@ A edição Linux tem as mesmas abas. As capturas das duas interfaces são gerada
 
 ## Instalação rápida
 
-A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.120 em 01/01/2027<!-- versao:fim -->). Cada release traz:
+A versão estável atual é publicada em [GitHub Releases](https://github.com/victoralecrim11/video-downloader-studio/releases/latest) (<!-- versao:inicio -->v1.1.121 em 02/01/2027<!-- versao:fim -->). Cada release traz:
 
 | Asset | Para quem |
 | --- | --- |
@@ -66,6 +66,10 @@ Os motores externos FFmpeg e N_m3u8DL-RE (e o yt-dlp para YouTube e outros sites
 As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGELOG.md).
 
 <!-- novidades:inicio -->
+### 1.1.121 - 02/01/2027
+
+- Renomeia os botões para "Pausar download" e "Retomar download" ([#139](https://github.com/victoralecrim11/video-downloader-studio/pull/139))
+
 ### 1.1.120 - 01/01/2027
 
 - Adiciona em "Distribuir módulos" a divisão de todos os vídeos pelo número de módulos do curso ([#138](https://github.com/victoralecrim11/video-downloader-studio/pull/138))
@@ -88,11 +92,6 @@ As cinco versões mais recentes. A lista completa está no [CHANGELOG.md](CHANGE
 - Corrige a fila do YouTube, que marcava todos os vídeos como falha quando o YouTube limitava os pedidos: agora ela pausa, mostra o horário de volta e continua sozinha ([#133](https://github.com/victoralecrim11/video-downloader-studio/pull/133))
 - Corrige o motivo mostrado nesse caso, que dizia que o vídeo exigia login ([#133](https://github.com/victoralecrim11/video-downloader-studio/pull/133))
 - Melhora o ritmo dos downloads do YouTube, com intervalo entre os vídeos e metade das consultas ([#133](https://github.com/victoralecrim11/video-downloader-studio/pull/133))
-
-### 1.1.114 - 01/01/2027
-
-- Melhora o botão Baixar: o Studio baixa só os vídeos que faltam e ignora os que já estão na pasta, mesmo com outro número ou nome ([#132](https://github.com/victoralecrim11/video-downloader-studio/pull/132))
-- Corrige o aviso de possíveis correspondências, que aparecia só porque outro vídeo da pasta tinha o mesmo número ([#132](https://github.com/victoralecrim11/video-downloader-studio/pull/132))
 <!-- novidades:fim -->
 
 ## Visualização das tabelas
