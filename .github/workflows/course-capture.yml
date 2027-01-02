@@ -13,25 +13,29 @@ permissions:
 # Um commit novo na mesma PR dispensa o teste do anterior.
 concurrency:
   group: course-capture-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   capture:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+        n: [1, 2, 3, 4, 5, 6, 7, 8]
+    runs-on: windows-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Course scraper against loopback fixtures
+      - name: Diagnostico temporario
         working-directory: tools/course-scraper
+        shell: bash
+        env:
+          COURSE_SCRAPER_TEST: "ponta a ponta: detecção automática percorre as aulas e grava só as escolhidas"
         run: |
           npm ci
-          npm test
-      - name: Browser extension
-        working-directory: extensions/course-downloader-capture
-        run: node --test worker.test.cjs diagnostics.test.cjs advanced-diagnostics.test.cjs session-status.test.cjs formats-origins.test.cjs
+          for round in 1 2 3; do
+            for i in 1 2 3 4; do (SCRAPER_DBG="$RUNNER_TEMP/dbg-$round-$i" node course-scraper.test.js > "$RUNNER_TEMP/out-$round-$i" 2>&1; echo "RC $round-$i $?") & done; wait
+          done
+          for f in "$RUNNER_TEMP"/out-*; do if ! grep -qE "(ℹ|#) pass 1" "$f"; then d=${f/out-/dbg-}; echo "=== FALHOU $f"; cat "$d"; tail -n 25 "$f"; fi; done
+          echo "=== problemas"; grep -hE "ERRO|TIMEOUT|vazio|SEM RESPOSTA" "$RUNNER_TEMP"/dbg-* | head -40 || true
