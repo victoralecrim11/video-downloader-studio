@@ -152,8 +152,8 @@ public sealed partial class StudioWindow : Window
         if(tableUnreadable)status.Text=SavedTableStore.UnreadableNotice;
     }
     private readonly Dictionary<LessonRow,DownloadJobGate> gates=new();
-    private readonly Button pause=new(){Content="Pausar vídeo",IsEnabled=false};
-    private readonly Button resume=new(){Content="Retomar vídeo",IsEnabled=false};
+    private readonly Button pause=new(){Content="Pausar download",IsEnabled=false};
+    private readonly Button resume=new(){Content="Retomar download",IsEnabled=false};
     private readonly Button stopLive=new(){Content="Parar e salvar",IsEnabled=false};
     private readonly List<Control> locked = [];
     private readonly Button cancel = new() { Content = "Cancelar operação", IsEnabled = false };
@@ -564,7 +564,7 @@ public sealed partial class StudioWindow : Window
         ToolTip.SetTip(selectedOnly,"Restringe a edição em lote aos vídeos selecionados.");
         ToolTip.SetTip(renameLocal,"Renomeia ou move também os MP4 existentes sem sobrescrever.");
         ToolTip.SetTip(authorized,"Confirme que você tem autorização antes de iniciar downloads.");
-        ToolTip.SetTip(pause,StudioHelp.Describe("Pausar vídeo"));ToolTip.SetTip(resume,StudioHelp.Describe("Retomar vídeo"));ToolTip.SetTip(stopLive,StudioHelp.Describe("Parar e salvar"));
+        ToolTip.SetTip(pause,StudioHelp.Describe("Pausar download"));ToolTip.SetTip(resume,StudioHelp.Describe("Retomar download"));ToolTip.SetTip(stopLive,StudioHelp.Describe("Parar e salvar"));
         ToolTip.SetTip(cancel,StudioHelp.Describe("Cancelar operação"));
         ToolTip.SetTip(focusLibrary,StudioHelp.Describe("Expandir tabela"));ToolTip.SetTip(hideLibrary,StudioHelp.Describe("Ocultar tabela"));
         ToolTip.SetTip(followDownload,"Rola até o próximo vídeo iniciado. Desmarque para navegar livremente pela tabela durante os downloads.");
