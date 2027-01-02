@@ -68,6 +68,7 @@ SCREENS = [
     ("Janela de captura maior que a tela", "Capture control outside a low screen", "Dialog larger than a low screen"),
     ("Janela de trilhas desalinhada", "Tracks controls misaligned", "misaligned controls"),
     ("Lista da detecção perdida ao parar", "videos lost when the detection ends", "videos lost when the detection ends"),
+    ("Clique duplo em Parar fechava a detecção", "double click on stop discarded the videos", "double click on stop discarded the videos"),
     ("Detecção terminada parecia em andamento e recomeçava", "detection can restart by accident", "detection can restart by accident"),
     ("Progresso sem acompanhar o download", "Progress binding did not update.", "Progress column does not follow the download."),
     ("Barra geral sem porcentagem", "Overall progress without its figures", "Overall progress without its figures"),

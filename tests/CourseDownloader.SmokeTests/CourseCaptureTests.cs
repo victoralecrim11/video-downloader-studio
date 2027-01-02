@@ -117,6 +117,8 @@ internal static class CourseCaptureTests
             empty.RequestStop(0, now); stuck.RequestStop(2, now); stuck.RequestStop(2, now.AddSeconds(1));
             check(empty.Token.IsCancellationRequested && !stuck.Token.IsCancellationRequested && stuck.Stop.IsCompleted, "A double click on Stop does not throw the list away");
             stuck.RequestStop(2, now.AddSeconds(6));
+            var done = new DetectionRun(); done.Follow(new("parado", 2), now); done.Follow(new("midias"), now.AddSeconds(1));
+            check(!done.CanDiscard(now.AddSeconds(1)) && done.CanDiscard(now.AddSeconds(3)), "The second click of a double click on Stop does not close the window");
             check(stuck.Token.IsCancellationRequested, "A detection that does not answer can still be closed");
             check(MediaDetection.Text(CourseCapture.ParseEvent("::studio::{\"tipo\":\"parado\",\"ok\":3}")!, true, 2).StartsWith("Detecção parada com 2 vídeos na lista.", StringComparison.Ordinal), "Stopped detection message counts the list");
         }

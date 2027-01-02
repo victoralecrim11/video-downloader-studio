@@ -120,7 +120,7 @@ internal sealed class DetectDialog : Window
         Closing+=(_,e)=>{
             if(running is not {} run)return;
             e.Cancel=true;
-            if(run.Waiting&&!run.Sent){closing=true;run.Cancel();} // a procura já acabou: fechar descarta a lista
+            if(run.Waiting&&!run.Sent){if(run.CanDiscard(DateTime.UtcNow)){closing=true;run.Cancel();}} // a procura já acabou: fechar descarta a lista
             else message.Text=run.RequestStop(list.Videos.Count,DateTime.UtcNow);
         };
         Opened+=(_,_)=>url.Focus();

@@ -305,6 +305,7 @@ internal static class WindowsUiRegression
             Require(progress.IsIndeterminate&&Equals(close.Content,"Parar")&&!start.IsEnabled,"Detect: detection in progress not shown.");
             if(end.Kind=="parado"){Click(close);Require(window.IsVisible&&run.Stop.IsCompleted&&!run.Token.IsCancellationRequested,"Detect: stop discarded the detection.");}
             window.Simulate(run,end);Layout(window);
+            Click(close);Require(window.IsVisible&&!run.Token.IsCancellationRequested,"Detect: double click on stop discarded the videos.");
             Require(window.List.Videos.Count==2&&add.IsEnabled&&!progress.IsIndeterminate,"Detect: videos lost when the detection ends: "+end.Kind);
             Require(Equals(close.Content,"Fechar")&&Equals(start.Content,CourseDownloader.Core.MediaDetection.AgainLabel)&&start.IsEnabled&&!start.IsDefault,"Detect: detection can restart by accident: "+end.Kind);
             if(end.Kind=="parado")Save(window,$"detect-stopped-{(dark?"dark":"light")}");

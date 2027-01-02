@@ -138,7 +138,7 @@ public partial class DetectWindow : Window
         if (running is { } run)
         {
             e.Cancel = true;
-            if (run.Waiting && !run.Sent) { closing = true; run.Cancel(); } // a procura já acabou: fechar descarta a lista
+            if (run.Waiting && !run.Sent) { if (run.CanDiscard(DateTime.UtcNow)) { closing = true; run.Cancel(); } } // a procura já acabou: fechar descarta a lista
             else Message.Text = run.RequestStop(list.Videos.Count, DateTime.UtcNow);
         }
         base.OnClosing(e);

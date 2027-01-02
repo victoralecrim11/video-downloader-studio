@@ -133,7 +133,9 @@ public sealed class DetectionRun
     private readonly TaskCompletionSource<string> choice = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource stop = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private static readonly TimeSpan Settle = TimeSpan.FromSeconds(2);
     private DateTime? stopping;
+    private DateTime since;
     public CancellationToken Token => cancellation.Token;
     public Task<string> Choice => choice.Task;
     public Task Stop => stop.Task;
@@ -143,7 +145,9 @@ public sealed class DetectionRun
     /// <summary>A procura acabou; falta só a escolha.</summary>
     public bool Waiting { get; private set; }
 
-    public void Follow(CaptureEvent e) { if (e.Kind is "pronto" or "parado") Waiting = true; }
+    public void Follow(CaptureEvent e, DateTime? now = null) { if (Waiting || e.Kind is not ("pronto" or "parado")) return; Waiting = true; since = now ?? DateTime.UtcNow; }
+    /// <summary>"Fechar" aparece no lugar de "Parar": um clique duplo em Parar não pode descartar a lista.</summary>
+    public bool CanDiscard(DateTime now) => Waiting && !Sent && now - since >= Settle;
     public bool Send(string line) => choice.TrySetResult(line);
     public void Cancel() => cancellation.Cancel();
     public void End() => ended.TrySetResult();

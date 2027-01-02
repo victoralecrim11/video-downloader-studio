@@ -1747,6 +1747,7 @@ public sealed partial class StudioWindow : Window
                     Require(dialog.Searching&&Equals(dialog.StopOrClose.Content,"Parar")&&!dialog.Start.IsEnabled,"detection in progress not shown");
                     if(end.Kind=="parado"){Click(dialog.StopOrClose);Require(dialog.IsVisible&&run.Stop.IsCompleted&&!run.Token.IsCancellationRequested,"stop discarded the detection");}
                     dialog.Simulate(run,end);dialog.UpdateLayout();
+                    Click(dialog.StopOrClose);Require(dialog.IsVisible&&!run.Token.IsCancellationRequested,"double click on stop discarded the videos");
                     Require(dialog.List.Videos.Count==2&&dialog.CanAdd&&!dialog.Searching,"videos lost when the detection ends: "+end.Kind);
                     Require(Equals(dialog.StopOrClose.Content,"Fechar")&&Equals(dialog.Start.Content,MediaDetection.AgainLabel)&&dialog.Start.IsEnabled&&!dialog.Start.IsDefault,"detection can restart by accident: "+end.Kind);
                     var boxes=dialog.Lines[^1].Concat(size=="tela baixa"?[]:dialog.Lines[0]).Select(c=>new Rect(c.TranslatePoint(new Point(),dialog)!.Value,c.Bounds.Size)).ToList();
